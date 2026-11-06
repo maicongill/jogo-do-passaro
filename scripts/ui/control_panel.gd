@@ -8,6 +8,19 @@ const FONT_SIZE := 13
 const NEIGHBOR_NAMES: Dictionary = {
 	Vector2i(0, -1): "N", Vector2i(1, 0): "L", Vector2i(0, 1): "S", Vector2i(-1, 0): "O",
 }
+const KEYS_HELP := """WASD  andar
+Shift  correr
+Espaço  pular / subir no voo
+Ctrl  descer no voo
+F  ligar ou desligar o voo
+R  voltar ao início
+Botão direito  girar a câmera
+Roda do mouse  zoom
+Tab  esconder o menu"""
+const BIG_MAP_ZOOM := 1.4
+const BIG_MAP_MIN_UNITS := 6.0
+const BIG_MAP_MAX_UNITS := 96.0
+const ARROW_SHAPE := [Vector2(0, -8), Vector2(6, 7), Vector2(0, 3), Vector2(-6, 7)]
 
 var params: TerrainParams
 var manager: ChunkManager
@@ -17,8 +30,16 @@ var _root := PanelContainer.new()
 var _stats := Label.new()
 var _chunk_info := Label.new()
 var _map := TextureRect.new()
-var _marker := ColorRect.new()
+var _arrow := _make_arrow()
 var _map_center := Vector2.ZERO
+var _notice := Label.new()
+var _sections: Dictionary = {}
+var _big_overlay := ColorRect.new()
+var _big_map := TextureRect.new()
+var _big_arrow := _make_arrow()
+var _big_caption := Label.new()
+var _big_center := Vector2.ZERO
+var _big_units := 24.0
 var _sliders: Dictionary = {}
 var _value_labels: Dictionary = {}
 var _checks: Dictionary = {}
@@ -30,6 +51,7 @@ func setup(terrain_params: TerrainParams, chunk_manager: ChunkManager, test_play
 	manager = chunk_manager
 	player = test_player
 	manager.map_ready.connect(_on_map_ready)
+	manager.big_map_ready.connect(_on_big_map_ready)
 	params.changed.connect(_on_param_changed)
 	_build()
 
@@ -62,14 +84,19 @@ func _build() -> void:
 	column.add_child(map_row)
 	_map.custom_minimum_size = Vector2.ONE * ChunkManager.MAP_SIZE
 	_map.stretch_mode = TextureRect.STRETCH_SCALE
+	_map.clip_contents = true
+	_map.mouse_filter = Control.MOUSE_FILTER_STOP
+	_map.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_map.tooltip_text = "Clique para ampliar"
+	_map.gui_input.connect(_on_map_input)
 	map_row.add_child(_map)
-	_marker.size = Vector2(5, 5)
-	_marker.color = Color(1, 0.15, 0.15)
-	_map.add_child(_marker)
+	_map.add_child(_arrow)
 	_chunk_info.add_theme_font_size_override("font_size", FONT_SIZE - 1)
 	_chunk_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_chunk_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	map_row.add_child(_chunk_info)
+
+	_build_teleports(column)
 
 	var buttons := HBoxContainer.new()
 	column.add_child(buttons)
@@ -94,18 +121,198 @@ func _build() -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
 
-	var section: VBoxContainer = null
-	var current_group := ""
 	for entry: Dictionary in TerrainParams.schema():
-		if entry.group != current_group:
-			current_group = entry.group
-			section = _add_section(list, current_group)
+		var section := _section_for(list, entry.group)
 		if entry.has("options"):
 			_add_option(section, entry)
 		elif entry.default is bool:
 			_add_check(section, entry)
 		else:
 			_add_slider(section, entry)
+
+	_build_keys_help()
+	_build_big_map()
+
+
+## Um botão por bioma, na cor dele no mapa.
+func _build_teleports(parent: Control) -> void:
+	var title := Label.new()
+	title.text = "Teleportar para"
+	title.add_theme_font_size_override("font_size", FONT_SIZE)
+	parent.add_child(title)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 3)
+	parent.add_child(row)
+	for biome in WorldGen.BIOME_COUNT:
+		var button := Button.new()
+		button.text = WorldGen.BIOME_NAMES[biome]
+		button.focus_mode = Control.FOCUS_NONE
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.add_theme_font_size_override("font_size", FONT_SIZE - 2)
+		button.add_theme_color_override("font_color", Color(0.05, 0.07, 0.1))
+		button.add_theme_color_override("font_hover_color", Color(0.05, 0.07, 0.1))
+		button.add_theme_color_override("font_pressed_color", Color(0.05, 0.07, 0.1))
+		var color := WorldGen.BIOME_MAP_COLORS[biome].lightened(0.15)
+		for state: String in ["normal", "hover", "pressed"]:
+			var style := StyleBoxFlat.new()
+			style.bg_color = color.lightened(0.2) if state == "hover" else color
+			style.set_corner_radius_all(3)
+			style.content_margin_top = 4
+			style.content_margin_bottom = 4
+			button.add_theme_stylebox_override(state, style)
+		button.pressed.connect(_teleport_to_biome.bind(biome))
+		row.add_child(button)
+	_add_button(parent, "Cachoeira mais próxima", _teleport_to_fall)
+	_notice.add_theme_font_size_override("font_size", FONT_SIZE - 1)
+	_notice.add_theme_color_override("font_color", Color(1.0, 0.75, 0.4))
+	_notice.visible = false
+	parent.add_child(_notice)
+
+
+func _teleport_to_biome(biome: int) -> void:
+	var position_3d := player.global_position
+	var world := manager.world
+	var here := world.biome_of(world.cell_of(position_3d.x, position_3d.z))
+	# Já dentro do bioma, o clique leva para outra área dele.
+	var first_ring := 3 if here == biome else 1
+	var point: Variant = world.find_biome(biome, position_3d.x, position_3d.z, first_ring)
+	if point == null:
+		_show_notice("%s não existe por perto. Confira a quantidade nos biomas." \
+				% WorldGen.BIOME_NAMES[biome])
+		return
+	_show_notice("")
+	player.teleport_to(point)
+
+
+func _teleport_to_fall() -> void:
+	var rivers := manager.world.rivers
+	var position_3d := player.global_position
+	var fall: Variant = null
+	if rivers != null:
+		fall = rivers.nearest_fall(Vector2(position_3d.x, position_3d.z))
+	if fall == null:
+		_show_notice("Nenhuma cachoeira encontrada nesta área.")
+		return
+	_show_notice("")
+	player.teleport_to(Vector2(fall.x, fall.z))
+
+
+func _show_notice(text: String) -> void:
+	_notice.text = text
+	_notice.visible = not text.is_empty()
+
+
+func _build_keys_help() -> void:
+	var box := PanelContainer.new()
+	var background := StyleBoxFlat.new()
+	background.bg_color = Color(0.1, 0.12, 0.15, 0.6)
+	background.set_corner_radius_all(4)
+	background.set_content_margin_all(8)
+	box.add_theme_stylebox_override("panel", background)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	box.offset_left = -12
+	box.offset_right = -12
+	box.offset_top = -12
+	box.offset_bottom = -12
+	var label := Label.new()
+	label.text = KEYS_HELP
+	label.add_theme_font_size_override("font_size", FONT_SIZE - 1)
+	box.add_child(label)
+	add_child(box)
+
+
+## Mapa grande por cima de tudo. Clicar fecha e a roda do mouse muda a escala.
+func _build_big_map() -> void:
+	_big_overlay.color = Color(0, 0, 0, 0.6)
+	_big_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_big_overlay.visible = false
+	_big_overlay.gui_input.connect(_on_big_map_input)
+	add_child(_big_overlay)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_big_overlay.add_child(center)
+	var column := VBoxContainer.new()
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(column)
+	_big_map.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_big_map.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_big_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_big_map.clip_contents = true
+	column.add_child(_big_map)
+	_big_map.add_child(_big_arrow)
+	_big_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_big_caption.add_theme_font_size_override("font_size", FONT_SIZE)
+	column.add_child(_big_caption)
+
+
+func _on_map_input(event: InputEvent) -> void:
+	var button := event as InputEventMouseButton
+	if button != null and button.pressed and button.button_index == MOUSE_BUTTON_LEFT:
+		_set_big_map_open(true)
+
+
+func _on_big_map_input(event: InputEvent) -> void:
+	var button := event as InputEventMouseButton
+	if button == null or not button.pressed:
+		return
+	match button.button_index:
+		MOUSE_BUTTON_LEFT:
+			_set_big_map_open(false)
+		MOUSE_BUTTON_WHEEL_UP:
+			_zoom_big_map(1.0 / BIG_MAP_ZOOM)
+		MOUSE_BUTTON_WHEEL_DOWN:
+			_zoom_big_map(BIG_MAP_ZOOM)
+
+
+func _zoom_big_map(factor: float) -> void:
+	manager.big_map_units = clampf(manager.big_map_units * factor, BIG_MAP_MIN_UNITS, BIG_MAP_MAX_UNITS)
+
+
+func _set_big_map_open(open: bool) -> void:
+	_big_overlay.visible = open
+	manager.big_map_open = open
+	if open:
+		var side := minf(get_viewport().get_visible_rect().size.y - 70.0, 760.0)
+		_big_map.custom_minimum_size = Vector2.ONE * side
+		if _big_map.texture == null:
+			# Enquanto o mapa grande é gerado, mostra o pequeno esticado.
+			_big_map.texture = _map.texture
+			_big_center = _map_center
+			_big_units = ChunkManager.MAP_UNITS_PER_PIXEL * ChunkManager.MAP_SIZE \
+					/ ChunkManager.BIG_MAP_SIZE
+
+
+func _on_big_map_ready(texture: ImageTexture, center: Vector2, units_per_pixel: float) -> void:
+	_big_map.texture = texture
+	_big_center = center
+	_big_units = units_per_pixel
+
+
+func _make_arrow() -> Polygon2D:
+	var arrow := Polygon2D.new()
+	arrow.polygon = PackedVector2Array(ARROW_SHAPE)
+	arrow.color = Color(1.0, 0.15, 0.12)
+	var outline := Polygon2D.new()
+	var bigger := PackedVector2Array()
+	for point: Vector2 in ARROW_SHAPE:
+		bigger.append(point * 1.45)
+	outline.polygon = bigger
+	outline.color = Color.WHITE
+	outline.show_behind_parent = true
+	arrow.add_child(outline)
+	return arrow
+
+
+## Coloca a seta no mapa. `span` é quantas unidades do mundo cabem na largura dele.
+func _place_arrow(arrow: Polygon2D, map: Control, center: Vector2, span: float) -> void:
+	var position_3d := player.global_position
+	var offset := (Vector2(position_3d.x, position_3d.z) - center) / span
+	arrow.position = map.size * (Vector2.ONE * 0.5 + offset)
+	arrow.rotation = player.heading().angle() + PI * 0.5
 
 
 func _add_button(parent: Control, text: String, action: Callable) -> void:
@@ -118,12 +325,34 @@ func _add_button(parent: Control, text: String, action: Callable) -> void:
 	parent.add_child(button)
 
 
-func _add_section(parent: Control, title: String) -> VBoxContainer:
+## Corpo da seção "Grupo" ou do submenu "Grupo/Sub", criando na primeira vez.
+func _section_for(list: Control, path: String) -> VBoxContainer:
+	if _sections.has(path):
+		return _sections[path]
+	var names := path.split("/")
+	var section: VBoxContainer
+	if names.size() == 1:
+		section = _add_section(list, path, false)
+	else:
+		var holder := MarginContainer.new()
+		holder.add_theme_constant_override("margin_left", 12)
+		_section_for(list, names[0]).add_child(holder)
+		var column := VBoxContainer.new()
+		holder.add_child(column)
+		section = _add_section(column, names[1], true)
+	_sections[path] = section
+	return section
+
+
+func _add_section(parent: Control, title: String, nested: bool) -> VBoxContainer:
 	var header := Button.new()
 	header.toggle_mode = true
 	header.text = "▸ " + title
 	header.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	header.focus_mode = Control.FOCUS_NONE
+	header.flat = nested
+	if nested:
+		header.add_theme_font_size_override("font_size", FONT_SIZE + 1)
 	parent.add_child(header)
 	var body := VBoxContainer.new()
 	body.visible = false
@@ -252,9 +481,13 @@ func _process(_delta: float) -> void:
 		position_3d.x, position_3d.y, position_3d.z,
 		"voando" if player.flying else "andando",
 	]
-	var scale := ChunkManager.MAP_UNITS_PER_PIXEL
-	var offset := (Vector2(position_3d.x, position_3d.z) - _map_center) / scale
-	_marker.position = Vector2.ONE * ChunkManager.MAP_SIZE * 0.5 + offset - _marker.size * 0.5
+	_place_arrow(_arrow, _map, _map_center,
+			ChunkManager.MAP_UNITS_PER_PIXEL * ChunkManager.MAP_SIZE)
+	if _big_overlay.visible:
+		var span := _big_units * ChunkManager.BIG_MAP_SIZE
+		_place_arrow(_big_arrow, _big_map, _big_center, span)
+		_big_caption.text = "%.1f km de lado   |   roda do mouse: zoom   |   clique: fechar" \
+				% (span / 1000.0)
 	_chunk_info.text = _describe_chunk()
 
 

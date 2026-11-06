@@ -20,6 +20,20 @@ func place_at_spawn() -> void:
 	_waiting_ground = true
 
 
+func teleport_to(point: Vector2) -> void:
+	var world := manager.world
+	var ground := maxf(world.base_height(point.x, point.y), world.sea_level)
+	global_position = Vector3(point.x, ground + (30.0 if flying else 2.0), point.y)
+	velocity = Vector3.ZERO
+	_waiting_ground = not flying
+	rig.snap()
+
+
+## Direção do movimento no plano, com Y do mapa sendo o Z do mundo.
+func heading() -> Vector2:
+	return Vector2(-sin(rotation.y), -cos(rotation.y))
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if not key.pressed or key.echo:

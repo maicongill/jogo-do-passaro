@@ -105,6 +105,14 @@ func _test_rivers(params: TerrainParams) -> void:
 	var goals: Dictionary = {}
 	var climbing := 0
 	var segments := 0
+	var falls := 0
+	var tallest := 0.0
+	var worst_fill := 0.0
+	var steepest := 0.0
+	var narrowing := 0
+	var narrowest := INF
+	var widest := 0.0
+	var lake_falls: Array[Dictionary] = []
 	for z in range(-48, 48):
 		for x in range(-48, 48):
 			var plan := rivers.plan(Vector2i(x, z))
@@ -116,7 +124,23 @@ func _test_rivers(params: TerrainParams) -> void:
 				segments += 1
 				if data[k + 6] > data[k + 2] + 0.01:
 					climbing += 1
+				if data[k + 7] < data[k + 3] - 0.01:
+					narrowing += 1
+				narrowest = minf(narrowest, data[k + 3])
+				widest = maxf(widest, data[k + 7])
+				var length := Vector2(data[k + 4] - data[k], data[k + 5] - data[k + 1]).length()
+				if data[k + 2] - data[k + 6] < float(params.values.fall_height):
+					steepest = maxf(steepest, (data[k + 2] - data[k + 6]) / maxf(length, 1.0))
+					# No nível do mar a água já é mar, por mais fundo que seja o chão.
+					if data[k + 2] > world.sea_level + 0.5 \
+							and not _inside_lake(plan, data[k], data[k + 1]):
+						worst_fill = maxf(worst_fill, data[k + 2] - world.base_height(data[k], data[k + 1]))
 				k += 8
+			for fall: Dictionary in plan.falls:
+				falls += 1
+				tallest = maxf(tallest, fall.top - fall.bottom)
+				if fall.lake_radius > 0.0:
+					lake_falls.append(fall)
 			for port: Dictionary in plan.ports:
 				ports_checked += 1
 				goals[port.goal] = int(goals.get(port.goal, 0)) + 1
@@ -125,10 +149,64 @@ func _test_rivers(params: TerrainParams) -> void:
 				if other == null or not other.ports.has(port):
 					ports_bad += 1
 	print("  trechos: %d, portas: %d, destinos: %s" % [segments, ports_checked, goals])
+	print("  cachoeiras: %d, mais alta: %.1f, declive maior: %.2f, água acima do chão: %.1f" % [
+		falls, tallest, steepest, worst_fill,
+	])
+	print("  largura de %.1f a %.1f; lagos de queda: %d de %d" % [
+		narrowest, widest, lake_falls.size(), falls,
+	])
+	var outside_mountains := 0
+	var sources := 0
+	for cell: Vector2i in rivers._river_cells:
+		if not rivers._upstream.has(cell):
+			sources += 1
+			if world.biome_of(cell) != WorldGen.Biome.MOUNTAIN:
+				outside_mountains += 1
+	_check(sources > 0 and outside_mountains == 0,
+			"todas as %d nascentes ficam em montanha (%d fora)" % [sources, outside_mountains])
+	_check(narrowing == 0, "o rio nunca afina no caminho (%d trechos)" % narrowing)
+	_check(widest > narrowest * 4.0, "o rio engrossa bastante da nascente até a foz")
+	_check(not lake_falls.is_empty() and lake_falls.size() < falls,
+			"só parte das quedas forma lago, conforme o terreno")
+	var oversized := 0
+	for fall: Dictionary in lake_falls:
+		var limit: float = fall.width * float(params.values.fall_lake_scale) \
+				+ RiverNetwork.FALL_LAKE_MIN_RADIUS
+		if fall.lake_radius > limit + 0.01:
+			oversized += 1
+	_check(oversized == 0, "o lago nunca passa do tamanho que a largura do rio permite")
+	var forks := 0
+	for cell: Vector2i in rivers._river_cells:
+		if rivers._fork_target(cell) != RiverNetwork.NO_CELL:
+			forks += 1
+	print("  bifurcações: %d" % forks)
+	_check(forks > 0, "existem bifurcações")
+	var cuts := PackedFloat32Array()
+	for coord: Vector2i in rivers._plans:
+		var data: PackedFloat32Array = rivers._plans[coord].segments
+		var k := 0
+		while k < data.size():
+			cuts.append(world.base_height(data[k], data[k + 1]) - data[k + 2])
+			k += 8
+	cuts.sort()
+	var p95 := cuts[int(cuts.size() * 0.95)]
+	print("  corte no terreno: 95%% dos trechos até %.1f" % p95)
+	_check(p95 < 25.0, "o rio não deforma muito o terreno")
 	_check(segments > 100, "existem rios")
+	_check(falls > 0, "existem cachoeiras")
+	_check(worst_fill < float(params.values.fall_height) + 6.0,
+			"o rio não vira aqueduto acima do chão (%.1f)" % worst_fill)
 	_check(ports_bad == 0, "toda saída de rio é a entrada do chunk vizinho (%d erradas)" % ports_bad)
 	_check(climbing == 0, "a água nunca sobe (%d trechos subindo)" % climbing)
 	world.dispose()
+
+
+## Dentro de um lago a água fica acima do chão natural mesmo: é a bacia cheia.
+func _inside_lake(plan: RiverNetwork.ChunkPlan, x: float, z: float) -> bool:
+	for lake: Dictionary in plan.lakes:
+		if Vector2(x - lake.x, z - lake.z).length() < lake.radius * 1.9:
+			return true
+	return false
 
 
 func _test_speed(params: TerrainParams) -> void:

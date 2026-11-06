@@ -30,6 +30,8 @@ var sea_level: float
 var rivers: RiverNetwork = null
 ## Índices da malha, iguais em todos os chunks.
 var grid_indices: PackedInt32Array
+## Quanto o relevo de cada bioma é suavizado, de 0 a 1.
+var biome_smooth: PackedFloat32Array
 
 var _blend: float
 var _warp_amp: float
@@ -89,6 +91,9 @@ func _init(params: Dictionary, world_version: int) -> void:
 	_dune_amp = float(p.dune_amp)
 	_biome_weight = PackedFloat32Array([
 		p.w_plains, p.w_forest, p.w_mountain, p.w_sea, p.w_desert,
+	])
+	biome_smooth = PackedFloat32Array([
+		p.smooth_plains, p.smooth_forest, p.smooth_mountain, p.smooth_sea, p.smooth_desert,
 	])
 	_build_affinity()
 	_build_noises()
@@ -413,6 +418,33 @@ func find_spawn() -> Vector2:
 	return Vector2.ZERO
 
 
+## Centro da região mais próxima de um bioma, ou null. Prefere regiões cercadas pelo mesmo
+## bioma, para o jogador não cair numa borda. `first_ring` pula as regiões em volta do ponto.
+func find_biome(biome: int, x: float, z: float, first_ring: int) -> Variant:
+	var origin := cell_of(x, z)
+	var fallback: Variant = null
+	var fallback_ring := 0
+	for radius in range(first_ring, 48):
+		if fallback != null and radius > fallback_ring + 3:
+			return fallback
+		for cz in range(origin.y - radius, origin.y + radius + 1):
+			for cx in range(origin.x - radius, origin.x + radius + 1):
+				if maxi(absi(cx - origin.x), absi(cz - origin.y)) != radius:
+					continue
+				var cell := Vector2i(cx, cz)
+				if biome_of(cell) != biome:
+					continue
+				var surrounded := true
+				for offset in NEIGHBORS:
+					surrounded = surrounded and biome_of(cell + offset) == biome
+				if surrounded:
+					return site(cell)
+				if fallback == null:
+					fallback = site(cell)
+					fallback_ring = radius
+	return fallback
+
+
 ## Mapa dos biomas e rios ao redor de um ponto, para o menu.
 func render_map(center: Vector2, size: int, units_per_pixel: float) -> Image:
 	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
@@ -449,5 +481,6 @@ func render_map(center: Vector2, size: int, units_per_pixel: float) -> Image:
 						biome = int(sites[k + 2])
 			image.set_pixel(px, py, BIOME_MAP_COLORS[biome])
 	if rivers != null:
+		rivers.prepare_area(center, half)
 		rivers.draw_on_map(image, center, half, units_per_pixel)
 	return image

@@ -16,6 +16,8 @@ var params := TerrainParams.new()
 
 
 func _ready() -> void:
+	# Sem arquivo salvo, continua com os valores padrão.
+	params.load_from_disk()
 	_build_environment()
 	_manager.setup(params, _player)
 	_player.params = params

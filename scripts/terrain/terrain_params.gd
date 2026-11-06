@@ -86,89 +86,156 @@ static func _choice(group: String, key: String, label: String, default: int,
 	}
 
 
+## O grupo aceita um nível de submenu: "Relevo/Montanha".
 static func schema() -> Array[Dictionary]:
 	var w := Scope.WORLD
 	var v := Scope.VISUAL
 	var l := Scope.LIVE
 	var s := Scope.STREAM
 	var r := Scope.RESET
-	var g := "Mundo"
+	var g := "Mundo/Geração"
 	var list: Array[Dictionary] = [
 		_num(g, "seed", "Seed", 1337, 0, 999999, 1, w),
 		_num(g, "chunk_size", "Tamanho do chunk", 64, 32, 128, 16, r),
 		_choice(g, "chunk_res", "Quadrados por lado", 1, ["16", "32", "64"], r),
+	]
+	g = "Mundo/Carregamento"
+	list.append_array([
 		_num(g, "load_radius", "Raio de carregamento", 8, 2, 16, 1, s),
 		_num(g, "unload_margin", "Margem de descarte", 2, 1, 6, 1, s),
 		_num(g, "max_jobs", "Threads de geração", 3, 1, 8, 1, s),
 		_num(g, "apply_per_frame", "Chunks aplicados por frame", 2, 1, 8, 1, s),
-	]
-	g = "Perlin noise"
+	])
+	g = "Perlin noise/Ruído do relevo"
 	list.append_array([
 		_num(g, "noise_scale", "Escala do relevo", 1.0, 0.25, 4.0, 0.05, w),
 		_num(g, "octaves", "Oitavas", 4, 1, 8, 1, w),
 		_num(g, "lacunarity", "Lacunaridade", 2.0, 1.2, 3.5, 0.05, w),
 		_num(g, "gain", "Ganho", 0.5, 0.2, 0.8, 0.01, w),
+	])
+	g = "Perlin noise/Bordas dos biomas"
+	list.append_array([
 		_num(g, "warp_amp", "Distorção das bordas", 170, 0, 400, 5, w),
 		_num(g, "warp_freq", "Frequência da distorção", 0.0035, 0.0005, 0.02, 0.0005, w),
 	])
-	g = "Biomas"
+	g = "Biomas/Regiões"
 	list.append_array([
 		_num(g, "biome_size", "Tamanho das regiões", 460, 200, 1200, 10, w),
 		_num(g, "biome_blend", "Largura da transição", 150, 20, 400, 5, w),
 		_num(g, "site_jitter", "Irregularidade", 0.8, 0.0, 0.95, 0.05, w),
 		_num(g, "climate_freq", "Frequência do clima", 0.0006, 0.0001, 0.003, 0.0001, w),
-		_num(g, "w_plains", "Peso planície", 1.0, 0.0, 2.0, 0.05, w),
-		_num(g, "w_forest", "Peso floresta", 1.0, 0.0, 2.0, 0.05, w),
-		_num(g, "w_mountain", "Peso montanha", 1.0, 0.0, 2.0, 0.05, w),
-		_num(g, "w_sea", "Peso mar", 1.0, 0.0, 2.0, 0.05, w),
-		_num(g, "w_desert", "Peso deserto", 1.0, 0.0, 2.0, 0.05, w),
+	])
+	g = "Biomas/Quantidade de cada bioma"
+	list.append_array([
+		_num(g, "w_plains", "Planície", 1.0, 0.0, 2.0, 0.05, w),
+		_num(g, "w_forest", "Floresta", 1.0, 0.0, 2.0, 0.05, w),
+		_num(g, "w_mountain", "Montanha", 1.0, 0.0, 2.0, 0.05, w),
+		_num(g, "w_sea", "Mar", 1.0, 0.0, 2.0, 0.05, w),
+		_num(g, "w_desert", "Deserto", 1.0, 0.0, 2.0, 0.05, w),
 	])
 	g = "Sinergia entre biomas"
+	list.append(_num(g, "synergy", "Força da sinergia", 1.2, 0.0, 3.0, 0.05, w))
+	g = "Sinergia entre biomas/Deserto"
 	list.append_array([
-		_num(g, "synergy", "Força da sinergia", 1.2, 0.0, 3.0, 0.05, w),
 		_num(g, "aff_des_sea", "Deserto + Mar", 1.0, 0.0, 1.0, 0.05, w),
 		_num(g, "aff_des_pla", "Deserto + Planície", 1.0, 0.0, 1.0, 0.05, w),
 		_num(g, "aff_des_for", "Deserto + Floresta", 0.6, 0.0, 1.0, 0.05, w),
 		_num(g, "aff_des_mou", "Deserto + Montanha", 0.0, 0.0, 1.0, 0.05, w),
+	])
+	g = "Sinergia entre biomas/Montanha"
+	list.append_array([
 		_num(g, "aff_mou_pla", "Montanha + Planície", 1.0, 0.0, 1.0, 0.05, w),
 		_num(g, "aff_mou_for", "Montanha + Floresta", 1.0, 0.0, 1.0, 0.05, w),
 		_num(g, "aff_mou_sea", "Montanha + Mar", 0.6, 0.0, 1.0, 0.05, w),
+	])
+	g = "Sinergia entre biomas/Planície, floresta e mar"
+	list.append_array([
 		_num(g, "aff_pla_for", "Planície + Floresta", 0.8, 0.0, 1.0, 0.05, w),
 		_num(g, "aff_pla_sea", "Planície + Mar", 0.7, 0.0, 1.0, 0.05, w),
 		_num(g, "aff_for_sea", "Floresta + Mar", 0.7, 0.0, 1.0, 0.05, w),
 	])
 	g = "Relevo"
+	list.append(_num(g, "smooth_radius", "Raio da suavização", 6, 0, 24, 1, w))
+	g = "Relevo/Planície"
 	list.append_array([
-		_num(g, "plains_base", "Planície: altura", 7, 1, 30, 0.5, w),
-		_num(g, "plains_amp", "Planície: desnível", 2.5, 0, 15, 0.1, w),
-		_num(g, "forest_base", "Floresta: altura", 9, 1, 30, 0.5, w),
-		_num(g, "forest_amp", "Floresta: desnível", 3.5, 0, 15, 0.1, w),
-		_num(g, "mountain_base", "Montanha: base", 22, 5, 80, 1, w),
-		_num(g, "mountain_amp", "Montanha: altura dos picos", 190, 30, 400, 5, w),
-		_num(g, "mountain_sharp", "Montanha: agudeza", 1.9, 0.6, 4.0, 0.05, w),
-		_num(g, "mountain_freq", "Montanha: frequência", 0.0028, 0.0008, 0.01, 0.0002, w),
-		_num(g, "sea_depth", "Mar: profundidade", 26, 6, 80, 1, w),
-		_num(g, "desert_base", "Deserto: altura", 6, 1, 30, 0.5, w),
-		_num(g, "dune_amp", "Deserto: altura das dunas", 7, 0, 25, 0.5, w),
-		_num(g, "dune_freq", "Deserto: frequência das dunas", 0.012, 0.002, 0.04, 0.001, w),
+		_num(g, "plains_base", "Altura", 7, 1, 30, 0.5, w),
+		_num(g, "plains_amp", "Desnível", 2.5, 0, 15, 0.1, w),
+		_num(g, "smooth_plains", "Suavização", 0.5, 0.0, 1.0, 0.05, w),
+	])
+	g = "Relevo/Floresta"
+	list.append_array([
+		_num(g, "forest_base", "Altura", 9, 1, 30, 0.5, w),
+		_num(g, "forest_amp", "Desnível", 3.5, 0, 15, 0.1, w),
+		_num(g, "smooth_forest", "Suavização", 0.4, 0.0, 1.0, 0.05, w),
+	])
+	g = "Relevo/Montanha"
+	list.append_array([
+		_num(g, "mountain_base", "Base", 22, 5, 80, 1, w),
+		_num(g, "mountain_amp", "Altura dos picos", 190, 30, 400, 5, w),
+		_num(g, "mountain_sharp", "Agudeza", 1.9, 0.6, 4.0, 0.05, w),
+		_num(g, "mountain_freq", "Frequência", 0.0028, 0.0008, 0.01, 0.0002, w),
+		_num(g, "smooth_mountain", "Suavização", 0.1, 0.0, 1.0, 0.05, w),
+	])
+	g = "Relevo/Mar"
+	list.append_array([
 		_num(g, "sea_level", "Nível do mar", 0, -15, 15, 0.5, w),
+		_num(g, "sea_depth", "Profundidade", 26, 6, 80, 1, w),
+		_num(g, "smooth_sea", "Suavização", 0.5, 0.0, 1.0, 0.05, w),
+	])
+	g = "Relevo/Deserto"
+	list.append_array([
+		_num(g, "desert_base", "Altura", 6, 1, 30, 0.5, w),
+		_num(g, "dune_amp", "Altura das dunas", 7, 0, 25, 0.5, w),
+		_num(g, "dune_freq", "Frequência das dunas", 0.012, 0.002, 0.04, 0.001, w),
+		_num(g, "smooth_desert", "Suavização", 0.3, 0.0, 1.0, 0.05, w),
 	])
 	g = "Rios e lagos"
+	list.append(_flag(g, "rivers_on", "Gerar rios", true, w))
+	g = "Rios e lagos/Nascentes e rotas"
 	list.append_array([
-		_flag(g, "rivers_on", "Gerar rios", true, w),
-		_num(g, "river_density", "Nascentes", 0.35, 0.0, 1.0, 0.01, w),
+		_num(g, "river_density", "Nascentes nas montanhas", 0.6, 0.0, 1.0, 0.01, w),
 		_num(g, "river_reach", "Alcance até o destino", 14, 4, 24, 1, w),
-		_num(g, "river_uphill", "Aversão a subidas", 0.05, 0.0, 0.3, 0.01, w),
-		_num(g, "river_width_min", "Largura na nascente", 5, 2, 20, 0.5, w),
-		_num(g, "river_width_max", "Largura máxima", 26, 6, 60, 1, w),
-		_num(g, "river_width_flow", "Ganho por afluente", 5, 0, 15, 0.5, w),
-		_num(g, "river_depth", "Profundidade", 2.6, 0.5, 8, 0.1, w),
-		_num(g, "river_valley", "Largura do vale", 26, 6, 60, 1, w),
 		_num(g, "river_meander", "Curvas", 70, 0, 160, 5, w),
+	])
+	g = "Rios e lagos/Bifurcações"
+	list.append_array([
+		_num(g, "river_fork", "Chance de bifurcar", 0.35, 0.0, 1.0, 0.01, w),
+		_num(g, "river_fork_share", "Água que vai para o braço", 0.4, 0.1, 0.5, 0.01, w),
+		_num(g, "river_fork_height", "Altitude máxima", 30, 5, 120, 1, w),
+	])
+	g = "Rios e lagos/Física e terreno"
+	list.append_array([
+		_num(g, "river_impact", "Interferência no terreno", 0.5, 0.0, 1.5, 0.05, w),
+		_num(g, "river_follow", "Busca pelo fundo do vale", 160, 0, 300, 10, w),
+		_num(g, "river_uphill", "Aversão a subidas", 0.05, 0.0, 0.5, 0.01, w),
+		_num(g, "river_valley", "Largura do vale", 26, 6, 100, 1, w),
+		_num(g, "river_depth_scale", "Profundidade", 1.0, 0.2, 3.0, 0.05, w),
+	])
+	g = "Rios e lagos/Leito"
+	list.append_array([
+		_num(g, "river_width_min", "Largura na nascente", 3, 1, 40, 0.5, w),
+		_num(g, "river_width_max", "Largura máxima", 44, 6, 240, 1, w),
+		_num(g, "river_growth", "Aumento pelo caminho", 15, 0, 80, 0.5, w),
+	])
+	g = "Rios e lagos/Declives e cachoeiras"
+	list.append_array([
+		_flag(g, "falls_on", "Gerar cachoeiras", true, w),
+		_num(g, "river_slope", "Declive máximo do rio", 0.06, 0.01, 0.5, 0.01, w),
+		_num(g, "fall_height", "Altura mínima da queda", 4, 2, 30, 0.5, w),
+		_num(g, "fall_pool", "Profundidade do poço", 2.5, 0, 8, 0.1, w),
+	])
+	g = "Rios e lagos/Lagos de cachoeira"
+	list.append_array([
+		_flag(g, "fall_lakes_on", "Formar lagos nas quedas", true, w),
+		_num(g, "fall_lake_scale", "Tamanho pela largura do rio", 3, 0.5, 8, 0.1, w),
+		_num(g, "fall_lake_flat", "Desnível aceito no terreno", 5, 1, 20, 0.5, w),
+	])
+	g = "Rios e lagos/Lagos soltos"
+	list.append_array([
 		_num(g, "lake_density", "Lagos", 0.05, 0.0, 0.3, 0.01, w),
 		_num(g, "lake_radius", "Raio dos lagos", 60, 20, 140, 5, w),
 	])
-	g = "Vegetação e rochas"
+	g = "Vegetação e rochas/Densidade"
 	list.append_array([
 		_num(g, "prop_spacing", "Espaçamento da grade", 7, 4, 16, 0.5, w),
 		_num(g, "trees_forest", "Árvores na floresta", 0.72, 0.0, 1.0, 0.01, w),
@@ -176,20 +243,29 @@ static func schema() -> Array[Dictionary]:
 		_num(g, "pines_mountain", "Pinheiros na montanha", 0.1, 0.0, 0.6, 0.01, w),
 		_num(g, "cactus_desert", "Cactos no deserto", 0.03, 0.0, 0.3, 0.005, w),
 		_num(g, "rocks", "Rochas", 0.03, 0.0, 0.3, 0.005, w),
+	])
+	g = "Vegetação e rochas/Aparência"
+	list.append_array([
 		_num(g, "prop_scale", "Escala", 1.0, 0.4, 2.5, 0.05, w),
 		_num(g, "prop_max_slope", "Inclinação máxima", 0.75, 0.3, 1.0, 0.01, w),
 		_num(g, "prop_distance", "Distância de desenho", 520, 100, 1500, 20, v),
 	])
-	g = "Visual"
+	g = "Visual/Cores do terreno"
 	list.append_array([
 		_num(g, "snow_line", "Linha da neve", 125, 40, 300, 5, v),
 		_num(g, "rock_slope", "Inclinação da rocha", 0.2, 0.05, 0.8, 0.01, v),
 		_num(g, "sand_height", "Altura da areia", 2.0, 0, 8, 0.1, v),
+	])
+	g = "Visual/Sol e sombras"
+	list.append_array([
 		_num(g, "sun_height", "Altura do sol", 48, 5, 90, 1, v),
 		_num(g, "sun_angle", "Direção do sol", 35, 0, 360, 1, v),
 		_num(g, "sun_energy", "Força do sol", 0.85, 0.2, 2.0, 0.05, v),
 		_num(g, "ambient", "Luz ambiente", 0.3, 0.0, 1.5, 0.05, v),
 		_num(g, "shadow_distance", "Distância das sombras", 240, 50, 1000, 10, v),
+	])
+	g = "Visual/Névoa"
+	list.append_array([
 		_flag(g, "fog_on", "Névoa no horizonte", true, v),
 		_num(g, "fog_start", "Início da névoa", 0.7, 0.1, 0.95, 0.05, v),
 	])

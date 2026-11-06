@@ -11,6 +11,7 @@ uniform float foam_width = 0.9;
 uniform float wave_speed = 0.35;
 
 varying vec3 world_position;
+varying vec3 world_normal;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -26,13 +27,16 @@ float value_noise(vec2 p) {
 
 void vertex() {
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_normal = normalize(mat3(MODEL_MATRIX) * NORMAL);
 }
 
 void fragment() {
 	float raw_depth = texture(depth_texture, SCREEN_UV).r;
 	vec4 scene = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, raw_depth, 1.0);
 	scene.xyz /= scene.w;
-	float depth = max(VERTEX.z - scene.z, 0.0);
+	// Profundidade vertical real: medida na direção da câmera, as faixas mudariam ao girar.
+	float scene_height = (INV_VIEW_MATRIX * vec4(scene.xyz, 1.0)).y;
+	float depth = max(world_position.y - scene_height, 0.0);
 
 	vec3 color = mix(shallow_color, mid_color, step(1.6, depth));
 	color = mix(color, deep_color, step(7.0, depth));
@@ -45,6 +49,18 @@ void fragment() {
 	float foam = step(depth, foam_width * (0.6 + value_noise(p * 0.4 + t) * 0.8));
 	color = mix(color, foam_color, foam);
 
+	// Quanto mais inclinada a água, mais branca: rampa vira corredeira, parede vira cachoeira.
+	float steep = 1.0 - world_normal.y;
+	float streaks = value_noise(vec2((p.x + p.y) * 0.8, world_position.y * 0.3 + TIME * 3.0));
+	color = mix(color, foam_color, step(0.02, steep) * step(0.58, streaks));
+	float fall = step(0.2, steep);
+	color = mix(color, foam_color, fall * step(0.2, streaks));
+
+	// COLOR.r cai perto do pé da queda.
+	float splash = 1.0 - COLOR.r;
+	float bubbles = value_noise(p * 0.7 + vec2(t * 4.0, -t * 3.0));
+	color = mix(color, foam_color, step(1.0 - splash, bubbles + 0.25) * step(0.01, splash));
+
 	ALBEDO = color;
-	ALPHA = mix(0.72, 0.94, clamp(depth / 7.0, 0.0, 1.0));
+	ALPHA = max(mix(0.72, 0.94, clamp(depth / 7.0, 0.0, 1.0)), fall);
 }

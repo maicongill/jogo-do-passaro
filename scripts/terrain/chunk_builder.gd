@@ -7,6 +7,11 @@ extends RefCounted
 const WEIGHT_STRIDE := 4
 const NO_WATER := -1.0e9
 const FAR := 1.0e9
+const MIN_BANK := 4.0
+const LAKE_DEPTH := 4.0
+const MANNING_ROUGHNESS := 0.035
+const MIN_CHANNEL_SLOPE := 0.001
+const MIN_CHANNEL_DEPTH := 0.6
 
 enum Prop { TREE, PINE, CACTUS, ROCK }
 const PROP_COUNT := 4
@@ -26,44 +31,55 @@ static func build(world: WorldGen, coord: Vector2i) -> Dictionary:
 	var oz := coord.y * size
 	# Grade com 1 vértice a mais em cada lado: as normais da borda usam o relevo do vizinho.
 	var g := n + 3
+	# A suavização também lê além da borda: duas passadas de raio r pedem 2r de folga.
+	var radius := int(round(float(world.p.smooth_radius) / step))
+	var pad := 1 + radius * 2
+	var wide := n + 1 + pad * 2
 
 	var stride := WEIGHT_STRIDE
-	var nodes := n / stride + 3
+	var margin := int(ceil(float(pad) / stride))
+	var nodes := n / stride + margin * 2 + 2
 	var node_step := step * stride
-	var sites := world.gather_sites(ox - node_step, oz - node_step,
-			ox + size + node_step, oz + size + node_step)
+	var reach := margin * node_step
+	var sites := world.gather_sites(ox - reach, oz - reach, ox + size + reach, oz + size + reach)
 	var node_w := PackedFloat32Array()
 	node_w.resize(nodes * nodes * WorldGen.BIOME_COUNT)
 	for j in nodes:
 		for i in nodes:
-			world.weights_into(ox + (i - 1) * node_step, oz + (j - 1) * node_step, sites,
+			world.weights_into(ox + (i - margin) * node_step, oz + (j - margin) * node_step, sites,
 					node_w, (j * nodes + i) * WorldGen.BIOME_COUNT)
 
-	var heights := PackedFloat32Array()
-	heights.resize(g * g)
+	var raw := PackedFloat32Array()
+	raw.resize(wide * wide)
+	var smooth_amount := PackedFloat32Array()
+	smooth_amount.resize(wide * wide)
 	var colors := PackedColorArray()
 	colors.resize((n + 1) * (n + 1))
 	var w := PackedFloat32Array()
 	w.resize(WorldGen.BIOME_COUNT)
 	var biome_totals := PackedFloat32Array()
 	biome_totals.resize(WorldGen.BIOME_COUNT)
-	for j in range(-1, n + 2):
-		var fz := float(j + stride) / stride
+	for j in range(-pad, n + pad + 1):
+		var fz := float(j + margin * stride) / stride
 		var nz := int(fz)
 		fz -= nz
-		for i in range(-1, n + 2):
-			var fx := float(i + stride) / stride
+		for i in range(-pad, n + pad + 1):
+			var fx := float(i + margin * stride) / stride
 			var nx := int(fx)
 			fx -= nx
 			var k00 := (nz * nodes + nx) * WorldGen.BIOME_COUNT
 			var k01 := k00 + WorldGen.BIOME_COUNT
 			var k10 := k00 + nodes * WorldGen.BIOME_COUNT
 			var k11 := k10 + WorldGen.BIOME_COUNT
+			var amount := 0.0
 			for b in WorldGen.BIOME_COUNT:
 				var top := node_w[k00 + b] + (node_w[k01 + b] - node_w[k00 + b]) * fx
 				var bottom := node_w[k10 + b] + (node_w[k11 + b] - node_w[k10 + b]) * fx
 				w[b] = top + (bottom - top) * fz
-			heights[(j + 1) * g + i + 1] = world.height_from(ox + i * step, oz + j * step, w, 0)
+				amount += w[b] * world.biome_smooth[b]
+			var at := (j + pad) * wide + i + pad
+			raw[at] = world.height_from(ox + i * step, oz + j * step, w, 0)
+			smooth_amount[at] = amount
 			if i >= 0 and j >= 0 and i <= n and j <= n:
 				var color := Color(0, 0, 0)
 				for b in WorldGen.BIOME_COUNT:
@@ -71,6 +87,7 @@ static func build(world: WorldGen, coord: Vector2i) -> Dictionary:
 					biome_totals[b] += w[b]
 				color.a = 1.0
 				colors[j * (n + 1) + i] = color
+	var heights := _smoothed(raw, smooth_amount, wide, g, pad, radius)
 
 	var water := PackedFloat32Array()
 	water.resize(g * g)
@@ -78,11 +95,13 @@ static func build(world: WorldGen, coord: Vector2i) -> Dictionary:
 	var river_dist := PackedFloat32Array()
 	river_dist.resize(g * g)
 	river_dist.fill(FAR)
+	var splash := PackedFloat32Array()
+	splash.resize(g * g)
 	var ports: Array[Dictionary] = []
 	if world.rivers != null:
-		ports = _carve_rivers(world, coord, g, step, heights, water, river_dist, colors)
+		ports = _carve_rivers(world, coord, g, step, heights, water, river_dist, colors, splash)
 
-	var water_arrays := _water_mesh(world, n, g, step, heights, water)
+	var water_arrays := _water_mesh(n, g, step, heights, water, splash)
 	var normals := _normals(n, g, step, heights)
 	var vertices := PackedVector3Array()
 	vertices.resize((n + 1) * (n + 1))
@@ -116,17 +135,55 @@ static func build(world: WorldGen, coord: Vector2i) -> Dictionary:
 		"biome": dominant,
 		"ports": ports,
 		"props": _place_props(world, coord, g, step, heights, normals, water, river_dist,
-				node_w, nodes),
+				node_w, nodes, margin),
 	}
+
+
+## Mistura o relevo original com uma versão borrada, na medida de cada bioma, e recorta a
+## grade final. Como a folga vem do próprio relevo do vizinho, a borda continua batendo.
+static func _smoothed(raw: PackedFloat32Array, amount: PackedFloat32Array, wide: int, g: int,
+		pad: int, radius: int) -> PackedFloat32Array:
+	var blurred := raw
+	if radius > 0:
+		for pass_index in 2:
+			blurred = _box_blur(_box_blur(blurred, wide, radius, 1, wide), wide, radius, wide, 1)
+	var heights := PackedFloat32Array()
+	heights.resize(g * g)
+	for j in g:
+		for i in g:
+			var at := (j + pad - 1) * wide + i + pad - 1
+			heights[j * g + i] = lerpf(raw[at], blurred[at], amount[at])
+	return heights
+
+
+## Média móvel em uma direção. `along` é o passo dentro da linha e `across` entre linhas.
+static func _box_blur(source: PackedFloat32Array, wide: int, radius: int, along: int,
+		across: int) -> PackedFloat32Array:
+	var out := source.duplicate()
+	var window := radius * 2 + 1
+	for line in wide:
+		var base := line * across
+		var total := 0.0
+		for k in window:
+			total += source[base + k * along]
+		for k in range(radius, wide - radius):
+			out[base + k * along] = total / window
+			if k + radius + 1 < wide:
+				total += source[base + (k + radius + 1) * along] - source[base + (k - radius) * along]
+	return out
 
 
 ## Lê o plano do chunk e dos vizinhos e cava o leito. O vale de um rio que corre no chunk
 ## ao lado também chega aqui, e é por isso que a margem continua sem emenda na borda.
 static func _carve_rivers(world: WorldGen, coord: Vector2i, g: int, step: float,
-		heights: PackedFloat32Array, water: PackedFloat32Array,
-		river_dist: PackedFloat32Array, colors: PackedColorArray) -> Array[Dictionary]:
-	var valley := float(world.p.river_valley)
-	var depth := float(world.p.river_depth)
+		heights: PackedFloat32Array, water: PackedFloat32Array, river_dist: PackedFloat32Array,
+		colors: PackedColorArray, splash: PackedFloat32Array) -> Array[Dictionary]:
+	var impact := float(world.p.river_impact)
+	# Com interferência zero sobra só um filete de barranco em volta do canal.
+	var valley := MIN_BANK + float(world.p.river_valley) * impact
+	var strength_scale := 0.5 + impact
+	var depth_scale := float(world.p.river_depth_scale) * strength_scale
+	var lake_depth := LAKE_DEPTH * strength_scale
 	var width_max := float(world.p.river_width_max)
 	var size := world.chunk_size
 	var reach := int(ceil((width_max * 0.5 + valley + RiverNetwork.POINT_SPACING) / size))
@@ -138,8 +195,10 @@ static func _carve_rivers(world: WorldGen, coord: Vector2i, g: int, step: float,
 	var oz := coord.y * size
 	var level := PackedFloat32Array()
 	var width := PackedFloat32Array()
+	var bed := PackedFloat32Array()
 	level.resize(g * g)
 	width.resize(g * g)
+	bed.resize(g * g)
 	for plan in plans:
 		if plan.coord == coord:
 			ports = plan.ports
@@ -159,6 +218,8 @@ static func _carve_rivers(world: WorldGen, coord: Vector2i, g: int, step: float,
 			var dx := bx - ax
 			var dz := bz - az
 			var length_sq := maxf(dx * dx + dz * dz, 0.0001)
+			var slope := (data[k + 2] - data[k + 6]) / sqrt(length_sq)
+			var channel := _channel_depth((data[k + 3] + data[k + 7]) * 0.5, slope) * depth_scale
 			for j in range(j0, j1 + 1):
 				var pz := oz + (j - 1) * step
 				for i in range(i0, i1 + 1):
@@ -172,7 +233,23 @@ static func _carve_rivers(world: WorldGen, coord: Vector2i, g: int, step: float,
 						river_dist[index] = dist
 						level[index] = lerpf(data[k + 2], data[k + 6], t)
 						width[index] = lerpf(data[k + 3], data[k + 7], t)
+						bed[index] = channel
 			k += 8
+
+	# Lagos vêm antes do leito: assim o rio abre passagem pela margem na entrada e na saída.
+	var lake_dist := PackedFloat32Array()
+	lake_dist.resize(g * g)
+	lake_dist.fill(FAR)
+	var seen: Dictionary = {}
+	for plan in plans:
+		for lake: Dictionary in plan.lakes:
+			seen[lake] = true
+	# Lagos podem se sobrepor: a ordem fixa evita depender de quem foi gerado primeiro.
+	var lakes: Array = seen.keys()
+	lakes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return a.x < b.x if a.x != b.x else a.z < b.z)
+	for lake: Dictionary in lakes:
+		_carve_lake(lake, ox, oz, g, step, lake_depth, heights, water, lake_dist)
 
 	if has_water:
 		for index in g * g:
@@ -182,11 +259,15 @@ static func _carve_rivers(world: WorldGen, coord: Vector2i, g: int, step: float,
 			var half := width[index] * 0.5
 			var surface := level[index]
 			var height := heights[index]
+			# Dentro do lago o fundo já está pronto. Na margem o rio só abre o canal: com
+			# barranco ele dividiria o lago em dois.
+			if lake_dist[index] <= 0.0 or (lake_dist[index] < FAR and dist >= half):
+				continue
 			var target: float
 			var strength := 1.0
 			if dist < half:
 				var edge := dist / half
-				target = surface - depth * (1.0 - edge * edge)
+				target = surface - bed[index] * (1.0 - edge * edge)
 			else:
 				target = surface + 0.4
 				strength = 1.0 - smoothstep(half, half + valley, dist)
@@ -195,33 +276,68 @@ static func _carve_rivers(world: WorldGen, coord: Vector2i, g: int, step: float,
 			var fill := clampf((surface - world.sea_level) / 1.5, 0.0, 1.0)
 			heights[index] = minf(height, carved) + maxf(carved - height, 0.0) * fill
 			if dist < half + step * 2.0:
-				water[index] = surface
+				water[index] = maxf(water[index], surface)
 
-	var seen: Dictionary = {}
+	for index in g * g:
+		river_dist[index] = minf(river_dist[index], lake_dist[index])
+
+	var pool := float(world.p.fall_pool) * strength_scale
 	for plan in plans:
-		for lake: Dictionary in plan.lakes:
-			if not seen.has(lake):
-				seen[lake] = true
-				_carve_lake(lake, ox, oz, g, step, depth, heights, water, river_dist)
+		for fall: Dictionary in plan.falls:
+			_carve_pool(fall, ox, oz, g, step, pool, heights, splash)
 
-	_tint_banks(g, valley, colors, river_dist, water, width)
+	_tint_banks(g, valley, colors, river_dist, width, level)
 	return ports
+
+
+## Profundidade do canal pela equação de Manning, que relaciona vazão, declive e atrito.
+## A vazão vem da largura (Q cresce com o quadrado dela). Declive forte acelera a água, que
+## passa rasa; em terreno plano a mesma água corre devagar e precisa de um leito mais fundo.
+static func _channel_depth(channel_width: float, slope: float) -> float:
+	var discharge := channel_width * channel_width * 0.25
+	var clamped := clampf(slope, MIN_CHANNEL_SLOPE, 0.3)
+	var depth := pow(discharge * MANNING_ROUGHNESS / (channel_width * sqrt(clamped)), 0.6)
+	return maxf(depth, MIN_CHANNEL_DEPTH)
+
+
+## Poço no pé da cachoeira, onde a água bate e faz espuma.
+static func _carve_pool(fall: Dictionary, ox: float, oz: float, g: int, step: float, pool: float,
+		heights: PackedFloat32Array, splash: PackedFloat32Array) -> void:
+	var radius: float = fall.width * 0.8 + 3.0
+	var i0 := maxi(int(floor((fall.x - radius - ox) / step)) + 1, 0)
+	var i1 := mini(int(ceil((fall.x + radius - ox) / step)) + 1, g - 1)
+	var j0 := maxi(int(floor((fall.z - radius - oz) / step)) + 1, 0)
+	var j1 := mini(int(ceil((fall.z + radius - oz) / step)) + 1, g - 1)
+	for j in range(j0, j1 + 1):
+		for i in range(i0, i1 + 1):
+			var dist := Vector2(ox + (i - 1) * step - fall.x, oz + (j - 1) * step - fall.z).length()
+			if dist >= radius:
+				continue
+			var strength := 1.0 - dist / radius
+			var index := j * g + i
+			heights[index] = minf(heights[index], fall.bottom - pool * strength)
+			splash[index] = maxf(splash[index], strength)
 
 
 static func _carve_lake(lake: Dictionary, ox: float, oz: float, g: int, step: float, depth: float,
 		heights: PackedFloat32Array, water: PackedFloat32Array,
-		river_dist: PackedFloat32Array) -> void:
+		lake_dist: PackedFloat32Array) -> void:
 	var radius: float = lake.radius
 	var surface: float = lake.y
 	for j in g:
 		var pz := oz + (j - 1) * step
 		for i in g:
 			var px := ox + (i - 1) * step
-			var dist := Vector2(px - lake.x, pz - lake.z).length()
+			var offset := Vector2(px - lake.x, pz - lake.z)
+			# As ondulações no raio tiram o formato de círculo perfeito.
+			var angle := offset.angle()
+			var phase: float = lake.x * 0.13 + lake.z * 0.07
+			var dist := offset.length() / (1.0 + sin(angle * 3.0 + phase) * 0.16
+					+ sin(angle * 5.0 - phase) * 0.09)
 			if dist > radius * 1.5:
 				continue
 			var index := j * g + i
-			var bottom := surface - depth * 1.6
+			var bottom := surface - depth
 			var shore := surface + 0.3
 			if dist < radius:
 				heights[index] = lerpf(bottom, shore, smoothstep(radius * 0.55, radius, dist))
@@ -229,12 +345,12 @@ static func _carve_lake(lake: Dictionary, ox: float, oz: float, g: int, step: fl
 				heights[index] = lerpf(shore, heights[index], smoothstep(radius, radius * 1.5, dist))
 			if dist < radius + step * 2.0:
 				water[index] = surface
-			river_dist[index] = minf(river_dist[index], maxf(dist - radius, 0.0))
+			lake_dist[index] = minf(lake_dist[index], maxf(dist - radius, 0.0))
 
 
 static func _tint_banks(g: int, valley: float, colors: PackedColorArray,
-		river_dist: PackedFloat32Array, water: PackedFloat32Array,
-		width: PackedFloat32Array) -> void:
+		river_dist: PackedFloat32Array, width: PackedFloat32Array,
+		level: PackedFloat32Array) -> void:
 	var n := g - 3
 	for j in n + 1:
 		for i in n + 1:
@@ -244,18 +360,18 @@ static func _tint_banks(g: int, valley: float, colors: PackedColorArray,
 				continue
 			var half := width[index] * 0.5
 			var sand := 1.0 - smoothstep(half + 1.0, half + 5.0, dist)
-			if water[index] != NO_WATER:
-				sand = maxf(sand, 0.8)
+			# Rio de montanha corre entre pedras, não em praia de areia.
+			var highland := smoothstep(20.0, 45.0, level[index])
 			var at := j * (n + 1) + i
-			var color := colors[at].lerp(BANK_COLOR, sand)
-			color.a = smoothstep(half, half + valley, dist)
+			var color := colors[at].lerp(BANK_COLOR, sand * (1.0 - highland))
+			color.a = maxf(smoothstep(half, half + valley, dist), highland)
 			colors[at] = color
 
 
 ## A água de rios e lagos é uma grade como o terreno: onde ela afunda no barranco nasce a
 ## margem, e dois rios que se juntam viram uma superfície só, sem recortes.
-static func _water_mesh(world: WorldGen, n: int, g: int, step: float,
-		heights: PackedFloat32Array, water: PackedFloat32Array) -> Array:
+static func _water_mesh(n: int, g: int, step: float, heights: PackedFloat32Array,
+		water: PackedFloat32Array, splash: PackedFloat32Array) -> Array:
 	var filled := water.duplicate()
 	var any := false
 	for j in range(1, g - 1):
@@ -272,6 +388,8 @@ static func _water_mesh(world: WorldGen, n: int, g: int, step: float,
 	if not any:
 		return []
 	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
 	var lookup: Dictionary = {}
 	for j in n:
@@ -294,19 +412,30 @@ static func _water_mesh(world: WorldGen, n: int, g: int, step: float,
 					lookup[corner] = vertices.size()
 					vertices.append(Vector3(((corner % g) - 1) * step, filled[corner],
 							((corner / g) - 1) * step))
+					normals.append(_water_normal(filled, corner, g, step))
+					# Sem cor de vértice o shader lê branco, então espuma é o vermelho a menos.
+					colors.append(Color(1.0 - splash[corner], 1.0, 1.0))
 				ids.append(lookup[corner])
 			indices.append_array(PackedInt32Array([ids[0], ids[1], ids[2], ids[1], ids[3], ids[2]]))
 	if indices.is_empty():
 		return []
-	var normals := PackedVector3Array()
-	normals.resize(vertices.size())
-	normals.fill(Vector3.UP)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_INDEX] = indices
 	return arrays
+
+
+## A inclinação da água é o que o shader usa para pintar corredeira e cachoeira.
+static func _water_normal(filled: PackedFloat32Array, index: int, g: int, step: float) -> Vector3:
+	var center := filled[index]
+	var left := filled[index - 1] if filled[index - 1] != NO_WATER else center
+	var right := filled[index + 1] if filled[index + 1] != NO_WATER else center
+	var up := filled[index - g] if filled[index - g] != NO_WATER else center
+	var down := filled[index + g] if filled[index + g] != NO_WATER else center
+	return Vector3(left - right, step * 2.0, up - down).normalized()
 
 
 static func _normals(n: int, g: int, step: float, heights: PackedFloat32Array) -> PackedVector3Array:
@@ -325,7 +454,8 @@ static func _normals(n: int, g: int, step: float, heights: PackedFloat32Array) -
 ## árvore, e a densidade vem dos pesos dos biomas, então ela cai junto na transição.
 static func _place_props(world: WorldGen, coord: Vector2i, g: int, step: float,
 		heights: PackedFloat32Array, normals: PackedVector3Array, water: PackedFloat32Array,
-		river_dist: PackedFloat32Array, node_w: PackedFloat32Array, nodes: int) -> Array:
+		river_dist: PackedFloat32Array, node_w: PackedFloat32Array, nodes: int,
+		margin: int) -> Array:
 	var p := world.p
 	var size := world.chunk_size
 	var n := world.chunk_res
@@ -354,7 +484,8 @@ static func _place_props(world: WorldGen, coord: Vector2i, g: int, step: float,
 			var pz := (cz + world.rand01(cx, cz, 42)) * spacing
 			var lx := clampf(px - ox, 0.0, size - 0.01)
 			var lz := clampf(pz - oz, 0.0, size - 0.01)
-			var node := (int(lz / node_step + 1.5) * nodes + int(lx / node_step + 1.5)) \
+			var node := (int(lz / node_step + margin + 0.5) * nodes
+					+ int(lx / node_step + margin + 0.5)) \
 					* WorldGen.BIOME_COUNT
 			var plains := node_w[node + WorldGen.Biome.PLAINS]
 			var forest := node_w[node + WorldGen.Biome.FOREST]

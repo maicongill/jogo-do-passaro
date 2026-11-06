@@ -7,13 +7,17 @@ const REGEN_DELAY := 0.25
 const COLLISION_RADIUS := 1
 const MAP_SIZE := 160
 const MAP_UNITS_PER_PIXEL := 24.0
+const BIG_MAP_SIZE := 320
 
 signal map_ready(texture: ImageTexture, center: Vector2)
+signal big_map_ready(texture: ImageTexture, center: Vector2, units_per_pixel: float)
 
 var params: TerrainParams
 var focus: Node3D
 var world: WorldGen
 var chunks: Dictionary = {}
+var big_map_open := false
+var big_map_units := 24.0
 
 var _version := 0
 ## Mundos substituídos, à espera de nenhuma thread estar usando eles.
@@ -42,6 +46,10 @@ var _map_image: Image = null
 var _map_center := Vector2.INF
 var _map_requested_center := Vector2.ZERO
 var _map_version := -1
+var _map_task_big := false
+var _big_center := Vector2.INF
+var _big_units := 0.0
+var _big_version := -1
 
 
 func setup(terrain_params: TerrainParams, target: Node3D) -> void:
@@ -251,20 +259,35 @@ func _update_map() -> void:
 	if _map_task >= 0 and WorkerThreadPool.is_task_completed(_map_task):
 		WorkerThreadPool.wait_for_task_completion(_map_task)
 		_map_task = -1
-		_map_center = _map_requested_center
-		map_ready.emit(ImageTexture.create_from_image(_map_image), _map_center)
+		var texture := ImageTexture.create_from_image(_map_image)
+		if _map_task_big:
+			_big_center = _map_requested_center
+			big_map_ready.emit(texture, _big_center, _big_units)
+		else:
+			_map_center = _map_requested_center
+			map_ready.emit(texture, _map_center)
 	if _map_task >= 0:
 		return
 	var position_2d := Vector2(focus.global_position.x, focus.global_position.z)
-	var moved := _map_center == Vector2.INF or _map_center.distance_to(position_2d) > 200.0
-	if moved or _map_version != _version:
+	if big_map_open and (_big_version != _version or _big_units != big_map_units
+			or _big_center == Vector2.INF or _big_center.distance_to(position_2d) > 400.0):
+		_big_version = _version
+		_big_units = big_map_units
+		_start_map(position_2d, BIG_MAP_SIZE, big_map_units, true)
+	elif _map_version != _version or _map_center == Vector2.INF \
+			or _map_center.distance_to(position_2d) > 200.0:
 		_map_version = _version
-		_map_requested_center = position_2d
-		_map_task = WorkerThreadPool.add_task(_map_job.bind(world, position_2d))
+		_start_map(position_2d, MAP_SIZE, MAP_UNITS_PER_PIXEL, false)
 
 
-func _map_job(generator: WorldGen, center: Vector2) -> void:
-	_map_image = generator.render_map(center, MAP_SIZE, MAP_UNITS_PER_PIXEL)
+func _start_map(center: Vector2, size: int, units: float, big: bool) -> void:
+	_map_requested_center = center
+	_map_task_big = big
+	_map_task = WorkerThreadPool.add_task(_map_job.bind(world, center, size, units))
+
+
+func _map_job(generator: WorldGen, center: Vector2, size: int, units: float) -> void:
+	_map_image = generator.render_map(center, size, units)
 
 
 func chunk_at(x: float, z: float) -> TerrainChunk:
