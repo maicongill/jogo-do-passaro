@@ -1,0 +1,75 @@
+class_name OrbitCamera
+extends Node3D
+## Câmera do jogador de teste. Segure o botão direito para girar e use a roda para o zoom.
+## Fora do arrasto o mouse fica livre para mexer no menu.
+
+enum Mode { THIRD_PERSON, FIRST_PERSON, TOP_DOWN }
+
+const MIN_PITCH := -1.45
+const MAX_PITCH := 1.45
+const ZOOM_STEP := 1.12
+
+var params: TerrainParams
+var manager: ChunkManager
+var target: Node3D
+var yaw := 0.0
+var pitch := -0.35
+
+var _pivot := Vector3.ZERO
+@onready var _camera: Camera3D = $Camera3D
+
+
+func snap() -> void:
+	_pivot = _target_point()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	var button := event as InputEventMouseButton
+	if button != null:
+		match button.button_index:
+			MOUSE_BUTTON_RIGHT:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if button.pressed \
+						else Input.MOUSE_MODE_VISIBLE
+			MOUSE_BUTTON_WHEEL_UP:
+				_zoom(1.0 / ZOOM_STEP)
+			MOUSE_BUTTON_WHEEL_DOWN:
+				_zoom(ZOOM_STEP)
+		return
+	var motion := event as InputEventMouseMotion
+	if motion != null and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var speed := params.f("camera_sensitivity") * 0.01
+		yaw -= motion.relative.x * speed
+		pitch = clampf(pitch - motion.relative.y * speed, MIN_PITCH, MAX_PITCH)
+
+
+func _zoom(factor: float) -> void:
+	params.set_value("camera_distance", clampf(params.f("camera_distance") * factor, 2.0, 400.0))
+
+
+func _target_point() -> Vector3:
+	return target.global_position + Vector3.UP * params.f("camera_height")
+
+
+func _process(delta: float) -> void:
+	if target == null:
+		return
+	_camera.fov = params.f("camera_fov")
+	_camera.far = params.f("camera_far")
+	_pivot = _pivot.lerp(_target_point(), minf(params.f("camera_smooth") * delta, 1.0))
+	var look := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
+	var distance := params.f("camera_distance")
+	match params.i("camera_mode"):
+		Mode.FIRST_PERSON:
+			target.visible = false
+			_camera.global_transform = Transform3D(look, _target_point())
+		Mode.TOP_DOWN:
+			target.visible = true
+			var above := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -PI * 0.5)
+			_camera.global_transform = Transform3D(above, _pivot + Vector3.UP * distance * 4.0)
+		_:
+			target.visible = true
+			var position_3d := _pivot + look.z * distance
+			var ground := maxf(manager.height_at(position_3d.x, position_3d.z), manager.world.sea_level)
+			position_3d.y = maxf(position_3d.y, ground + 0.8)
+			_camera.global_transform = Transform3D(Basis.IDENTITY, position_3d) \
+					.looking_at(_pivot, Vector3.UP)

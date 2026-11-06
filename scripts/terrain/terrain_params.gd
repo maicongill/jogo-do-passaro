@@ -1,0 +1,220 @@
+class_name TerrainParams
+extends RefCounted
+## Todos os parâmetros ajustáveis. O menu lateral é montado a partir de schema(),
+## então um parâmetro novo só precisa de uma linha aqui.
+
+signal changed(key: String, scope: int)
+
+## O que precisa acontecer quando o valor muda.
+enum Scope {
+	WORLD,  ## Regera os chunks mantendo os atuais na tela até os novos ficarem prontos.
+	RESET,  ## A geometria do chunk mudou: descarta tudo.
+	STREAM,  ## Só muda o carregamento.
+	VISUAL,  ## Aplicado na hora em materiais, luz e ambiente.
+	LIVE,  ## Lido a cada frame por quem usa (jogador e câmera).
+}
+
+const SAVE_PATH := "user://terreno_parametros.cfg"
+
+var values: Dictionary = {}
+
+
+func _init() -> void:
+	reset()
+
+
+func reset() -> void:
+	for entry: Dictionary in schema():
+		values[entry.key] = entry.default
+
+
+func set_value(key: String, value: Variant) -> void:
+	if values.get(key) == value:
+		return
+	values[key] = value
+	for entry: Dictionary in schema():
+		if entry.key == key:
+			changed.emit(key, entry.scope)
+			return
+
+
+func f(key: String) -> float:
+	return float(values[key])
+
+
+func i(key: String) -> int:
+	return int(values[key])
+
+
+func b(key: String) -> bool:
+	return bool(values[key])
+
+
+func save_to_disk() -> void:
+	var config := ConfigFile.new()
+	for key: String in values:
+		config.set_value("terreno", key, values[key])
+	config.save(SAVE_PATH)
+
+
+func load_from_disk() -> bool:
+	var config := ConfigFile.new()
+	if config.load(SAVE_PATH) != OK:
+		return false
+	for key: String in values:
+		values[key] = config.get_value("terreno", key, values[key])
+	return true
+
+
+static func _num(group: String, key: String, label: String, default: float, min_value: float,
+		max_value: float, step: float, scope: int) -> Dictionary:
+	return {
+		"group": group, "key": key, "label": label, "default": default,
+		"min": min_value, "max": max_value, "step": step, "scope": scope,
+	}
+
+
+static func _flag(group: String, key: String, label: String, default: bool, scope: int) -> Dictionary:
+	return {"group": group, "key": key, "label": label, "default": default, "scope": scope}
+
+
+static func _choice(group: String, key: String, label: String, default: int,
+		options: PackedStringArray, scope: int) -> Dictionary:
+	return {
+		"group": group, "key": key, "label": label, "default": default,
+		"options": options, "scope": scope,
+	}
+
+
+static func schema() -> Array[Dictionary]:
+	var w := Scope.WORLD
+	var v := Scope.VISUAL
+	var l := Scope.LIVE
+	var s := Scope.STREAM
+	var r := Scope.RESET
+	var g := "Mundo"
+	var list: Array[Dictionary] = [
+		_num(g, "seed", "Seed", 1337, 0, 999999, 1, w),
+		_num(g, "chunk_size", "Tamanho do chunk", 64, 32, 128, 16, r),
+		_choice(g, "chunk_res", "Quadrados por lado", 1, ["16", "32", "64"], r),
+		_num(g, "load_radius", "Raio de carregamento", 8, 2, 16, 1, s),
+		_num(g, "unload_margin", "Margem de descarte", 2, 1, 6, 1, s),
+		_num(g, "max_jobs", "Threads de geração", 3, 1, 8, 1, s),
+		_num(g, "apply_per_frame", "Chunks aplicados por frame", 2, 1, 8, 1, s),
+	]
+	g = "Perlin noise"
+	list.append_array([
+		_num(g, "noise_scale", "Escala do relevo", 1.0, 0.25, 4.0, 0.05, w),
+		_num(g, "octaves", "Oitavas", 4, 1, 8, 1, w),
+		_num(g, "lacunarity", "Lacunaridade", 2.0, 1.2, 3.5, 0.05, w),
+		_num(g, "gain", "Ganho", 0.5, 0.2, 0.8, 0.01, w),
+		_num(g, "warp_amp", "Distorção das bordas", 170, 0, 400, 5, w),
+		_num(g, "warp_freq", "Frequência da distorção", 0.0035, 0.0005, 0.02, 0.0005, w),
+	])
+	g = "Biomas"
+	list.append_array([
+		_num(g, "biome_size", "Tamanho das regiões", 460, 200, 1200, 10, w),
+		_num(g, "biome_blend", "Largura da transição", 150, 20, 400, 5, w),
+		_num(g, "site_jitter", "Irregularidade", 0.8, 0.0, 0.95, 0.05, w),
+		_num(g, "climate_freq", "Frequência do clima", 0.0006, 0.0001, 0.003, 0.0001, w),
+		_num(g, "w_plains", "Peso planície", 1.0, 0.0, 2.0, 0.05, w),
+		_num(g, "w_forest", "Peso floresta", 1.0, 0.0, 2.0, 0.05, w),
+		_num(g, "w_mountain", "Peso montanha", 1.0, 0.0, 2.0, 0.05, w),
+		_num(g, "w_sea", "Peso mar", 1.0, 0.0, 2.0, 0.05, w),
+		_num(g, "w_desert", "Peso deserto", 1.0, 0.0, 2.0, 0.05, w),
+	])
+	g = "Sinergia entre biomas"
+	list.append_array([
+		_num(g, "synergy", "Força da sinergia", 1.2, 0.0, 3.0, 0.05, w),
+		_num(g, "aff_des_sea", "Deserto + Mar", 1.0, 0.0, 1.0, 0.05, w),
+		_num(g, "aff_des_pla", "Deserto + Planície", 1.0, 0.0, 1.0, 0.05, w),
+		_num(g, "aff_des_for", "Deserto + Floresta", 0.6, 0.0, 1.0, 0.05, w),
+		_num(g, "aff_des_mou", "Deserto + Montanha", 0.0, 0.0, 1.0, 0.05, w),
+		_num(g, "aff_mou_pla", "Montanha + Planície", 1.0, 0.0, 1.0, 0.05, w),
+		_num(g, "aff_mou_for", "Montanha + Floresta", 1.0, 0.0, 1.0, 0.05, w),
+		_num(g, "aff_mou_sea", "Montanha + Mar", 0.6, 0.0, 1.0, 0.05, w),
+		_num(g, "aff_pla_for", "Planície + Floresta", 0.8, 0.0, 1.0, 0.05, w),
+		_num(g, "aff_pla_sea", "Planície + Mar", 0.7, 0.0, 1.0, 0.05, w),
+		_num(g, "aff_for_sea", "Floresta + Mar", 0.7, 0.0, 1.0, 0.05, w),
+	])
+	g = "Relevo"
+	list.append_array([
+		_num(g, "plains_base", "Planície: altura", 7, 1, 30, 0.5, w),
+		_num(g, "plains_amp", "Planície: desnível", 2.5, 0, 15, 0.1, w),
+		_num(g, "forest_base", "Floresta: altura", 9, 1, 30, 0.5, w),
+		_num(g, "forest_amp", "Floresta: desnível", 3.5, 0, 15, 0.1, w),
+		_num(g, "mountain_base", "Montanha: base", 22, 5, 80, 1, w),
+		_num(g, "mountain_amp", "Montanha: altura dos picos", 190, 30, 400, 5, w),
+		_num(g, "mountain_sharp", "Montanha: agudeza", 1.9, 0.6, 4.0, 0.05, w),
+		_num(g, "mountain_freq", "Montanha: frequência", 0.0028, 0.0008, 0.01, 0.0002, w),
+		_num(g, "sea_depth", "Mar: profundidade", 26, 6, 80, 1, w),
+		_num(g, "desert_base", "Deserto: altura", 6, 1, 30, 0.5, w),
+		_num(g, "dune_amp", "Deserto: altura das dunas", 7, 0, 25, 0.5, w),
+		_num(g, "dune_freq", "Deserto: frequência das dunas", 0.012, 0.002, 0.04, 0.001, w),
+		_num(g, "sea_level", "Nível do mar", 0, -15, 15, 0.5, w),
+	])
+	g = "Rios e lagos"
+	list.append_array([
+		_flag(g, "rivers_on", "Gerar rios", true, w),
+		_num(g, "river_density", "Nascentes", 0.35, 0.0, 1.0, 0.01, w),
+		_num(g, "river_reach", "Alcance até o destino", 14, 4, 24, 1, w),
+		_num(g, "river_uphill", "Aversão a subidas", 0.05, 0.0, 0.3, 0.01, w),
+		_num(g, "river_width_min", "Largura na nascente", 5, 2, 20, 0.5, w),
+		_num(g, "river_width_max", "Largura máxima", 26, 6, 60, 1, w),
+		_num(g, "river_width_flow", "Ganho por afluente", 5, 0, 15, 0.5, w),
+		_num(g, "river_depth", "Profundidade", 2.6, 0.5, 8, 0.1, w),
+		_num(g, "river_valley", "Largura do vale", 26, 6, 60, 1, w),
+		_num(g, "river_meander", "Curvas", 70, 0, 160, 5, w),
+		_num(g, "lake_density", "Lagos", 0.05, 0.0, 0.3, 0.01, w),
+		_num(g, "lake_radius", "Raio dos lagos", 60, 20, 140, 5, w),
+	])
+	g = "Vegetação e rochas"
+	list.append_array([
+		_num(g, "prop_spacing", "Espaçamento da grade", 7, 4, 16, 0.5, w),
+		_num(g, "trees_forest", "Árvores na floresta", 0.72, 0.0, 1.0, 0.01, w),
+		_num(g, "trees_plains", "Árvores na planície", 0.012, 0.0, 0.3, 0.002, w),
+		_num(g, "pines_mountain", "Pinheiros na montanha", 0.1, 0.0, 0.6, 0.01, w),
+		_num(g, "cactus_desert", "Cactos no deserto", 0.03, 0.0, 0.3, 0.005, w),
+		_num(g, "rocks", "Rochas", 0.03, 0.0, 0.3, 0.005, w),
+		_num(g, "prop_scale", "Escala", 1.0, 0.4, 2.5, 0.05, w),
+		_num(g, "prop_max_slope", "Inclinação máxima", 0.75, 0.3, 1.0, 0.01, w),
+		_num(g, "prop_distance", "Distância de desenho", 520, 100, 1500, 20, v),
+	])
+	g = "Visual"
+	list.append_array([
+		_num(g, "snow_line", "Linha da neve", 125, 40, 300, 5, v),
+		_num(g, "rock_slope", "Inclinação da rocha", 0.2, 0.05, 0.8, 0.01, v),
+		_num(g, "sand_height", "Altura da areia", 2.0, 0, 8, 0.1, v),
+		_num(g, "sun_height", "Altura do sol", 48, 5, 90, 1, v),
+		_num(g, "sun_angle", "Direção do sol", 35, 0, 360, 1, v),
+		_num(g, "sun_energy", "Força do sol", 0.85, 0.2, 2.0, 0.05, v),
+		_num(g, "ambient", "Luz ambiente", 0.3, 0.0, 1.5, 0.05, v),
+		_num(g, "shadow_distance", "Distância das sombras", 240, 50, 1000, 10, v),
+		_flag(g, "fog_on", "Névoa no horizonte", true, v),
+		_num(g, "fog_start", "Início da névoa", 0.7, 0.1, 0.95, 0.05, v),
+	])
+	g = "Jogador"
+	list.append_array([
+		_num(g, "walk_speed", "Velocidade", 10, 2, 40, 0.5, l),
+		_num(g, "sprint_mult", "Multiplicador da corrida (Shift)", 3, 1, 8, 0.25, l),
+		_num(g, "fly_speed", "Velocidade de voo", 45, 5, 300, 5, l),
+		_num(g, "jump_force", "Pulo", 9, 2, 30, 0.5, l),
+		_num(g, "gravity", "Gravidade", 24, 4, 60, 1, l),
+	])
+	g = "Câmera"
+	list.append_array([
+		_choice(g, "camera_mode", "Modo", 0,
+				["Terceira pessoa", "Primeira pessoa", "Vista de cima"], l),
+		_num(g, "camera_distance", "Distância", 16, 2, 400, 1, l),
+		_num(g, "camera_height", "Altura do alvo", 2, 0, 20, 0.5, l),
+		_num(g, "camera_fov", "Campo de visão", 70, 30, 120, 1, l),
+		_num(g, "camera_sensitivity", "Sensibilidade", 0.25, 0.05, 1.0, 0.01, l),
+		_num(g, "camera_smooth", "Suavização", 12, 1, 30, 1, l),
+		_num(g, "camera_far", "Alcance de desenho", 3000, 500, 8000, 100, l),
+	])
+	g = "Depuração"
+	list.append_array([
+		_flag(g, "debug_chunks", "Contorno dos chunks", false, v),
+		_flag(g, "debug_rivers", "Rota dos rios", false, v),
+	])
+	return list

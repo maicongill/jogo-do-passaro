@@ -1,0 +1,332 @@
+class_name ChunkManager
+extends Node3D
+## Carrega e descarta chunks em volta do alvo. A geração roda no WorkerThreadPool e o
+## resultado entra na cena aos poucos, sempre do mais perto para o mais longe.
+
+const REGEN_DELAY := 0.25
+const COLLISION_RADIUS := 1
+const MAP_SIZE := 160
+const MAP_UNITS_PER_PIXEL := 24.0
+
+signal map_ready(texture: ImageTexture, center: Vector2)
+
+var params: TerrainParams
+var focus: Node3D
+var world: WorldGen
+var chunks: Dictionary = {}
+
+var _version := 0
+## Mundos substituídos, à espera de nenhuma thread estar usando eles.
+var _retired: Array[WorldGen] = []
+var _queue: Array[Vector2i] = []
+var _tasks: Dictionary = {}
+var _done: Array[Dictionary] = []
+var _done_mutex := Mutex.new()
+var _center := Vector2i(2147483647, 0)
+var _queue_dirty := true
+var _regen_timer := -1.0
+var _regen_clear := false
+
+var _terrain_material := ShaderMaterial.new()
+var _water_material := ShaderMaterial.new()
+var _prop_material := ShaderMaterial.new()
+var _prop_meshes: Array[Mesh] = []
+var _sea := MeshInstance3D.new()
+var _debug := MeshInstance3D.new()
+var _debug_mesh := ImmediateMesh.new()
+var _debug_material := StandardMaterial3D.new()
+var _debug_dirty := false
+
+var _map_task := -1
+var _map_image: Image = null
+var _map_center := Vector2.INF
+var _map_requested_center := Vector2.ZERO
+var _map_version := -1
+
+
+func setup(terrain_params: TerrainParams, target: Node3D) -> void:
+	params = terrain_params
+	focus = target
+	_terrain_material.shader = preload("res://shaders/terrain_toon.gdshader")
+	_water_material.shader = preload("res://shaders/water_toon.gdshader")
+	_prop_material.shader = preload("res://shaders/prop_toon.gdshader")
+	_prop_meshes = PropMeshes.build_all()
+
+	var plane := PlaneMesh.new()
+	plane.size = Vector2.ONE
+	plane.material = _water_material
+	_sea.mesh = plane
+	_sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_sea)
+
+	_debug_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_debug_material.vertex_color_use_as_albedo = true
+	_debug_material.no_depth_test = true
+	_debug.mesh = _debug_mesh
+	_debug.material_override = _debug_material
+	_debug.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_debug)
+
+	_rebuild_world()
+	apply_visuals()
+
+
+func _exit_tree() -> void:
+	for coord: Vector2i in _tasks:
+		WorkerThreadPool.wait_for_task_completion(_tasks[coord])
+	if _map_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_map_task)
+	world.dispose()
+	_dispose_retired()
+
+
+func _dispose_retired() -> void:
+	for old in _retired:
+		old.dispose()
+	_retired.clear()
+
+
+## Pede uma regeneração. O atraso junta os valores de um slider sendo arrastado.
+func request_regen(clear: bool) -> void:
+	_regen_timer = REGEN_DELAY
+	_regen_clear = _regen_clear or clear
+
+
+func _rebuild_world() -> void:
+	_version += 1
+	if world != null:
+		_retired.append(world)
+	world = WorldGen.new(params.values.duplicate(), _version)
+	_queue_dirty = true
+	_map_center = Vector2.INF
+	_debug_dirty = true
+
+
+func apply_visuals() -> void:
+	var sea_level := params.f("sea_level")
+	_terrain_material.set_shader_parameter("sea_level", sea_level)
+	_terrain_material.set_shader_parameter("snow_line", params.f("snow_line"))
+	_terrain_material.set_shader_parameter("rock_slope", params.f("rock_slope"))
+	_terrain_material.set_shader_parameter("sand_height", params.f("sand_height"))
+	_sea.position.y = sea_level
+	var distance := params.f("prop_distance")
+	for chunk: TerrainChunk in chunks.values():
+		chunk.set_prop_distance(distance)
+	_debug_dirty = true
+
+
+## O raio ou a margem mudou: recalcula o que carregar e o que descartar.
+func refresh_streaming() -> void:
+	_queue_dirty = true
+
+
+func view_distance() -> float:
+	return params.f("load_radius") * params.f("chunk_size")
+
+
+func _process(_delta: float) -> void:
+	if world == null or focus == null:
+		return
+	if _regen_timer >= 0.0:
+		_regen_timer -= _delta
+		if _regen_timer < 0.0:
+			if _regen_clear:
+				_clear_chunks()
+			_regen_clear = false
+			_rebuild_world()
+	var center := world.chunk_of(focus.global_position.x, focus.global_position.z)
+	if center != _center:
+		_center = center
+		_queue_dirty = true
+		_debug_dirty = true
+	if _queue_dirty:
+		_queue_dirty = false
+		_refresh_queue()
+	_dispatch()
+	_collect()
+	_update_sea()
+	_update_map()
+	if _tasks.is_empty() and _map_task < 0:
+		_dispose_retired()
+	if _debug_dirty:
+		_debug_dirty = false
+		_draw_debug()
+
+
+func _clear_chunks() -> void:
+	for chunk: TerrainChunk in chunks.values():
+		chunk.queue_free()
+	chunks.clear()
+
+
+## Lista o que falta dentro do raio, por distância, e descarta o que ficou longe demais.
+func _refresh_queue() -> void:
+	var radius := params.i("load_radius")
+	var keep := radius + params.i("unload_margin")
+	for coord: Vector2i in chunks.keys():
+		var offset := coord - _center
+		var distance_sq := offset.length_squared()
+		# Na margem nada é regerado, então um chunk de um mundo antigo não pode ficar ali.
+		var stale: bool = chunks[coord].version != _version and distance_sq > radius * radius
+		if distance_sq > keep * keep or stale:
+			chunks[coord].queue_free()
+			chunks.erase(coord)
+	for coord: Vector2i in chunks:
+		var offset: Vector2i = coord - _center
+		chunks[coord].set_collision(maxi(absi(offset.x), absi(offset.y)) <= COLLISION_RADIUS)
+	_queue.clear()
+	for dz in range(-radius, radius + 1):
+		for dx in range(-radius, radius + 1):
+			if dx * dx + dz * dz > radius * radius:
+				continue
+			var coord := _center + Vector2i(dx, dz)
+			var chunk: TerrainChunk = chunks.get(coord)
+			if (chunk == null or chunk.version != _version) and not _tasks.has(coord):
+				_queue.append(coord)
+	var center := _center
+	_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return (a - center).length_squared() > (b - center).length_squared())
+
+
+func _dispatch() -> void:
+	var limit := params.i("max_jobs")
+	while _tasks.size() < limit and not _queue.is_empty():
+		var coord: Vector2i = _queue.pop_back()
+		_tasks[coord] = WorkerThreadPool.add_task(_build_job.bind(world, coord))
+
+
+func _build_job(generator: WorldGen, coord: Vector2i) -> void:
+	var data := ChunkBuilder.build(generator, coord)
+	_done_mutex.lock()
+	_done.append(data)
+	_done_mutex.unlock()
+
+
+func _collect() -> void:
+	for coord: Vector2i in _tasks.keys():
+		if WorkerThreadPool.is_task_completed(_tasks[coord]):
+			WorkerThreadPool.wait_for_task_completion(_tasks[coord])
+			_tasks.erase(coord)
+	var budget := params.i("apply_per_frame")
+	while budget > 0:
+		_done_mutex.lock()
+		var data: Dictionary = {} if _done.is_empty() else _done.pop_front()
+		_done_mutex.unlock()
+		if data.is_empty():
+			return
+		if data.version != _version:
+			# Parâmetros mudaram durante a geração: refaz com os valores novos.
+			_queue_dirty = true
+			continue
+		_apply(data)
+		budget -= 1
+
+
+func _apply(data: Dictionary) -> void:
+	var coord: Vector2i = data.coord
+	var offset := coord - _center
+	var keep := params.i("load_radius") + params.i("unload_margin")
+	if offset.length_squared() > keep * keep:
+		return
+	var chunk: TerrainChunk = chunks.get(coord)
+	if chunk == null:
+		var size := world.chunk_size
+		chunk = TerrainChunk.new(coord, Vector3(coord.x * size, 0.0, coord.y * size))
+		add_child(chunk)
+		chunks[coord] = chunk
+	chunk.apply(data, _terrain_material, _water_material, _prop_meshes, _prop_material,
+			params.f("prop_distance"))
+	chunk.set_collision(maxi(absi(offset.x), absi(offset.y)) <= COLLISION_RADIUS)
+	_debug_dirty = true
+
+
+func _update_sea() -> void:
+	var extent := view_distance() * 2.6
+	_sea.scale = Vector3(extent, 1.0, extent)
+	_sea.position.x = focus.global_position.x
+	_sea.position.z = focus.global_position.z
+
+
+func _update_map() -> void:
+	if _map_task >= 0 and WorkerThreadPool.is_task_completed(_map_task):
+		WorkerThreadPool.wait_for_task_completion(_map_task)
+		_map_task = -1
+		_map_center = _map_requested_center
+		map_ready.emit(ImageTexture.create_from_image(_map_image), _map_center)
+	if _map_task >= 0:
+		return
+	var position_2d := Vector2(focus.global_position.x, focus.global_position.z)
+	var moved := _map_center == Vector2.INF or _map_center.distance_to(position_2d) > 200.0
+	if moved or _map_version != _version:
+		_map_version = _version
+		_map_requested_center = position_2d
+		_map_task = WorkerThreadPool.add_task(_map_job.bind(world, position_2d))
+
+
+func _map_job(generator: WorldGen, center: Vector2) -> void:
+	_map_image = generator.render_map(center, MAP_SIZE, MAP_UNITS_PER_PIXEL)
+
+
+func chunk_at(x: float, z: float) -> TerrainChunk:
+	return chunks.get(world.chunk_of(x, z))
+
+
+func height_at(x: float, z: float) -> float:
+	var chunk := chunk_at(x, z)
+	return chunk.height_at(x, z) if chunk != null else -INF
+
+
+## O chão sob este ponto já tem colisão? O jogador espera por isso antes de cair.
+func ground_ready(x: float, z: float) -> bool:
+	var chunk := chunk_at(x, z)
+	return chunk != null and chunk.has_collision()
+
+
+func pending_count() -> int:
+	return _queue.size() + _tasks.size()
+
+
+func _draw_debug() -> void:
+	_debug_mesh.clear_surfaces()
+	var show_chunks := params.b("debug_chunks")
+	var show_rivers := params.b("debug_rivers") and world.rivers != null
+	if not show_chunks and not show_rivers:
+		return
+	_debug_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
+	if show_chunks:
+		_draw_chunk_lines()
+	if show_rivers:
+		_draw_river_lines()
+	_debug_mesh.surface_end()
+
+
+func _draw_chunk_lines() -> void:
+	var size := world.chunk_size
+	var divisions := 8
+	for chunk: TerrainChunk in chunks.values():
+		if (chunk.coord - _center).length_squared() > 16:
+			continue
+		var color := WorldGen.BIOME_MAP_COLORS[chunk.biome]
+		_debug_mesh.surface_set_color(color)
+		var origin := Vector2(chunk.coord) * size
+		for side: Array in [[Vector2.ZERO, Vector2.RIGHT], [Vector2.ZERO, Vector2.DOWN]]:
+			for k in divisions:
+				var a: Vector2 = origin + side[0] + side[1] * size * k / divisions
+				var b: Vector2 = origin + side[0] + side[1] * size * (k + 1) / divisions
+				_debug_mesh.surface_add_vertex(Vector3(a.x, chunk.height_at(a.x, a.y) + 1.0, a.y))
+				_debug_mesh.surface_add_vertex(Vector3(b.x, chunk.height_at(b.x, b.y) + 1.0, b.y))
+
+
+func _draw_river_lines() -> void:
+	_debug_mesh.surface_set_color(Color(1.0, 0.25, 0.8))
+	for line in world.rivers.polylines_snapshot():
+		for k in line.size() - 1:
+			var a := line[k]
+			var b := line[k + 1]
+			_debug_mesh.surface_add_vertex(Vector3(a.x, _line_height(a), a.y))
+			_debug_mesh.surface_add_vertex(Vector3(b.x, _line_height(b), b.y))
+
+
+func _line_height(point: Vector2) -> float:
+	var height := height_at(point.x, point.y)
+	return (height if height > -INF else world.sea_level) + 3.0

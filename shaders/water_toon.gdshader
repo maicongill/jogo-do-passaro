@@ -1,0 +1,50 @@
+// Água toon para mar, rios e lagos: faixas de cor pela profundidade e espuma dura na margem.
+shader_type spatial;
+render_mode blend_mix, unshaded, cull_back, shadows_disabled;
+
+uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nearest;
+uniform vec3 shallow_color : source_color = vec3(0.36, 0.8, 0.8);
+uniform vec3 mid_color : source_color = vec3(0.16, 0.56, 0.74);
+uniform vec3 deep_color : source_color = vec3(0.08, 0.32, 0.58);
+uniform vec3 foam_color : source_color = vec3(0.93, 0.98, 1.0);
+uniform float foam_width = 0.9;
+uniform float wave_speed = 0.35;
+
+varying vec3 world_position;
+
+float hash(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float value_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+			mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+void vertex() {
+	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	float raw_depth = texture(depth_texture, SCREEN_UV).r;
+	vec4 scene = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, raw_depth, 1.0);
+	scene.xyz /= scene.w;
+	float depth = max(VERTEX.z - scene.z, 0.0);
+
+	vec3 color = mix(shallow_color, mid_color, step(1.6, depth));
+	color = mix(color, deep_color, step(7.0, depth));
+
+	vec2 p = world_position.xz;
+	float t = TIME * wave_speed;
+	float waves = value_noise(p * 0.22 + vec2(t, t * 0.6)) * value_noise(p * 0.09 - vec2(t * 0.5, t));
+	color = mix(color, mix(color, foam_color, 0.14), step(0.4, waves));
+
+	float foam = step(depth, foam_width * (0.6 + value_noise(p * 0.4 + t) * 0.8));
+	color = mix(color, foam_color, foam);
+
+	ALBEDO = color;
+	ALPHA = mix(0.72, 0.94, clamp(depth / 7.0, 0.0, 1.0));
+}
