@@ -11,6 +11,14 @@ extends RefCounted
 const POINT_SPACING := 16.0
 const MIN_SLOPE := 0.004
 const MAX_LAKE_HEIGHT := 16.0
+## Quanto cada passo do rio reduz, no mínimo, o custo até o destino.
+const MIN_COURSE_STEP := 0.8
+const COST_STEP := 0.001
+## Desnível entre regiões que vale a nota máxima no peso do declive.
+const DESCENT_SCALE := 30.0
+## Declive a partir do qual o rio quase não faz mais meandros.
+const MEANDER_SLOPE := 0.05
+const MIN_BRANCH_SHARE := 0.15
 ## Altura de crista que o rio consegue romper, com interferência mínima e máxima.
 const BASIN_LAKE_FILL := 1.5
 ## Parcela da erosão aceita como subida entre duas regiões seguidas.
@@ -37,6 +45,9 @@ const BANK_DROP := 1.2
 const NO_CELL := Vector2i(2147483647, 2147483647)
 ## Quantas regiões em volta do chunk têm os trechos de rio prontos.
 const EDGE_WINDOW := 3
+
+## Do melhor para o pior destino que uma região consegue alcançar.
+enum Target { MOUTHS, ANY_SEA, BASINS }
 
 ## O que um chunk sabe sobre si, e o que os vizinhos podem perguntar a ele.
 class ChunkPlan:
@@ -73,8 +84,14 @@ var _fall_lake_flat: float
 var _follow: float
 var _erosion: float
 var _fork_density: float
-var _fork_share: float
+var _fork_gap: float
 var _fork_height: float
+var _min_length: float
+var _mouth_density: float
+var _weight_descent: float
+var _weight_length: float
+var _weight_valley: float
+var _weight_chance: float
 var _n_meander: FastNoiseLite
 
 var _plans: Dictionary = {}
@@ -96,6 +113,12 @@ var _upstream: Dictionary = {}
 var _discharges: Dictionary = {}
 var _shapes: Dictionary = {}
 var _forks: Dictionary = {}
+var _fork_shares: Dictionary = {}
+var _measured: Dictionary = {}
+var _link_costs: Dictionary = {}
+var _potential: Dictionary = {}
+var _dead_ends: Dictionary = {}
+var _rugged: Dictionary = {}
 var _points: Dictionary = {}
 var _raw_heights: Dictionary = {}
 var _basins: Dictionary = {}
@@ -126,8 +149,14 @@ func _init(world: WorldGen) -> void:
 	_follow = float(p.river_follow)
 	_erosion = lerpf(MIN_EROSION, MAX_EROSION, float(p.river_impact) / 1.5)
 	_fork_density = float(p.river_fork)
-	_fork_share = float(p.river_fork_share)
+	_fork_gap = float(p.river_fork_gap)
 	_fork_height = float(p.river_fork_height)
+	_min_length = float(p.river_min_length)
+	_mouth_density = float(p.river_mouths)
+	_weight_descent = float(p.weight_descent)
+	_weight_length = float(p.weight_length)
+	_weight_valley = float(p.weight_valley)
+	_weight_chance = float(p.weight_chance)
 	_n_meander = FastNoiseLite.new()
 	_n_meander.noise_type = FastNoiseLite.TYPE_PERLIN
 	_n_meander.seed = world.seed_value + 4242
@@ -179,9 +208,10 @@ func _prepare_cell(cell: Vector2i) -> void:
 	if _ready_cells.has(cell):
 		return
 	_ready_cells[cell] = true
-	# Todo rio que toca esta área nasce a no máximo `reach` regiões dela, então a largura
-	# aqui é exata, seja qual for a ordem em que os chunks foram pedidos.
-	var window := int(_reach) + EDGE_WINDOW + 2
+	# Cada passo reduz o custo em pelo menos MIN_COURSE_STEP, o que limita o comprimento do
+	# rio. Toda nascente que chega aqui está nesta janela, então a largura é exata, seja
+	# qual for a ordem em que os chunks foram pedidos.
+	var window := int(ceil(_reach / MIN_COURSE_STEP)) + EDGE_WINDOW + 2
 	for cz in range(cell.y - window, cell.y + window + 1):
 		for cx in range(cell.x - window, cell.x + window + 1):
 			_walk(Vector2i(cx, cz))
@@ -235,10 +265,11 @@ func _crest(from: Vector2i, to: Vector2i) -> float:
 	var w := PackedFloat32Array()
 	w.resize(WorldGen.BIOME_COUNT)
 	var crest := maxf(_height_at_site(from), _height_at_site(to))
-	for t: float in [0.25, 0.5, 0.75]:
-		var point := a.lerp(b, t)
-		_world.weights_into(point.x, point.y, sites, w, 0)
-		crest = maxf(crest, _world.height_from(point.x, point.y, w, 0))
+	if _is_rugged(from) or _is_rugged(to):
+		for t: float in [0.25, 0.5, 0.75]:
+			var point := a.lerp(b, t)
+			_world.weights_into(point.x, point.y, sites, w, 0)
+			crest = maxf(crest, _world.height_from(point.x, point.y, w, 0))
 	_crests[key] = crest
 	_crests[Vector4i(to.x, to.y, from.x, from.y)] = crest
 	return crest
@@ -267,13 +298,20 @@ func _can_flow(from: Vector2i, to: Vector2i) -> bool:
 ## Região onde o rio termina.
 func _is_end(cell: Vector2i) -> bool:
 	_route(cell)
-	return _goal.get(cell, NO_CELL) == cell
+	return _goal.get(cell, NO_CELL) == cell or _dead_ends.has(cell)
 
 
-## Rio só nasce em montanha.
+## Rio só nasce em montanha, e a prioridade é de quem tem um caminho longo pela frente:
+## nascentes perto do destino são descartadas ou ficam mais raras.
 func _is_source(cell: Vector2i) -> bool:
-	return _world.rand01(cell.x, cell.y, 32) < _density \
-			and _world.biome_of(cell) == WorldGen.Biome.MOUNTAIN
+	var roll := _world.rand01(cell.x, cell.y, 32)
+	if roll >= _density or _world.biome_of(cell) != WorldGen.Biome.MOUNTAIN:
+		return false
+	_measure(cell)
+	if not _cost.has(cell) or _cost[cell] < _min_length:
+		return false
+	var distance := clampf(float(_cost[cell]) * 2.0 / _reach, 0.0, 1.0)
+	return roll < _density * lerpf(1.0, distance, clampf(_weight_length * 0.5, 0.0, 1.0))
 
 
 func _height_at_site(cell: Vector2i) -> float:
@@ -290,6 +328,17 @@ func _raw_height(cell: Vector2i) -> float:
 	return height
 
 
+## Só perto de montanha o relevo muda o bastante para valer procurar o ponto mais baixo.
+func _is_rugged(cell: Vector2i) -> bool:
+	if _rugged.has(cell):
+		return _rugged[cell]
+	var rugged := _world.biome_of(cell) == WorldGen.Biome.MOUNTAIN
+	for offset in WorldGen.NEIGHBORS:
+		rugged = rugged or _world.biome_of(cell + offset) == WorldGen.Biome.MOUNTAIN
+	_rugged[cell] = rugged
+	return rugged
+
+
 ## Por onde o rio passa nesta região: o ponto mais baixo em volta do ponto sorteado.
 ## A água escorre para o fundo do vale, então é lá que o caminho tem que estar.
 func _node_point(cell: Vector2i) -> Vector2:
@@ -297,7 +346,7 @@ func _node_point(cell: Vector2i) -> Vector2:
 		return _points[cell]
 	var best := _world.site(cell)
 	var lowest := _raw_height(cell)
-	if _follow > 0.0 and not _is_sea(cell) and not _is_scattered_lake(cell):
+	if _follow > 0.0 and _is_rugged(cell) and not _is_sea(cell) and not _is_scattered_lake(cell):
 		var sites := _sites_near(cell)
 		var w := PackedFloat32Array()
 		w.resize(WorldGen.BIOME_COUNT)
@@ -337,108 +386,230 @@ func _diagonal(block_x: int, block_z: int) -> int:
 	return WorldGen.hash_int(block_x, block_z, _world.seed_value + 33) & 1
 
 
+## Custo de ir de uma região a outra, ou -1 se a água não passa por ali.
 func _link_cost(from: Vector2i, to: Vector2i) -> float:
-	var length := Vector2(to - from).length()
-	var climb := maxf(_crest(from, to) - _height_at_site(from), 0.0)
-	var wander := _world.rand01(from.x * 3 + to.x, from.y * 3 + to.y, 34) * 0.25
-	return length * (1.0 + climb * _uphill) + wander
+	var key := Vector4i(from.x, from.y, to.x, to.y)
+	if _link_costs.has(key):
+		return _link_costs[key]
+	var cost := -1.0
+	if _can_flow(from, to):
+		var length := Vector2(to - from).length()
+		var climb := maxf(_crest(from, to) - _height_at_site(from), 0.0)
+		var wander := _world.rand01(from.x * 3 + to.x, from.y * 3 + to.y, 34) * 0.25
+		cost = length * (1.0 + climb * _uphill) + wander
+	_link_costs[key] = cost
+	return cost
 
 
-## Rota da região até um destino. Primeiro tenta o mar ou um lago; se não houver caminho
-## possível, a água fica na bacia fechada mais próxima.
+## Custo até o destino mais próximo. Quem está no litoral não vira foz automaticamente: só
+## alguns pontos da costa recebem rio, e por isso a água corre longe antes de chegar ao mar.
+## Sem foz ao alcance vale qualquer mar ou lago solto; sem isso, a bacia fechada mais próxima.
+## Esse custo não é a rota do rio: é a garantia de que ele chega. Como todo passo do rio
+## reduz o potencial, ele nunca anda em círculos.
+func _measure(start: Vector2i) -> void:
+	if _measured.has(start):
+		return
+	_measured[start] = true
+	if _is_sea(start) or _is_scattered_lake(start):
+		_set_cost(start, 0.0, start, Target.MOUTHS)
+	else:
+		_search(start)
+
+
+func _set_cost(cell: Vector2i, cost: float, goal: Vector2i, target: int) -> void:
+	_cost[cell] = snappedf(cost, COST_STEP)
+	_goal[cell] = goal
+	# Quem só alcança um destino pior fica sempre "acima" de quem alcança um melhor. Assim
+	# o potencial cai a cada passo mesmo quando o rio muda de um tipo de destino para outro.
+	_potential[cell] = _cost[cell] + target * (_reach + 1.0)
+
+
+## Ponto do litoral onde um rio pode desaguar.
+func _is_mouth(cell: Vector2i) -> bool:
+	if not _is_sea(cell) or _world.rand01(cell.x, cell.y, 38) >= _mouth_density:
+		return false
+	for offset in WorldGen.NEIGHBORS:
+		if not _is_sea(cell + offset):
+			return true
+	return false
+
+
+## Dijkstra limitado pelo alcance, o que mantém o resultado igual seja qual for a região que
+## perguntou primeiro. Procura uma foz e guarda no caminho o mar e a bacia mais próximos,
+## para o caso de não haver foz ao alcance.
+func _search(start: Vector2i) -> void:
+	var best: Dictionary = {start: 0.0}
+	var previous: Dictionary = {}
+	var open := _Heap.new()
+	open.push(0.0, start)
+	var near_sea := NO_CELL
+	var near_basin := NO_CELL
+	while not open.is_empty():
+		var cost: float = open.top_cost()
+		var current: Vector2i = open.pop()
+		if cost > float(best[current]):
+			continue
+		if _is_mouth(current):
+			_set_cost(start, cost, current, Target.MOUTHS)
+			# Quem está no melhor caminho já tem a resposta, e a busca não se repete.
+			var step: Vector2i = previous[current]
+			while step != start:
+				if not _measured.has(step):
+					_measured[step] = true
+					_set_cost(step, cost - float(best[step]), current, Target.MOUTHS)
+				step = previous[step]
+			return
+		if _is_sea(current) or _is_scattered_lake(current):
+			if near_sea == NO_CELL:
+				near_sea = current
+			continue
+		if near_basin == NO_CELL and _is_basin(current):
+			near_basin = current
+		for other in _links(current):
+			var link := _link_cost(current, other)
+			if link < 0.0:
+				continue
+			var total := cost + link
+			if total <= _reach and total < float(best.get(other, INF)):
+				best[other] = total
+				previous[other] = current
+				open.push(total, other)
+	if near_sea != NO_CELL:
+		_set_cost(start, best[near_sea], near_sea, Target.ANY_SEA)
+	elif near_basin != NO_CELL:
+		_set_cost(start, best[near_basin], near_basin, Target.BASINS)
+
+
+## Fila de prioridade da busca: o menor custo sai primeiro.
+class _Heap:
+	var _costs := PackedFloat32Array()
+	var _cells: Array[Vector2i] = []
+
+	func is_empty() -> bool:
+		return _cells.is_empty()
+
+	func top_cost() -> float:
+		return _costs[0]
+
+	func push(cost: float, cell: Vector2i) -> void:
+		_costs.append(cost)
+		_cells.append(cell)
+		var k := _cells.size() - 1
+		while k > 0:
+			var parent := (k - 1) / 2
+			if _costs[parent] <= _costs[k]:
+				break
+			_swap(k, parent)
+			k = parent
+
+	func pop() -> Vector2i:
+		var top := _cells[0]
+		var last := _cells.size() - 1
+		_swap(0, last)
+		_cells.resize(last)
+		_costs.resize(last)
+		var k := 0
+		while true:
+			var smallest := k
+			for child in [k * 2 + 1, k * 2 + 2]:
+				if child < last and _costs[child] < _costs[smallest]:
+					smallest = child
+			if smallest == k:
+				return top
+			_swap(k, smallest)
+			k = smallest
+		return top
+
+	func _swap(a: int, b: int) -> void:
+		var cost := _costs[a]
+		_costs[a] = _costs[b]
+		_costs[b] = cost
+		var cell := _cells[a]
+		_cells[a] = _cells[b]
+		_cells[b] = cell
+
+
+## Escolhe o curso: dá uma nota a cada saída possível e segue a melhor. A segunda melhor,
+## se chegar perto da primeira, vira um ramo que leva parte da água.
 func _route(start: Vector2i) -> void:
 	if _next.has(start):
 		return
 	_next[start] = NO_CELL
-	if _is_sea(start) or _is_scattered_lake(start):
-		_cost[start] = 0.0
-		_goal[start] = start
+	_measure(start)
+	if not _cost.has(start) or _goal[start] == start:
 		return
-	if _search(start, false) or _search(start, true):
+	var options: Array[Dictionary] = []
+	for other in _links(start):
+		var score := _course_score(start, other)
+		if score > -INF:
+			options.append({"cell": other, "score": score})
+	if options.is_empty():
+		_dead_ends[start] = true
 		return
-	if _is_basin(start):
-		_cost[start] = 0.0
-		_goal[start] = start
+	options.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.score > b.score)
+	_next[start] = options[0].cell
+	_choose_branch(start, options)
 
 
-## Dijkstra limitado pelo alcance. Limitar por custo (e não por raio) mantém a rota
-## consistente: o próximo passo sempre tem custo menor, então o escoamento não forma ciclos.
-func _search(start: Vector2i, accept_basins: bool) -> bool:
-	var best: Dictionary = {start: 0.0}
-	var previous: Dictionary = {}
-	var open: Array[Vector2i] = [start]
-	var goal := NO_CELL
-	while not open.is_empty():
-		var index := 0
-		for k in range(1, open.size()):
-			if best[open[k]] < best[open[index]]:
-				index = k
-		var current: Vector2i = open[index]
-		open.remove_at(index)
-		if current != start and (_is_sea(current) or _is_scattered_lake(current)
-				or (accept_basins and _is_basin(current))):
-			goal = current
-			break
-		var cost: float = best[current]
-		for other in _links(current):
-			if not _can_flow(current, other):
-				continue
-			var total := cost + _link_cost(current, other)
-			if total <= _reach and total < float(best.get(other, INF)):
-				if not best.has(other):
-					open.append(other)
-				best[other] = total
-				previous[other] = current
-	if goal == NO_CELL:
-		return false
-	var step := goal
-	while previous[step] != start:
-		step = previous[step]
-	_next[start] = step
-	_cost[start] = best[goal]
-	_goal[start] = goal
-	return true
+## Nota de uma saída, somando os pesos do menu. -INF quer dizer que a água não vai por ali.
+func _course_score(from: Vector2i, to: Vector2i) -> float:
+	if not _can_flow(from, to):
+		return -INF
+	_measure(to)
+	var left: float = _potential[from]
+	if not _cost.has(to) or _potential[to] > left - MIN_COURSE_STEP:
+		return -INF
+	# Só entra no mar por uma foz, a não ser que ela seja o destino final desta região.
+	if _is_sea(to) and to != _goal[from] and not _is_mouth(to):
+		return -INF
+	if _is_scattered_lake(to) and to != _goal[from]:
+		return -INF
+	if _goal_height(_goal[to]) > _goal_height(_goal[from]):
+		return -INF
+	var height := _height_at_site(from)
+	var descent := clampf((height - _height_at_site(to)) / DESCENT_SCALE, -1.0, 1.0)
+	var ridge := clampf((_crest(from, to) - height) / _erosion, 0.0, 1.0)
+	# Quanto menos a saída aproxima o rio do destino, mais longo ele fica.
+	var length: float = _potential[to] / left
+	var chance := _world.rand01(from.x * 5 + to.x, from.y * 5 + to.y, 37)
+	return _weight_descent * descent + _weight_length * length - _weight_valley * ridge \
+			+ _weight_chance * chance
 
 
-## Para onde a água sai desta região: o caminho principal e, se houver, a bifurcação.
+## Rio só se ramifica em terreno baixo, onde a água perde força. O braço pode reencontrar o
+## principal (formando uma ilha) ou chegar ao destino por outra foz (formando um delta).
+func _choose_branch(cell: Vector2i, options: Array[Dictionary]) -> void:
+	if _world.rand01(cell.x, cell.y, 36) >= _fork_density \
+			or _height_at_site(cell) >= _world.sea_level + _fork_height:
+		return
+	var main_way := _direction(cell)
+	for k in range(1, options.size()):
+		var gap: float = options[0].score - options[k].score
+		if gap > _fork_gap:
+			return
+		var way := (_node_point(options[k].cell) - _node_point(cell)).normalized()
+		if way.dot(main_way) < FORK_MAX_ALIGNMENT:
+			# A água se divide na proporção das notas.
+			var weight := exp(-gap * 2.0)
+			_forks[cell] = options[k].cell
+			_fork_shares[cell] = clampf(weight / (1.0 + weight), MIN_BRANCH_SHARE, 0.5)
+			return
+
+
+## Para onde a água sai desta região: o caminho principal e, se houver, o ramo.
 func _outflows(cell: Vector2i) -> Array[Vector2i]:
 	_route(cell)
 	var list: Array[Vector2i] = []
 	if _next[cell] != NO_CELL:
 		list.append(_next[cell])
-		var fork := _fork_target(cell)
-		if fork != NO_CELL:
-			list.append(fork)
+		if _forks.has(cell):
+			list.append(_forks[cell])
 	return list
 
 
-## Segundo caminho do rio, ou NO_CELL. Rio só se divide em terreno baixo, onde a água perde
-## força. O braço precisa ficar mais perto de um destino, senão a água estaria subindo: como
-## o custo sempre cai, bifurcar nunca cria ciclos, e o braço pode reencontrar o principal
-## (formando uma ilha) ou chegar ao mar por outra foz (formando um delta).
 func _fork_target(cell: Vector2i) -> Vector2i:
-	if _forks.has(cell):
-		return _forks[cell]
-	var target := NO_CELL
-	if _next[cell] != NO_CELL and _world.rand01(cell.x, cell.y, 36) < _fork_density \
-			and _world.biome_of(cell) != WorldGen.Biome.MOUNTAIN \
-			and _height_at_site(cell) < _world.sea_level + _fork_height:
-		var main_way := _direction(cell)
-		var best: float = _cost[cell]
-		for other in _links(cell):
-			if other == _next[cell] or not _can_flow(cell, other):
-				continue
-			_route(other)
-			if not _cost.has(other) or _cost[other] >= best:
-				continue
-			if _goal_height(_goal[other]) > _goal_height(_goal[cell]):
-				continue
-			var way := (_node_point(other) - _node_point(cell)).normalized()
-			if way.dot(main_way) < FORK_MAX_ALIGNMENT:
-				best = _cost[other]
-				target = other
-	_forks[cell] = target
-	return target
+	_route(cell)
+	return _forks.get(cell, NO_CELL)
 
 
 ## Parcela da vazão que segue por este caminho. A água que entra é a água que sai.
@@ -446,7 +617,8 @@ func _share(from: Vector2i, to: Vector2i) -> float:
 	var fork := _fork_target(from)
 	if fork == NO_CELL:
 		return 1.0
-	return _fork_share if to == fork else 1.0 - _fork_share
+	var share: float = _fork_shares[from]
+	return share if to == fork else 1.0 - share
 
 
 ## Desce da nascente até os destinos, ligando cada região às seguintes.
@@ -455,8 +627,6 @@ func _walk(cell: Vector2i) -> void:
 		return
 	_walked[cell] = true
 	if not _is_source(cell) or _is_end(cell):
-		return
-	if _next[cell] == NO_CELL:
 		return
 	var seen: Dictionary = {}
 	var pending: Array[Vector2i] = [cell]
@@ -491,7 +661,7 @@ func _water_height(cell: Vector2i) -> float:
 			height = minf(height, _water_height(source) - MIN_SLOPE * distance)
 			# Um vale no meio do trecho também limita: a água não pode passar por cima dele.
 			height = minf(height, _lowest_ground(source, cell) - BANK_DROP)
-		var floor_height: float = _goal_height(_goal[cell]) + FLOOR_STEP * _cost[cell]
+		var floor_height: float = _goal_height(_goal[cell]) + FLOOR_STEP * _potential[cell]
 		height = maxf(height, floor_height)
 	_node_height[cell] = height
 	return height
@@ -540,11 +710,14 @@ func _edge_shape(cell: Vector2i, after: Vector2i) -> Dictionary:
 	var sites := _world.gather_sites(minf(a.x, b.x) - margin, minf(a.y, b.y) - margin,
 			maxf(a.x, b.x) + margin, maxf(a.y, b.y) + margin)
 	var side := Vector2(-tangent_a.y, tangent_a.x).normalized()
+	# Água rápida corre reta; em terreno plano ela perde força e faz meandros.
+	var slope := absf(_height_at_site(cell) - _height_at_site(after)) / maxf(length, 1.0)
+	var meander := _meander * (1.0 - clampf(slope / MEANDER_SLOPE, 0.0, 0.9))
 	var base := PackedVector2Array()
 	for k in count + 1:
 		var t := float(k) / count
 		var point := _hermite(a, tangent_a, b, tangent_b, t)
-		point += side * _n_meander.get_noise_2d(point.x, point.y) * 2.0 * _meander * sin(PI * t)
+		point += side * _n_meander.get_noise_2d(point.x, point.y) * 2.0 * meander * sin(PI * t)
 		base.append(point)
 	var offsets := _valley_offsets(base, side, sites)
 	var w := PackedFloat32Array()
@@ -709,7 +882,7 @@ func _add_segment(a: Vector2, ya: float, wa: float, b: Vector2, yb: float, wb: f
 	var port := {
 		"from": from, "to": to, "point": (a + b) * 0.5, "y": (ya + yb) * 0.5,
 		"width": (wa + wb) * 0.5, "goal": _goal_name(cell),
-		"distance": _distance_to_goal(cell),
+		"distance": _length_left(cell),
 	}
 	_plan_at(from).ports.append(port)
 	_plan_at(to).ports.append(port)
@@ -753,11 +926,23 @@ func nearest_fall(point: Vector2) -> Variant:
 
 
 func _goal_name(cell: Vector2i) -> String:
-	return "mar" if _is_sea(_goal[cell]) else "lago"
+	var current := cell
+	while _next[current] != NO_CELL:
+		current = _next[current]
+		_route(current)
+	return "mar" if _is_sea(current) else "lago"
 
 
-func _distance_to_goal(cell: Vector2i) -> float:
-	return _node_point(cell).distance_to(_node_point(_goal[cell]))
+## Quanto rio falta pelo curso principal.
+func _length_left(cell: Vector2i) -> float:
+	var total := 0.0
+	var current := cell
+	while _next[current] != NO_CELL:
+		var after: Vector2i = _next[current]
+		_route(after)
+		total += _node_point(current).distance_to(_node_point(after))
+		current = after
+	return total
 
 
 func _lake_data(cell: Vector2i) -> Dictionary:

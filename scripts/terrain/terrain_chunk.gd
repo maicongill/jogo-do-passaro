@@ -14,6 +14,8 @@ var _step := 1.0
 var _terrain := MeshInstance3D.new()
 var _water := MeshInstance3D.new()
 var _props: Array[MultiMeshInstance3D] = []
+var _lods: PropLods
+var _tier := PropLods.Tier.NEAR
 var _body: StaticBody3D = null
 
 
@@ -26,7 +28,8 @@ func _init(chunk_coord: Vector2i, origin: Vector3) -> void:
 
 
 func apply(data: Dictionary, terrain_material: Material, water_material: Material,
-		prop_meshes: Array[Mesh], prop_material: Material, prop_distance: float) -> void:
+		lods: PropLods, prop_distance: float) -> void:
+	_lods = lods
 	version = data.version
 	biome = data.biome
 	ports = data.ports
@@ -50,14 +53,13 @@ func apply(data: Dictionary, terrain_material: Material, water_material: Materia
 
 	var buffers: Array = data.props
 	for kind in buffers.size():
-		_apply_props(kind, buffers[kind], prop_meshes[kind], prop_material, prop_distance)
+		_apply_props(kind, buffers[kind], prop_distance)
 
 	if _body != null:
 		_refresh_collision()
 
 
-func _apply_props(kind: int, buffer: PackedFloat32Array, mesh: Mesh, material: Material,
-		distance: float) -> void:
+func _apply_props(kind: int, buffer: PackedFloat32Array, distance: float) -> void:
 	while _props.size() <= kind:
 		var instance := MultiMeshInstance3D.new()
 		add_child(instance)
@@ -69,12 +71,36 @@ func _apply_props(kind: int, buffer: PackedFloat32Array, mesh: Mesh, material: M
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_colors = true
-	multimesh.mesh = mesh
+	multimesh.mesh = _lods.mesh_for(kind, _tier)
 	multimesh.instance_count = buffer.size() / 16
 	multimesh.buffer = buffer
 	instance.multimesh = multimesh
-	instance.material_override = material
 	instance.visibility_range_end = distance
+	_show_tier(kind)
+
+
+func _show_tier(kind: int) -> void:
+	var instance := _props[kind]
+	instance.material_override = _lods.material_for(kind, _tier)
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON \
+			if _lods.casts_shadow(_tier) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## Troca o que os objetos do chunk desenham. As instâncias continuam as mesmas: só a malha e
+## o material mudam, então a troca é barata.
+func set_tier(tier: int) -> void:
+	if tier == _tier or _lods == null:
+		return
+	_tier = tier
+	refresh_props()
+
+
+func refresh_props() -> void:
+	for kind in _props.size():
+		var multimesh := _props[kind].multimesh
+		if multimesh != null:
+			multimesh.mesh = _lods.mesh_for(kind, _tier)
+			_show_tier(kind)
 
 
 func set_prop_distance(distance: float) -> void:

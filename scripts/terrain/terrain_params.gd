@@ -101,10 +101,10 @@ static func schema() -> Array[Dictionary]:
 	]
 	g = "Mundo/Carregamento"
 	list.append_array([
-		_num(g, "load_radius", "Raio de carregamento", 8, 2, 16, 1, s),
+		_num(g, "load_radius", "Raio de carregamento", 24, 2, 48, 1, s),
 		_num(g, "unload_margin", "Margem de descarte", 2, 1, 6, 1, s),
 		_num(g, "max_jobs", "Threads de geração", 3, 1, 8, 1, s),
-		_num(g, "apply_per_frame", "Chunks aplicados por frame", 2, 1, 8, 1, s),
+		_num(g, "apply_per_frame", "Chunks aplicados por frame", 4, 1, 16, 1, s),
 	])
 	g = "Perlin noise/Ruído do relevo"
 	list.append_array([
@@ -193,19 +193,28 @@ static func schema() -> Array[Dictionary]:
 	list.append(_flag(g, "rivers_on", "Gerar rios", true, w))
 	g = "Rios e lagos/Nascentes e rotas"
 	list.append_array([
-		_num(g, "river_density", "Nascentes nas montanhas", 0.6, 0.0, 1.0, 0.01, w),
-		_num(g, "river_reach", "Alcance até o destino", 14, 4, 24, 1, w),
-		_num(g, "river_meander", "Curvas", 70, 0, 160, 5, w),
+		_num(g, "river_density", "Nascentes nas montanhas", 0.9, 0.0, 1.0, 0.01, w),
+		_num(g, "river_reach", "Alcance até o destino", 16, 4, 30, 1, w),
+		_num(g, "river_mouths", "Fozes no litoral", 0.12, 0.01, 1.0, 0.01, w),
+		_num(g, "river_min_length", "Comprimento mínimo", 3, 0, 12, 0.5, w),
+		_num(g, "river_meander", "Curvas no terreno plano", 90, 0, 200, 5, w),
 	])
-	g = "Rios e lagos/Bifurcações"
+	g = "Rios e lagos/Pesos do curso"
 	list.append_array([
-		_num(g, "river_fork", "Chance de bifurcar", 0.35, 0.0, 1.0, 0.01, w),
-		_num(g, "river_fork_share", "Água que vai para o braço", 0.4, 0.1, 0.5, 0.01, w),
-		_num(g, "river_fork_height", "Altitude máxima", 30, 5, 120, 1, w),
+		_num(g, "weight_length", "Rios mais compridos", 2.0, 0.0, 4.0, 0.05, w),
+		_num(g, "weight_descent", "Seguir o declive", 1.0, 0.0, 4.0, 0.05, w),
+		_num(g, "weight_valley", "Evitar cristas", 1.0, 0.0, 4.0, 0.05, w),
+		_num(g, "weight_chance", "Acaso", 0.4, 0.0, 2.0, 0.05, w),
+	])
+	g = "Rios e lagos/Ramificações"
+	list.append_array([
+		_num(g, "river_fork", "Chance de ramificar", 0.6, 0.0, 1.0, 0.01, w),
+		_num(g, "river_fork_gap", "Diferença de nota aceita", 0.5, 0.0, 2.0, 0.05, w),
+		_num(g, "river_fork_height", "Altitude máxima", 45, 5, 120, 1, w),
 	])
 	g = "Rios e lagos/Física e terreno"
 	list.append_array([
-		_num(g, "river_impact", "Interferência no terreno", 0.5, 0.0, 1.5, 0.05, w),
+		_num(g, "river_impact", "Interferência no terreno", 0.7, 0.0, 1.5, 0.05, w),
 		_num(g, "river_follow", "Busca pelo fundo do vale", 160, 0, 300, 10, w),
 		_num(g, "river_uphill", "Aversão a subidas", 0.05, 0.0, 0.5, 0.01, w),
 		_num(g, "river_valley", "Largura do vale", 26, 6, 100, 1, w),
@@ -248,7 +257,13 @@ static func schema() -> Array[Dictionary]:
 	list.append_array([
 		_num(g, "prop_scale", "Escala", 1.0, 0.4, 2.5, 0.05, w),
 		_num(g, "prop_max_slope", "Inclinação máxima", 0.75, 0.3, 1.0, 0.01, w),
-		_num(g, "prop_distance", "Distância de desenho", 520, 100, 1500, 20, v),
+	])
+	g = "Vegetação e rochas/Distâncias"
+	list.append_array([
+		_flag(g, "impostors_on", "Usar impostores", true, v),
+		_num(g, "lod_near", "Perto até (malha normal)", 110, 20, 500, 10, v),
+		_num(g, "lod_far", "Longe até (impostor com sombra)", 300, 50, 1000, 10, v),
+		_num(g, "prop_distance", "Muito longe até (fim do desenho)", 1600, 100, 3200, 20, v),
 	])
 	g = "Visual/Cores do terreno"
 	list.append_array([

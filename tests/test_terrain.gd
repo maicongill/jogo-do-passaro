@@ -113,6 +113,10 @@ func _test_rivers(params: TerrainParams) -> void:
 	var narrowest := INF
 	var widest := 0.0
 	var lake_falls: Array[Dictionary] = []
+	# Prepara tudo antes de contar: um trecho pode entrar no plano depois de ele ser lido.
+	for z in range(-48, 48):
+		for x in range(-48, 48):
+			rivers.plan(Vector2i(x, z))
 	for z in range(-48, 48):
 		for x in range(-48, 48):
 			var plan := rivers.plan(Vector2i(x, z))
@@ -132,7 +136,7 @@ func _test_rivers(params: TerrainParams) -> void:
 				if data[k + 2] - data[k + 6] < float(params.values.fall_height):
 					steepest = maxf(steepest, (data[k + 2] - data[k + 6]) / maxf(length, 1.0))
 					# No nível do mar a água já é mar, por mais fundo que seja o chão.
-					if data[k + 2] > world.sea_level + 0.5 \
+					if world.base_height(data[k], data[k + 1]) > world.sea_level \
 							and not _inside_lake(plan, data[k], data[k + 1]):
 						worst_fill = maxf(worst_fill, data[k + 2] - world.base_height(data[k], data[k + 1]))
 				k += 8
@@ -179,8 +183,22 @@ func _test_rivers(params: TerrainParams) -> void:
 	for cell: Vector2i in rivers._river_cells:
 		if rivers._fork_target(cell) != RiverNetwork.NO_CELL:
 			forks += 1
-	print("  bifurcações: %d" % forks)
-	_check(forks > 0, "existem bifurcações")
+	print("  ramificações: %d" % forks)
+	_check(forks > 0, "existem ramificações")
+	var longest := 0.0
+	var total_length := 0.0
+	var rivers_count := 0
+	for cell: Vector2i in rivers._river_cells:
+		if not rivers._upstream.has(cell):
+			var length := rivers._length_left(cell)
+			longest = maxf(longest, length)
+			total_length += length
+			rivers_count += 1
+	print("  comprimento: médio %.1f km, maior %.1f km" % [
+		total_length / rivers_count / 1000.0, longest / 1000.0,
+	])
+	_check(total_length / rivers_count > 2000.0 and longest > 5000.0,
+			"os rios são compridos (média acima de 2 km, maior acima de 5 km)")
 	var cuts := PackedFloat32Array()
 	for coord: Vector2i in rivers._plans:
 		var data: PackedFloat32Array = rivers._plans[coord].segments

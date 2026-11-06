@@ -1,0 +1,31 @@
+class_name PropLods
+extends RefCounted
+## O que cada tipo de vegetação ou rocha usa em cada distância. A ordem segue ChunkBuilder.Prop.
+
+enum Tier {
+	NEAR,  ## Malha normal.
+	FAR,  ## Impostor misturando 3 vistas, ainda com sombra.
+	VERY_FAR,  ## Impostor com a vista mais próxima, sem sombra.
+}
+
+var meshes: Array[Mesh] = []
+var near_material: Material
+var quads: Array[Mesh] = []
+var far_materials: Array[Material] = []
+var very_far_materials: Array[Material] = []
+## Falso até os atlas ficarem prontos. Enquanto isso, tudo usa a malha normal.
+var ready := false
+
+
+func mesh_for(kind: int, tier: int) -> Mesh:
+	return meshes[kind] if tier == Tier.NEAR or not ready else quads[kind]
+
+
+func material_for(kind: int, tier: int) -> Material:
+	if tier == Tier.NEAR or not ready:
+		return near_material
+	return far_materials[kind] if tier == Tier.FAR else very_far_materials[kind]
+
+
+func casts_shadow(tier: int) -> bool:
+	return tier != Tier.VERY_FAR or not ready

@@ -8,6 +8,7 @@ const COLLISION_RADIUS := 1
 const MAP_SIZE := 160
 const MAP_UNITS_PER_PIXEL := 24.0
 const BIG_MAP_SIZE := 320
+const LOD_INTERVAL := 0.2
 
 signal map_ready(texture: ImageTexture, center: Vector2)
 signal big_map_ready(texture: ImageTexture, center: Vector2, units_per_pixel: float)
@@ -34,7 +35,8 @@ var _regen_clear := false
 var _terrain_material := ShaderMaterial.new()
 var _water_material := ShaderMaterial.new()
 var _prop_material := ShaderMaterial.new()
-var _prop_meshes: Array[Mesh] = []
+var _lods := PropLods.new()
+var _lod_timer := 0.0
 var _sea := MeshInstance3D.new()
 var _debug := MeshInstance3D.new()
 var _debug_mesh := ImmediateMesh.new()
@@ -58,7 +60,12 @@ func setup(terrain_params: TerrainParams, target: Node3D) -> void:
 	_terrain_material.shader = preload("res://shaders/terrain_toon.gdshader")
 	_water_material.shader = preload("res://shaders/water_toon.gdshader")
 	_prop_material.shader = preload("res://shaders/prop_toon.gdshader")
-	_prop_meshes = PropMeshes.build_all()
+	_lods.meshes = PropMeshes.build_all()
+	_lods.near_material = _prop_material
+	var baker := ImpostorBaker.new()
+	add_child(baker)
+	baker.finished.connect(_on_impostors_ready.bind(baker))
+	baker.bake(_lods)
 
 	var plane := PlaneMesh.new()
 	plane.size = Vector2.ONE
@@ -77,6 +84,37 @@ func setup(terrain_params: TerrainParams, target: Node3D) -> void:
 
 	_rebuild_world()
 	apply_visuals()
+
+
+func _on_impostors_ready(baker: ImpostorBaker) -> void:
+	baker.queue_free()
+	for chunk: TerrainChunk in chunks.values():
+		chunk.refresh_props()
+
+
+## Decide a distância de cada chunk. Roda poucas vezes por segundo: chunk é grande e a
+## câmera leva um tempo para cruzar um limite.
+func _update_tiers(delta: float) -> void:
+	_lod_timer -= delta
+	var camera := get_viewport().get_camera_3d()
+	if _lod_timer > 0.0 or camera == null:
+		return
+	_lod_timer = LOD_INTERVAL
+	var use_impostors := params.b("impostors_on")
+	var near := params.f("lod_near")
+	var far := params.f("lod_far")
+	var eye := camera.global_position
+	var half := world.chunk_size * 0.5
+	for chunk: TerrainChunk in chunks.values():
+		var center := chunk.position + Vector3(half, 0.0, half)
+		center.y = chunk.height_at(center.x, center.z)
+		var distance := eye.distance_to(center)
+		var tier := PropLods.Tier.NEAR
+		if use_impostors and distance > far:
+			tier = PropLods.Tier.VERY_FAR
+		elif use_impostors and distance > near:
+			tier = PropLods.Tier.FAR
+		chunk.set_tier(tier)
 
 
 func _exit_tree() -> void:
@@ -154,6 +192,7 @@ func _process(_delta: float) -> void:
 	_collect()
 	_update_sea()
 	_update_map()
+	_update_tiers(_delta)
 	if _tasks.is_empty() and _map_task < 0:
 		_dispose_retired()
 	if _debug_dirty:
@@ -242,8 +281,7 @@ func _apply(data: Dictionary) -> void:
 		chunk = TerrainChunk.new(coord, Vector3(coord.x * size, 0.0, coord.y * size))
 		add_child(chunk)
 		chunks[coord] = chunk
-	chunk.apply(data, _terrain_material, _water_material, _prop_meshes, _prop_material,
-			params.f("prop_distance"))
+	chunk.apply(data, _terrain_material, _water_material, _lods, params.f("prop_distance"))
 	chunk.set_collision(maxi(absi(offset.x), absi(offset.y)) <= COLLISION_RADIUS)
 	_debug_dirty = true
 

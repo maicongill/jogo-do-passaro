@@ -274,6 +274,8 @@ static func _carve_rivers(world: WorldGen, coord: Vector2i, g: int, step: float,
 			var carved := lerpf(height, target, strength)
 			# Perto do mar o rio só cava: aterrar criaria um dique dentro da água.
 			var fill := clampf((surface - world.sea_level) / 1.5, 0.0, 1.0)
+			if height < world.sea_level:
+				fill = 0.0
 			heights[index] = minf(height, carved) + maxf(carved - height, 0.0) * fill
 			if dist < half + step * 2.0:
 				water[index] = maxf(water[index], surface)
