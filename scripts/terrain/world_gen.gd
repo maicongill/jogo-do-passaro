@@ -13,6 +13,14 @@ const BIOME_MAP_COLORS: Array[Color] = [
 	Color(0.15, 0.42, 0.72), Color(0.93, 0.8, 0.5),
 ]
 const RELAX_PASSES := 3
+const MAP_HILL_COLOR := Color(0.33, 0.45, 0.2)
+const MAP_VALLEY_COLOR := Color(0.42, 0.62, 0.3)
+const MAP_ISLAND_COLOR := Color(0.93, 0.85, 0.55)
+## Desvio padrão medido do ruído das anomalias (Perlin, 2 oitavas).
+const ANOMALY_SIGMA := 0.23
+## Faixa do ruído em que a anomalia vai de zero ao máximo. Larga: a forma sobe aos poucos
+## até o ponto mais forte do ruído, em cúpula, em vez de virar uma mesa de topo plano.
+const ANOMALY_RISE := 0.35
 ## Afinidade abaixo disso é tratada como vizinhança ruim e recebe um bioma tampão.
 const BAD_AFFINITY := 0.15
 const NEIGHBORS: Array[Vector2i] = [
@@ -50,6 +58,10 @@ var _n_hills: FastNoiseLite
 var _n_detail: FastNoiseLite
 var _n_mountain: FastNoiseLite
 var _n_dune: FastNoiseLite
+## Cada anomalia tem duas camadas, uma de manchas maiores e outra de menores.
+var _n_hill_spots: Array[FastNoiseLite]
+var _n_valley_spots: Array[FastNoiseLite]
+var _n_island_spots: Array[FastNoiseLite]
 
 var _plains_base: float
 var _plains_amp: float
@@ -61,6 +73,13 @@ var _mountain_sharp: float
 var _sea_depth: float
 var _desert_base: float
 var _dune_amp: float
+## Anomalias: [incidência, altura] de cada tipo.
+var _hill_rate: float
+var _hill_height: float
+var _valley_rate: float
+var _valley_depth: float
+var _island_rate: float
+var _island_height: float
 
 var _mutex := Mutex.new()
 var _climate_cache: Dictionary = {}
@@ -90,6 +109,12 @@ func _init(params: Dictionary, world_version: int) -> void:
 	_sea_depth = float(p.sea_depth)
 	_desert_base = float(p.desert_base)
 	_dune_amp = float(p.dune_amp)
+	_hill_rate = float(p.hill_rate)
+	_hill_height = float(p.hill_height)
+	_valley_rate = float(p.valley_rate)
+	_valley_depth = float(p.valley_depth)
+	_island_rate = float(p.island_rate)
+	_island_height = float(p.island_height)
 	_biome_weight = PackedFloat32Array([
 		p.w_plains, p.w_forest, p.w_mountain, p.w_sea, p.w_desert,
 	])
@@ -156,6 +181,21 @@ func _build_noises() -> void:
 	_n_mountain = _make_noise(8, float(p.mountain_freq) * scale, octaves + 1,
 			FastNoiseLite.FRACTAL_RIDGED)
 	_n_dune = _make_noise(9, float(p.dune_freq) * scale, 2, FastNoiseLite.FRACTAL_RIDGED)
+	# Cada anomalia é um ruído próprio: o tamanho estica o ruído e a incidência decide quanto
+	# dele vira relevo. Assim os dois controles não se misturam.
+	_n_hill_spots = _make_spots(11, float(p.hill_size), float(p.hill_spread))
+	_n_valley_spots = _make_spots(12, float(p.valley_size), float(p.valley_spread))
+	_n_island_spots = _make_spots(13, float(p.island_size), float(p.island_spread))
+
+
+## As duas camadas de uma anomalia. A variação afasta os tamanhos: com 0 as duas são iguais,
+## com 1 uma tem o dobro e a outra a metade do tamanho escolhido.
+func _make_spots(salt: int, size: float, spread: float) -> Array[FastNoiseLite]:
+	var factor := 1.0 + spread
+	return [
+		_make_noise(salt, 1.0 / (size * factor), 2),
+		_make_noise(salt + 40, factor / size, 2),
+	]
 
 
 func _build_indices() -> void:
@@ -388,26 +428,53 @@ func height_from(x: float, z: float, w: PackedFloat32Array, offset: int) -> floa
 	var height := 0.0
 	var weight := w[offset + Biome.PLAINS]
 	if weight > 0.001:
-		height += weight * (_plains_base + _n_hills.get_noise_2d(x, z) * 2.0 * _plains_amp)
+		height += weight * (_plains_base + _n_hills.get_noise_2d(x, z) * 2.0 * _plains_amp
+				+ _anomaly(_n_hill_spots, x, z, _hill_rate) * _hill_height)
 	weight = w[offset + Biome.FOREST]
 	if weight > 0.001:
 		height += weight * (_forest_base + _n_hills.get_noise_2d(x + 7300.0, z) * 2.0 * _forest_amp
-				+ _n_detail.get_noise_2d(x, z) * _forest_amp * 0.5)
+				+ _n_detail.get_noise_2d(x, z) * _forest_amp * 0.5
+				+ _anomaly(_n_hill_spots, x + 5300.0, z, _hill_rate) * _hill_height)
 	weight = w[offset + Biome.MOUNTAIN]
 	if weight > 0.001:
 		var ridge := clampf(_n_mountain.get_noise_2d(x, z) * 0.5 + 0.5, 0.0, 1.0)
+		# O vale rebaixa os picos em volta: com profundidade 1 ele chega à base da montanha.
+		var valley := _anomaly(_n_valley_spots, x, z, _valley_rate) * _valley_depth
 		# Multiplicar pelo peso de novo faz os picos nascerem longe da borda do bioma.
 		height += weight * (_mountain_base + pow(ridge, _mountain_sharp) * _mountain_amp * weight
-				+ _n_detail.get_noise_2d(x, z) * 4.0)
+				* (1.0 - valley) + _n_detail.get_noise_2d(x, z) * 4.0)
 	weight = w[offset + Biome.SEA]
 	if weight > 0.001:
-		height += weight * (sea_level - _sea_depth + _n_hills.get_noise_2d(x, z + 9100.0) * 8.0)
+		# A ilha sobe do fundo até passar do nível do mar.
+		var island := _anomaly(_n_island_spots, x, z, _island_rate)
+		height += weight * (sea_level - _sea_depth + _n_hills.get_noise_2d(x, z + 9100.0) * 8.0
+				+ island * (_sea_depth + _island_height))
 	weight = w[offset + Biome.DESERT]
 	if weight > 0.001:
 		var dune := _n_dune.get_noise_2d(x, z) * 0.5 + 0.5
 		height += weight * (_desert_base + dune * _dune_amp
 				+ _n_hills.get_noise_2d(x - 4100.0, z) * 3.0)
 	return height
+
+
+## Forma de uma anomalia, de 0 a 1. Junta as duas camadas: cada uma recebe a incidência que,
+## somada à da outra, dá a incidência pedida.
+func _anomaly(layers: Array[FastNoiseLite], x: float, z: float, rate: float) -> float:
+	if rate <= 0.0:
+		return 0.0
+	var each := 1.0 - sqrt(1.0 - clampf(rate, 0.0, 0.999))
+	return maxf(_spot(layers[0], x, z, each), _spot(layers[1], x, z, each))
+
+
+## Uma camada. Só o topo do ruído vira relevo. O ruído Perlin segue quase uma curva normal,
+## então a incidência vira um corte por quantil: incidência 0,3 quer dizer que cerca de 30%
+## do bioma fica dentro de alguma mancha. A curva suave faz encosta.
+func _spot(noise: FastNoiseLite, x: float, z: float, rate: float) -> float:
+	var keep := clampf(1.0 - rate, 0.001, 0.999)
+	var cut := ANOMALY_SIGMA * log(keep / (1.0 - keep)) / 1.702
+	var t := clampf((noise.get_noise_2d(x, z) - cut) / ANOMALY_RISE, 0.0, 1.0)
+	# Começa macio na base e arredonda no topo.
+	return t * t * (3.0 - 2.0 * t) * (2.0 - t)
 
 
 ## Altura em um ponto isolado. Para muitos pontos, use gather_sites uma vez só.
@@ -460,6 +527,32 @@ func find_biome(biome: int, x: float, z: float, first_ring: int) -> Variant:
 	return fallback
 
 
+## Cor do mapa com as anomalias: morro escurece, vale vira o verde do fundo, ilha vira praia.
+func _map_color(biome: int, x: float, z: float) -> Color:
+	var color := BIOME_MAP_COLORS[biome]
+	match biome:
+		Biome.PLAINS:
+			var hill := _anomaly(_n_hill_spots, x, z, _hill_rate)
+			color = color.lerp(MAP_HILL_COLOR, _map_steps(hill))
+		Biome.FOREST:
+			var hill := _anomaly(_n_hill_spots, x + 5300.0, z, _hill_rate)
+			color = color.lerp(MAP_HILL_COLOR, _map_steps(hill))
+		Biome.MOUNTAIN:
+			var valley := _anomaly(_n_valley_spots, x, z, _valley_rate) * _valley_depth
+			color = color.lerp(MAP_VALLEY_COLOR, _map_steps(valley))
+		Biome.SEA:
+			# Só onde a ilha passa do nível do mar.
+			var island := _anomaly(_n_island_spots, x, z, _island_rate)
+			if island * (_sea_depth + _island_height) > _sea_depth:
+				color = MAP_ISLAND_COLOR
+	return color
+
+
+## Degraus de tom, como curvas de nível: dá para ler a altura da anomalia no mapa.
+func _map_steps(amount: float) -> float:
+	return ceilf(amount * 3.0) / 3.0 * 0.8
+
+
 ## Mapa dos biomas e rios ao redor de um ponto, para o menu.
 func render_map(center: Vector2, size: int, units_per_pixel: float) -> Image:
 	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
@@ -494,7 +587,7 @@ func render_map(center: Vector2, size: int, units_per_pixel: float) -> Image:
 					if dist_sq < best:
 						best = dist_sq
 						biome = int(sites[k + 2])
-			image.set_pixel(px, py, BIOME_MAP_COLORS[biome])
+			image.set_pixel(px, py, _map_color(biome, x, z))
 	if rivers != null:
 		rivers.prepare_area(center, half)
 		rivers.draw_on_map(image, center, half, units_per_pixel)

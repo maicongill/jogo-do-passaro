@@ -84,7 +84,11 @@ void fragment() {
 	vec2 uv_a = (frame_a + UV) * size;
 	// Nas versões muito reduzidas do atlas a transparência vira uma média baixa, e o corte faria
 	// o objeto sumir ao longe. O limite mantém a silhueta inteira na distância.
-	float lod = min(textureQueryLod(albedo_atlas, uv_a).y, MAX_ATLAS_LOD);
+	// Calculado à mão: textureQueryLod não existe no renderizador de compatibilidade.
+	vec2 texels = uv_a * vec2(textureSize(albedo_atlas, 0));
+	vec2 dx = dFdx(texels);
+	vec2 dy = dFdy(texels);
+	float lod = clamp(0.5 * log2(max(dot(dx, dx), dot(dy, dy))), 0.0, MAX_ATLAS_LOD);
 	vec4 albedo = textureLod(albedo_atlas, uv_a, lod);
 	// O custo do impostor está nos pixels, então só mistura quando a mistura muda algo.
 	if (frame_weights.x < 0.98) {

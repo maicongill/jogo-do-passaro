@@ -7,6 +7,8 @@ uniform float sea_level = 0.0;
 uniform float snow_line = 105.0;
 uniform float rock_slope = 0.3;
 uniform float sand_height = 2.0;
+uniform bool contours_on = false;
+uniform float contour_interval = 10.0;
 
 uniform vec3 rock_color : source_color = vec3(0.47, 0.47, 0.54);
 uniform vec3 snow_color : source_color = vec3(0.87, 0.91, 0.97);
@@ -61,6 +63,20 @@ void fragment() {
 	// Abaixo da água o fundo escurece em degraus.
 	float depth = clamp((sea_level - height) / 24.0, 0.0, 1.0);
 	color *= 1.0 - floor(depth * 3.0) / 3.0 * 0.6;
+
+	// Linhas de topografia: uma a cada intervalo de altura, e a cada cinco uma mais grossa.
+	// A largura em pixels vem da variação da altura na tela, então a linha não engrossa na
+	// encosta nem some no plano.
+	if (contours_on) {
+		float level = height / contour_interval;
+		float spread = max(fwidth(level), 0.0001);
+		float line = 1.0 - smoothstep(0.0, spread * 1.2, abs(fract(level + 0.5) - 0.5));
+		float major_level = level / 5.0;
+		float major_spread = max(fwidth(major_level), 0.0001);
+		float major = 1.0 - smoothstep(0.0, major_spread * 2.2,
+				abs(fract(major_level + 0.5) - 0.5));
+		color = mix(color, vec3(0.08, 0.06, 0.04), max(line * 0.65, major * 0.9));
+	}
 
 	ALBEDO = color;
 	SPECULAR = 0.0;

@@ -1,10 +1,10 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene format=3 uid="uid://blsw0yb0w7k24"]
 
-[ext_resource type="Script" path="res://scripts/terrain_demo.gd" id="1"]
-[ext_resource type="Script" path="res://scripts/terrain/chunk_manager.gd" id="2"]
-[ext_resource type="Script" path="res://scripts/test_player.gd" id="3"]
-[ext_resource type="Script" path="res://scripts/orbit_camera.gd" id="4"]
-[ext_resource type="Script" path="res://scripts/ui/control_panel.gd" id="5"]
+[ext_resource type="Script" uid="uid://km4liw2jy0wo" path="res://scripts/terrain_demo.gd" id="1"]
+[ext_resource type="Script" uid="uid://chhwbcskqvktq" path="res://scripts/terrain/chunk_manager.gd" id="2"]
+[ext_resource type="Script" uid="uid://cbgqx8ndrioxx" path="res://scripts/test_player.gd" id="3"]
+[ext_resource type="Script" uid="uid://ch0b2jcr0vwhx" path="res://scripts/orbit_camera.gd" id="4"]
+[ext_resource type="Script" uid="uid://cd20tws8slnu3" path="res://scripts/ui/control_panel.gd" id="5"]
 
 [sub_resource type="CapsuleShape3D" id="1"]
 radius = 0.45
@@ -17,33 +17,33 @@ height = 1.8
 [sub_resource type="StandardMaterial3D" id="3"]
 albedo_color = Color(0.95, 0.35, 0.2, 1)
 
-[node name="TerrainDemo" type="Node3D"]
+[node name="TerrainDemo" type="Node3D" unique_id=333832649]
 script = ExtResource("1")
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=435357016]
 
-[node name="Sun" type="DirectionalLight3D" parent="."]
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=1834496395]
 shadow_enabled = true
 
-[node name="ChunkManager" type="Node3D" parent="."]
+[node name="ChunkManager" type="Node3D" parent="." unique_id=1380406681]
 script = ExtResource("2")
 
-[node name="Player" type="CharacterBody3D" parent="."]
+[node name="Player" type="CharacterBody3D" parent="." unique_id=55570084]
 floor_snap_length = 0.6
 script = ExtResource("3")
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="Player"]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Player" unique_id=284070638]
 shape = SubResource("1")
 
-[node name="Body" type="MeshInstance3D" parent="Player"]
+[node name="Body" type="MeshInstance3D" parent="Player" unique_id=486020314]
 mesh = SubResource("2")
 surface_material_override/0 = SubResource("3")
 
-[node name="CameraRig" type="Node3D" parent="."]
+[node name="CameraRig" type="Node3D" parent="." unique_id=1195285040]
 script = ExtResource("4")
 
-[node name="Camera3D" type="Camera3D" parent="CameraRig"]
+[node name="Camera3D" type="Camera3D" parent="CameraRig" unique_id=1845797464]
 current = true
 
-[node name="ControlPanel" type="CanvasLayer" parent="."]
+[node name="ControlPanel" type="CanvasLayer" parent="." unique_id=1981323978]
 script = ExtResource("5")

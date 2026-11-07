@@ -159,6 +159,8 @@ func apply_visuals() -> void:
 	_terrain_material.set_shader_parameter("snow_line", params.f("snow_line"))
 	_terrain_material.set_shader_parameter("rock_slope", params.f("rock_slope"))
 	_terrain_material.set_shader_parameter("sand_height", params.f("sand_height"))
+	_terrain_material.set_shader_parameter("contours_on", params.b("debug_contours"))
+	_terrain_material.set_shader_parameter("contour_interval", params.f("contour_interval"))
 	_sea.position.y = sea_level
 	var distance := params.f("prop_distance")
 	for chunk: TerrainChunk in chunks.values():

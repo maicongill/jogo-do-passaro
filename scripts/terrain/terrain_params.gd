@@ -163,7 +163,7 @@ static func schema() -> Array[Dictionary]:
 		_num(g, "aff_for_sea", "Floresta + Mar", 0.7, 0.0, 1.0, 0.05, w),
 	])
 	g = "Relevo"
-	list.append(_num(g, "smooth_radius", "Raio da suavização", 6, 0, 24, 1, w))
+	list.append(_num(g, "smooth_radius", "Raio da suavização", 6, 0, 400, 2, w))
 	g = "Relevo/Planície"
 	list.append_array([
 		_num(g, "plains_base", "Altura", 7, 1, 30, 0.5, w),
@@ -196,6 +196,27 @@ static func schema() -> Array[Dictionary]:
 		_num(g, "dune_amp", "Altura das dunas", 7, 0, 25, 0.5, w),
 		_num(g, "dune_freq", "Frequência das dunas", 0.012, 0.002, 0.04, 0.001, w),
 		_num(g, "smooth_desert", "Suavização", 0.3, 0.0, 1.0, 0.05, w),
+	])
+	g = "Anomalias/Morros (planície e floresta)"
+	list.append_array([
+		_num(g, "hill_rate", "Incidência", 0.2, 0.0, 1.0, 0.01, w),
+		_num(g, "hill_size", "Tamanho", 180, 40, 1500, 10, w),
+		_num(g, "hill_spread", "Variação de tamanho", 0.6, 0.0, 3.0, 0.05, w),
+		_num(g, "hill_height", "Altura", 30, 2, 120, 1, w),
+	])
+	g = "Anomalias/Vales (montanha)"
+	list.append_array([
+		_num(g, "valley_rate", "Incidência", 0.25, 0.0, 1.0, 0.01, w),
+		_num(g, "valley_size", "Tamanho", 260, 40, 1500, 10, w),
+		_num(g, "valley_spread", "Variação de tamanho", 0.6, 0.0, 3.0, 0.05, w),
+		_num(g, "valley_depth", "Profundidade", 0.85, 0.1, 1.0, 0.05, w),
+	])
+	g = "Anomalias/Ilhas (mar)"
+	list.append_array([
+		_num(g, "island_rate", "Incidência", 0.15, 0.0, 1.0, 0.01, w),
+		_num(g, "island_size", "Tamanho", 220, 40, 1500, 10, w),
+		_num(g, "island_spread", "Variação de tamanho", 0.6, 0.0, 3.0, 0.05, w),
+		_num(g, "island_height", "Altura acima da água", 10, 1, 80, 1, w),
 	])
 	g = "Rios e lagos"
 	list.append(_flag(g, "rivers_on", "Gerar rios", false, w))
@@ -315,5 +336,7 @@ static func schema() -> Array[Dictionary]:
 	list.append_array([
 		_flag(g, "debug_chunks", "Contorno dos chunks", false, v),
 		_flag(g, "debug_rivers", "Rota dos rios", false, v),
+		_flag(g, "debug_contours", "Linhas de topografia", false, v),
+		_num(g, "contour_interval", "Intervalo entre linhas", 10, 1, 100, 1, v),
 	])
 	return list

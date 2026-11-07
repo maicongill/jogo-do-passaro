@@ -8,6 +8,8 @@ const WEIGHT_STRIDE := 4
 const NO_WATER := -1.0e9
 const FAR := 1.0e9
 const MIN_BANK := 4.0
+## Quantos pontos da grade do borrão cabem no raio. Acima disso a grade engrossa.
+const MAX_BLUR_CELLS := 1.0
 const CONFLUENCE_STEP := 0.3
 const LAKE_DEPTH := 4.0
 ## Quanto o barranco desce por unidade ao se afastar do rio, em volta de uma queda.
@@ -33,13 +35,10 @@ static func build(world: WorldGen, coord: Vector2i) -> Dictionary:
 	var oz := coord.y * size
 	# Grade com 1 vértice a mais em cada lado: as normais da borda usam o relevo do vizinho.
 	var g := n + 3
-	# A suavização também lê além da borda: duas passadas de raio r pedem 2r de folga.
-	var radius := int(round(float(world.p.smooth_radius) / step))
-	var pad := 1 + radius * 2
-	var wide := n + 1 + pad * 2
+	var pad := 1
 
 	var stride := WEIGHT_STRIDE
-	var margin := int(ceil(float(pad) / stride))
+	var margin := 1
 	var nodes := n / stride + margin * 2 + 2
 	var node_step := step * stride
 	var reach := margin * node_step
@@ -51,10 +50,10 @@ static func build(world: WorldGen, coord: Vector2i) -> Dictionary:
 			world.weights_into(ox + (i - margin) * node_step, oz + (j - margin) * node_step, sites,
 					node_w, (j * nodes + i) * WorldGen.BIOME_COUNT)
 
-	var raw := PackedFloat32Array()
-	raw.resize(wide * wide)
+	var heights := PackedFloat32Array()
+	heights.resize(g * g)
 	var smooth_amount := PackedFloat32Array()
-	smooth_amount.resize(wide * wide)
+	smooth_amount.resize(g * g)
 	var colors := PackedColorArray()
 	colors.resize((n + 1) * (n + 1))
 	var w := PackedFloat32Array()
@@ -79,8 +78,8 @@ static func build(world: WorldGen, coord: Vector2i) -> Dictionary:
 				var bottom := node_w[k10 + b] + (node_w[k11 + b] - node_w[k10 + b]) * fx
 				w[b] = top + (bottom - top) * fz
 				amount += w[b] * world.biome_smooth[b]
-			var at := (j + pad) * wide + i + pad
-			raw[at] = world.height_from(ox + i * step, oz + j * step, w, 0)
+			var at := (j + 1) * g + i + 1
+			heights[at] = world.height_from(ox + i * step, oz + j * step, w, 0)
 			smooth_amount[at] = amount
 			if i >= 0 and j >= 0 and i <= n and j <= n:
 				var color := Color(0, 0, 0)
@@ -89,7 +88,9 @@ static func build(world: WorldGen, coord: Vector2i) -> Dictionary:
 					biome_totals[b] += w[b]
 				color.a = 1.0
 				colors[j * (n + 1) + i] = color
-	var heights := _smoothed(raw, smooth_amount, wide, g, pad, radius)
+	var smooth_radius := float(world.p.smooth_radius)
+	if smooth_radius > 0.0:
+		_apply_smoothing(world, ox, oz, g, step, smooth_radius, heights, smooth_amount)
 
 	var water := PackedFloat32Array()
 	water.resize(g * g)
@@ -141,21 +142,55 @@ static func build(world: WorldGen, coord: Vector2i) -> Dictionary:
 	}
 
 
-## Mistura o relevo original com uma versão borrada, na medida de cada bioma, e recorta a
-## grade final. Como a folga vem do próprio relevo do vizinho, a borda continua batendo.
-static func _smoothed(raw: PackedFloat32Array, amount: PackedFloat32Array, wide: int, g: int,
-		pad: int, radius: int) -> PackedFloat32Array:
-	var blurred := raw
-	if radius > 0:
-		for pass_index in 2:
-			blurred = _box_blur(_box_blur(blurred, wide, radius, 1, wide), wide, radius, wide, 1)
-	var heights := PackedFloat32Array()
-	heights.resize(g * g)
+## Mistura o relevo com uma versão borrada dele, na medida de cada bioma. O borrão é feito
+## numa grade que engrossa junto com o raio: com raio grande o detalhe some de qualquer
+## jeito, e assim o custo fica quase o mesmo para qualquer raio. A grade é presa ao mundo,
+## então os chunks vizinhos leem os mesmos pontos e a borda continua batendo.
+static func _apply_smoothing(world: WorldGen, ox: float, oz: float, g: int, step: float,
+		radius: float, heights: PackedFloat32Array, amount: PackedFloat32Array) -> void:
+	var spacing := step
+	while radius / spacing > MAX_BLUR_CELLS:
+		spacing *= 2.0
+	var cells := maxi(int(round(radius / spacing)), 1)
+	# Duas passadas de raio `cells` precisam de 2 * cells pontos de folga.
+	var pad := cells * 2 + 1
+	var size := (g - 3) * step
+	var first_x := floori((ox - step) / spacing) - pad
+	var first_z := floori((oz - step) / spacing) - pad
+	var last_x := ceili((ox + size + step) / spacing) + pad
+	var wide := last_x - first_x + 1
+	var x0 := first_x * spacing
+	var z0 := first_z * spacing
+	var x1 := x0 + (wide - 1) * spacing
+	var z1 := z0 + (wide - 1) * spacing
+	var sites := world.gather_sites(x0, z0, x1, z1)
+	var w := PackedFloat32Array()
+	w.resize(WorldGen.BIOME_COUNT)
+	var coarse := PackedFloat32Array()
+	coarse.resize(wide * wide)
+	for j in wide:
+		for i in wide:
+			var x := x0 + i * spacing
+			var z := z0 + j * spacing
+			world.weights_into(x, z, sites, w, 0)
+			coarse[j * wide + i] = world.height_from(x, z, w, 0)
+	for pass_index in 2:
+		coarse = _box_blur(_box_blur(coarse, wide, cells, 1, wide), wide, cells, wide, 1)
 	for j in g:
+		var fz := (oz + (j - 1) * step - z0) / spacing
+		var cz := mini(int(fz), wide - 2)
+		fz -= cz
 		for i in g:
-			var at := (j + pad - 1) * wide + i + pad - 1
-			heights[j * g + i] = lerpf(raw[at], blurred[at], amount[at])
-	return heights
+			var index := j * g + i
+			if amount[index] <= 0.0:
+				continue
+			var fx := (ox + (i - 1) * step - x0) / spacing
+			var cx := mini(int(fx), wide - 2)
+			fx -= cx
+			var k := cz * wide + cx
+			var top := lerpf(coarse[k], coarse[k + 1], fx)
+			var bottom := lerpf(coarse[k + wide], coarse[k + wide + 1], fx)
+			heights[index] = lerpf(heights[index], lerpf(top, bottom, fz), amount[index])
 
 
 ## Média móvel em uma direção. `along` é o passo dentro da linha e `across` entre linhas.

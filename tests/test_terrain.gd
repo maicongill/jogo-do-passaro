@@ -10,6 +10,7 @@ func _init() -> void:
 	params.values.rivers_on = true
 	_test_biomes(params)
 	_test_biome_sizes(params)
+	_test_anomalies(params)
 	_test_seams(params)
 	_test_order_independence(params)
 	_test_rivers(params)
@@ -96,6 +97,109 @@ func _test_biome_sizes(params: TerrainParams) -> void:
 		_check(sizes[key[1]] > base[key[1]] * 1.5, "%s aumenta as manchas de %s" % [
 			key[0], WorldGen.BIOME_NAMES[key[1]],
 		])
+
+
+## Parcela de um bioma coberta pela anomalia, medida pela diferença com ela desligada.
+func _anomaly_share(params: Dictionary, biome: int, rate_key: String, rate: float,
+		size_key: String, size: float) -> Vector2:
+	var on := params.duplicate()
+	on[rate_key] = rate
+	on[size_key] = size
+	var off := params.duplicate()
+	off[rate_key] = 0.0
+	var a := WorldGen.new(on, 1)
+	var b := WorldGen.new(off, 1)
+	var hits := 0
+	var total := 0
+	var strongest := 0.0
+	for z in range(-60, 60):
+		for x in range(-60, 60):
+			var px := x * 37.0
+			var pz := z * 37.0
+			if a.biome_of(a.cell_of(px, pz)) != biome:
+				continue
+			total += 1
+			var change := absf(a.base_height(px, pz) - b.base_height(px, pz))
+			strongest = maxf(strongest, change)
+			if change > 2.0:
+				hits += 1
+	a.dispose()
+	b.dispose()
+	return Vector2(float(hits) / maxi(total, 1), strongest)
+
+
+var base_sizes := Vector2.ZERO
+
+
+## Manchas de morro numa grade fina, só pelo ruído: (mediana, maior) em células.
+func _hill_patch_sizes(params: Dictionary) -> Vector2:
+	var world := WorldGen.new(params, 1)
+	var grid := 160
+	var inside := PackedByteArray()
+	inside.resize(grid * grid)
+	for j in grid:
+		for i in grid:
+			if world._anomaly(world._n_hill_spots, i * 20.0, j * 20.0, world._hill_rate) > 0.3:
+				inside[j * grid + i] = 1
+	world.dispose()
+	var sizes: Array[int] = []
+	var seen := PackedByteArray()
+	seen.resize(grid * grid)
+	for start in grid * grid:
+		if inside[start] == 0 or seen[start] == 1:
+			continue
+		var count := 0
+		var pending: Array[int] = [start]
+		seen[start] = 1
+		while not pending.is_empty():
+			var at: int = pending.pop_back()
+			count += 1
+			for other: int in [at - 1, at + 1, at - grid, at + grid]:
+				if other >= 0 and other < grid * grid and inside[other] == 1 and seen[other] == 0 \
+						and absi(other % grid - at % grid) <= 1:
+					seen[other] = 1
+					pending.append(other)
+		sizes.append(count)
+	sizes.sort()
+	return Vector2(sizes[sizes.size() / 2], sizes[-1])
+
+
+func _test_anomalies(params: TerrainParams) -> void:
+	var base := params.values.duplicate()
+	for kind: Array in [["morros", WorldGen.Biome.PLAINS, "hill_rate", "hill_size"],
+			["vales", WorldGen.Biome.MOUNTAIN, "valley_rate", "valley_size"],
+			["ilhas", WorldGen.Biome.SEA, "island_rate", "island_size"]]:
+		var low := _anomaly_share(base, kind[1], kind[2], 0.15, kind[3], 200.0)
+		var high := _anomaly_share(base, kind[1], kind[2], 0.6, kind[3], 200.0)
+		print("  %s: incidência 0,15 cobre %.0f%%, 0,6 cobre %.0f%% (maior mudança %.0f)" % [
+			kind[0], low.x * 100.0, high.x * 100.0, high.y,
+		])
+		_check(high.x > low.x and low.x > 0.0, "a incidência controla os %s" % kind[0])
+	# A variação tem que espalhar o tamanho das manchas.
+	for spread in [0.0, 2.0]:
+		var spots := base.duplicate()
+		spots.hill_spread = spread
+		var sizes := _hill_patch_sizes(spots)
+		print("  variação %.1f: mancha mediana %d, maior %d células" % [spread, sizes.x, sizes.y])
+		if spread == 0.0:
+			base_sizes = sizes
+		else:
+			_check(sizes.x < base_sizes.x and sizes.y > base_sizes.y,
+					"a variação cria morros menores e maiores")
+	# Ilhas precisam sair da água.
+	var on := base.duplicate()
+	on.island_rate = 0.6
+	var world := WorldGen.new(on, 1)
+	var above := 0
+	for z in range(-60, 60):
+		for x in range(-60, 60):
+			var px := x * 37.0
+			var pz := z * 37.0
+			if world.biome_of(world.cell_of(px, pz)) == WorldGen.Biome.SEA \
+					and world.base_height(px, pz) > world.sea_level:
+				above += 1
+	world.dispose()
+	_check(above > 0, "existem ilhas acima do nível do mar (%d pontos)" % above)
 
 
 ## Os vértices da borda de um chunk têm que ser iguais aos do vizinho.

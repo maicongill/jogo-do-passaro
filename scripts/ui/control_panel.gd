@@ -312,7 +312,9 @@ func _place_arrow(arrow: Polygon2D, map: Control, center: Vector2, span: float) 
 	var position_3d := player.global_position
 	var offset := (Vector2(position_3d.x, position_3d.z) - center) / span
 	arrow.position = map.size * (Vector2.ONE * 0.5 + offset)
-	arrow.rotation = player.heading().angle() + PI * 0.5
+	# A seta aponta para onde a câmera olha. O mapa tem o norte para cima, e girar a câmera
+	# para a esquerda (yaw maior) gira a seta no sentido anti-horário.
+	arrow.rotation = -player.rig.yaw
 
 
 func _add_button(parent: Control, text: String, action: Callable) -> void:
