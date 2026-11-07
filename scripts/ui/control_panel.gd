@@ -257,7 +257,11 @@ func _on_map_input(event: InputEvent) -> void:
 
 func _on_big_map_input(event: InputEvent) -> void:
 	var button := event as InputEventMouseButton
-	if button == null or not button.pressed:
+	if button == null:
+		return
+	# O mapa ampliado cobre a tela: nada que acontece em cima dele chega ao jogo.
+	_big_overlay.accept_event()
+	if not button.pressed:
 		return
 	match button.button_index:
 		MOUSE_BUTTON_LEFT:

@@ -31,15 +31,23 @@ func _unhandled_input(event: InputEvent) -> void:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if button.pressed \
 						else Input.MOUSE_MODE_VISIBLE
 			MOUSE_BUTTON_WHEEL_UP:
-				_zoom(1.0 / ZOOM_STEP)
+				if _wheel_is_mine(button):
+					_zoom(1.0 / ZOOM_STEP)
 			MOUSE_BUTTON_WHEEL_DOWN:
-				_zoom(ZOOM_STEP)
+				if _wheel_is_mine(button):
+					_zoom(ZOOM_STEP)
 		return
 	var motion := event as InputEventMouseMotion
 	if motion != null and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var speed := params.f("camera_sensitivity") * 0.01
 		yaw -= motion.relative.x * speed
 		pitch = clampf(pitch - motion.relative.y * speed, MIN_PITCH, MAX_PITCH)
+
+
+## A roda gera um evento ao apertar e outro ao soltar: só o primeiro conta. E com o mouse em
+## cima do menu ou do mapa a roda é deles, não da câmera.
+func _wheel_is_mine(button: InputEventMouseButton) -> bool:
+	return button.pressed and get_viewport().gui_get_hovered_control() == null
 
 
 func _zoom(factor: float) -> void:
