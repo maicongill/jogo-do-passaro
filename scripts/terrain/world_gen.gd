@@ -45,6 +45,7 @@ var _n_continent: FastNoiseLite
 var _n_temperature: FastNoiseLite
 var _n_humidity: FastNoiseLite
 var _n_rugged: FastNoiseLite
+var _n_plains: FastNoiseLite
 var _n_hills: FastNoiseLite
 var _n_detail: FastNoiseLite
 var _n_mountain: FastNoiseLite
@@ -143,10 +144,13 @@ func _build_noises() -> void:
 	var octaves := int(p.octaves)
 	var climate := float(p.climate_freq)
 	_n_warp = _make_noise(1, float(p.warp_freq), 3)
-	_n_continent = _make_noise(2, climate * 0.7, 3)
-	_n_temperature = _make_noise(3, climate, 2)
-	_n_humidity = _make_noise(4, climate * 1.3, 2)
-	_n_rugged = _make_noise(5, climate * 1.6, 2)
+	# Cada bioma nasce do seu próprio ruído. Esticar o ruído aumenta as manchas daquele bioma
+	# sem mudar quanto do mapa ele ocupa, e isso é o que os tamanhos individuais controlam.
+	_n_continent = _make_noise(2, climate * 0.7 / float(p.size_sea), 3)
+	_n_temperature = _make_noise(3, climate / float(p.size_desert), 2)
+	_n_humidity = _make_noise(4, climate * 1.3 / float(p.size_forest), 2)
+	_n_rugged = _make_noise(5, climate * 1.6 / float(p.size_mountain), 2)
+	_n_plains = _make_noise(10, climate * 1.2 / float(p.size_plains), 2)
 	_n_hills = _make_noise(6, 0.006 * scale, octaves)
 	_n_detail = _make_noise(7, 0.03 * scale, 2)
 	_n_mountain = _make_noise(8, float(p.mountain_freq) * scale, octaves + 1,
@@ -162,12 +166,21 @@ func _build_indices() -> void:
 		for i in n:
 			var a := j * (n + 1) + i
 			var c := a + n + 1
-			grid_indices[k] = a
-			grid_indices[k + 1] = a + 1
-			grid_indices[k + 2] = c
-			grid_indices[k + 3] = a + 1
-			grid_indices[k + 4] = c + 1
-			grid_indices[k + 5] = c
+			# Alternar a diagonal evita o serrilhado que uma diagonal só faz nas margens.
+			if (i + j) & 1 == 0:
+				grid_indices[k] = a
+				grid_indices[k + 1] = a + 1
+				grid_indices[k + 2] = c
+				grid_indices[k + 3] = a + 1
+				grid_indices[k + 4] = c + 1
+				grid_indices[k + 5] = c
+			else:
+				grid_indices[k] = a
+				grid_indices[k + 1] = a + 1
+				grid_indices[k + 2] = c + 1
+				grid_indices[k + 3] = a
+				grid_indices[k + 4] = c + 1
+				grid_indices[k + 5] = c
 			k += 6
 
 
@@ -220,8 +233,10 @@ func _climate(cell: Vector2i) -> PackedFloat32Array:
 	var temperature := _n_temperature.get_noise_2d(s.x, s.y) * 2.2
 	var humidity := _n_humidity.get_noise_2d(s.x, s.y) * 2.2
 	var rugged := _n_rugged.get_noise_2d(s.x, s.y) * 2.2
+	var flat := _n_plains.get_noise_2d(s.x, s.y) * 2.2
 	var scores := PackedFloat32Array([
-		0.16,
+		# A planície preenche o que sobra, então só aumenta se também ganhar força.
+		flat * 0.8 * sqrt(float(p.size_plains)) + 0.16,
 		humidity * 1.2 - 0.02,
 		rugged * 1.3 + maxf(continent, 0.0) * 0.3 - 0.22,
 		-continent * 1.5 - 0.3,

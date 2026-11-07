@@ -11,6 +11,7 @@ const FRAMES := 8
 const FRAME_SIZE := 128
 const ALBEDO_PASS := 0
 const NORMAL_PASS := 1
+const RADIUS_MARGIN := 1.02
 
 
 ## Preenche `lods` com os materiais dos impostores. Sem GPU (modo headless) não faz nada, e
@@ -24,7 +25,7 @@ func bake(lods: PropLods) -> void:
 		var mesh := lods.meshes[kind]
 		var bounds := mesh.get_aabb()
 		var center := bounds.get_center()
-		var radius := bounds.size.length() * 0.5
+		var radius := _bounding_radius(mesh, center)
 		var albedo := await _render(mesh, center, radius, bake_shader, ALBEDO_PASS)
 		var normal := await _render(mesh, center, radius, bake_shader, NORMAL_PASS)
 		lods.quads.append(_make_quad(bounds))
@@ -79,6 +80,16 @@ func _render(mesh: Mesh, center: Vector3, radius: float, shader: Shader, pass_in
 	image.fix_alpha_edges()
 	image.generate_mipmaps()
 	return ImageTexture.create_from_image(image)
+
+
+## Raio real do objeto em volta do centro. O impostor custa pela área do quadrado, então uma
+## folga no raio é pixel gasto à toa.
+func _bounding_radius(mesh: Mesh, center: Vector3) -> float:
+	var radius := 0.0
+	var vertices: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	for vertex in vertices:
+		radius = maxf(radius, vertex.distance_to(center))
+	return radius * RADIUS_MARGIN
 
 
 ## Giro que leva a vista daquele quadro para a câmera, que olha de cima para baixo.

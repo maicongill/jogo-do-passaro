@@ -476,9 +476,14 @@ func _process(_delta: float) -> void:
 	if params == null or not _root.visible:
 		return
 	var position_3d := player.global_position
-	_stats.text = "FPS %d   Chunks %d   Na fila %d\nX %.0f  Y %.0f  Z %.0f   %s" % [
-		Engine.get_frames_per_second(), manager.chunks.size(), manager.pending_count(),
-		position_3d.x, position_3d.y, position_3d.z,
+	# O FPS trava em 60 pela sincronia vertical. O tempo de GPU mostra o custo de verdade.
+	var gpu := RenderingServer.viewport_get_measured_render_time_gpu(
+			get_viewport().get_viewport_rid())
+	var tiers := manager.tier_counts
+	_stats.text = "FPS %d   GPU %.1f ms   Chunks %d   Fila %d\n" % [
+		Engine.get_frames_per_second(), gpu, manager.chunks.size(), manager.pending_count(),
+	] + "Perto %d   Longe %d   Muito longe %d\nX %.0f  Y %.0f  Z %.0f   %s" % [
+		tiers[0], tiers[1], tiers[2], position_3d.x, position_3d.y, position_3d.z,
 		"voando" if player.flying else "andando",
 	]
 	_place_arrow(_arrow, _map, _map_center,

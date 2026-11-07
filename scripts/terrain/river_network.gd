@@ -11,6 +11,14 @@ extends RefCounted
 const POINT_SPACING := 16.0
 const MIN_SLOPE := 0.004
 const MAX_LAKE_HEIGHT := 16.0
+## Força das tangentes nas regiões: abaixo de 1 a curva não passa do ponto antes de voltar.
+const TANGENT_SCALE := 0.8
+const BASE_CURVE_PASSES := 12
+const CURVE_PASSES_PER_WIDTH := 3.0
+const FALL_HEIGHT_PER_WIDTH := 0.25
+const MANNING_ROUGHNESS := 0.035
+const MIN_CHANNEL_SLOPE := 0.001
+const MIN_CHANNEL_DEPTH := 0.6
 ## Quanto cada passo do rio reduz, no mínimo, o custo até o destino.
 const MIN_COURSE_STEP := 0.8
 const COST_STEP := 0.001
@@ -37,7 +45,7 @@ const LAKE_MAX_DROP := 2.0
 ## Parcela do disco que precisa ser terreno aproveitável para o lago existir.
 const FALL_LAKE_FLAT_SHARE := 0.8
 ## Quanto o piso da água sobe por unidade de custo até o destino.
-const FLOOR_STEP := 0.05
+const FLOOR_STEP := 0.01
 ## Avanço da água na queda por unidade de altura: quanto mais alta, mais longe do pé
 ## fica a borda, e a parede de água acompanha o penhasco em vez de ficar no ar.
 const FALL_RUN := 0.25
@@ -54,6 +62,10 @@ class ChunkPlan:
 	var coord: Vector2i
 	## Trechos: (x0, z0, y0, largura0, x1, z1, y1, largura1) em sequência.
 	var segments := PackedFloat32Array()
+	## Profundidade do canal nas duas pontas de cada trecho.
+	var depths := PackedFloat32Array()
+	## A qual trecho entre regiões cada pedaço pertence, para reconhecer rios diferentes.
+	var edges := PackedInt32Array()
 	var lakes: Array[Dictionary] = []
 	## Pé das cachoeiras: {x, z, top, bottom, width, lake_radius}.
 	var falls: Array[Dictionary] = []
@@ -76,7 +88,7 @@ var _meander: float
 var _lake_density: float
 var _lake_radius: float
 var _falls_on: bool
-var _max_drop: float
+var _max_slope: float
 var _fall_height: float
 var _fall_lakes_on: bool
 var _fall_lake_scale: float
@@ -113,6 +125,9 @@ var _upstream: Dictionary = {}
 var _discharges: Dictionary = {}
 var _shapes: Dictionary = {}
 var _forks: Dictionary = {}
+var _tangents: Dictionary = {}
+var _edge_id := 0
+var _depths: Dictionary = {}
 var _fork_shares: Dictionary = {}
 var _measured: Dictionary = {}
 var _link_costs: Dictionary = {}
@@ -141,7 +156,7 @@ func _init(world: WorldGen) -> void:
 	_lake_density = float(p.lake_density)
 	_lake_radius = float(p.lake_radius)
 	_falls_on = bool(p.falls_on)
-	_max_drop = float(p.river_slope) * POINT_SPACING
+	_max_slope = float(p.river_slope)
 	_fall_height = float(p.fall_height)
 	_fall_lakes_on = bool(p.fall_lakes_on)
 	_fall_lake_scale = float(p.fall_lake_scale)
@@ -654,6 +669,9 @@ func _water_height(cell: Vector2i) -> float:
 		height = _world.sea_level
 	elif _is_end(cell):
 		height = _lake_data(cell).y
+		# Quem chega mais baixo que o lago não sobe: o rio termina na margem.
+		for source: Vector2i in _upstream.get(cell, []):
+			height = minf(height, _water_height(source))
 	else:
 		height = _height_at_site(cell) - BANK_DROP
 		for source: Vector2i in _upstream.get(cell, []):
@@ -691,8 +709,34 @@ func _direction(cell: Vector2i) -> Vector2:
 	return (_node_point(_next[cell]) - _node_point(cell)).normalized()
 
 
-## Forma do trecho entre duas regiões: a tangente da chegada é a da saída da região seguinte,
-## e por isso o afluente encosta no rio principal já na direção dele.
+## Direção do rio ao passar pela região: a média entre chegar e sair, pelo curso principal.
+## Quem chega e quem sai usa a mesma direção, então não sobra quina na junção dos trechos.
+func _node_tangent(cell: Vector2i) -> Vector2:
+	if _tangents.has(cell):
+		return _tangents[cell]
+	var tangent := Vector2.ZERO
+	if _next[cell] != NO_CELL:
+		tangent = _direction(cell)
+	var strongest := -1.0
+	var main_source := NO_CELL
+	for source: Vector2i in _upstream.get(cell, []):
+		if _discharge(source) > strongest:
+			strongest = _discharge(source)
+			main_source = source
+	if main_source != NO_CELL:
+		var arriving := (_node_point(cell) - _node_point(main_source)).normalized()
+		var mean := tangent + arriving
+		tangent = arriving if tangent == Vector2.ZERO else mean
+		# Em retorno quase total a média some: vale a direção de saída.
+		if tangent.length_squared() < 0.01:
+			tangent = _direction(cell)
+	tangent = tangent.normalized()
+	_tangents[cell] = tangent
+	return tangent
+
+
+## Forma do trecho entre duas regiões. O meandro e a busca pelo vale são desvios laterais de
+## uma curva suave entre as regiões, e somem nas pontas sem deixar quina.
 func _edge_shape(cell: Vector2i, after: Vector2i) -> Dictionary:
 	var key := Vector4i(cell.x, cell.y, after.x, after.y)
 	if _shapes.has(key):
@@ -701,31 +745,45 @@ func _edge_shape(cell: Vector2i, after: Vector2i) -> Dictionary:
 	var a := _node_point(cell)
 	var b := _node_point(after)
 	var length := a.distance_to(b)
-	var tangent_a := (b - a).normalized() * length
-	var tangent_b := tangent_a
-	if _next[after] != NO_CELL:
-		tangent_b = _direction(after) * length
+	var straight := (b - a).normalized()
+	var tangent_a := _node_tangent(cell) if after == _next[cell] else straight
+	var tangent_b := _node_tangent(after) if _next[after] != NO_CELL else straight
+	# Tangente contra a direção do trecho faria um gancho: quanto mais contra, mais fraca.
+	tangent_a *= length * TANGENT_SCALE * clampf(tangent_a.dot(straight), 0.1, 1.0)
+	tangent_b *= length * TANGENT_SCALE * clampf(tangent_b.dot(straight), 0.1, 1.0)
 	var count := maxi(int(ceil(length / POINT_SPACING)), 2)
 	var margin := length * 0.3 + _follow
 	var sites := _world.gather_sites(minf(a.x, b.x) - margin, minf(a.y, b.y) - margin,
 			maxf(a.x, b.x) + margin, maxf(a.y, b.y) + margin)
-	var side := Vector2(-tangent_a.y, tangent_a.x).normalized()
+	var curve := PackedVector2Array()
+	for k in count + 1:
+		curve.append(_hermite(a, tangent_a, b, tangent_b, float(k) / count))
+	var sides := PackedVector2Array()
+	var window := PackedFloat32Array()
+	for k in count + 1:
+		var along := curve[mini(k + 1, count)] - curve[maxi(k - 1, 0)]
+		sides.append(Vector2(-along.y, along.x).normalized())
+		var edge := sin(PI * k / count)
+		window.append(edge * edge)
 	# Água rápida corre reta; em terreno plano ela perde força e faz meandros.
 	var slope := absf(_height_at_site(cell) - _height_at_site(after)) / maxf(length, 1.0)
 	var meander := _meander * (1.0 - clampf(slope / MEANDER_SLOPE, 0.0, 0.9))
+	var lateral := PackedFloat32Array()
 	var base := PackedVector2Array()
 	for k in count + 1:
-		var t := float(k) / count
-		var point := _hermite(a, tangent_a, b, tangent_b, t)
-		point += side * _n_meander.get_noise_2d(point.x, point.y) * 2.0 * meander * sin(PI * t)
-		base.append(point)
-	var offsets := _valley_offsets(base, side, sites)
+		var point := curve[k]
+		lateral.append(_n_meander.get_noise_2d(point.x, point.y) * 2.0 * meander)
+		base.append(point + sides[k] * lateral[k] * window[k])
+	var offsets := _valley_offsets(base, sides, window, sites)
+	for k in count + 1:
+		lateral[k] = lateral[k] * window[k] + offsets[k]
+	lateral = _relax_curves(lateral, _width_for(_discharge(after)))
 	var w := PackedFloat32Array()
 	w.resize(WorldGen.BIOME_COUNT)
 	var points := PackedVector2Array()
 	var ground := PackedFloat32Array()
 	for k in count + 1:
-		var point := base[k] + side * offsets[k]
+		var point := curve[k] + sides[k] * lateral[k]
 		points.append(point)
 		_world.weights_into(point.x, point.y, sites, w, 0)
 		ground.append(_world.height_from(point.x, point.y, w, 0))
@@ -734,11 +792,24 @@ func _edge_shape(cell: Vector2i, after: Vector2i) -> Dictionary:
 	return shape
 
 
+## Abre as curvas conforme a largura: se o raio for menor que a metade do rio, a margem de
+## dentro forma um bico. Rio largo faz curvas amplas, riacho pode fazer curvas fechadas.
+func _relax_curves(lateral: PackedFloat32Array, width: float) -> PackedFloat32Array:
+	var count := lateral.size()
+	var smooth := lateral
+	for pass_index in BASE_CURVE_PASSES + int(width * CURVE_PASSES_PER_WIDTH):
+		var next := smooth.duplicate()
+		for k in range(1, count - 1):
+			next[k] = (smooth[k - 1] + smooth[k] * 2.0 + smooth[k + 1]) * 0.25
+		smooth = next
+	return smooth
+
+
 ## Desvio lateral de cada ponto para o caminho correr pelo chão mais baixo do corredor.
 ## Programação dinâmica sobre faixas paralelas: a soma das alturas é o custo, e mudar de
 ## faixa custa um pouco, para o rio não ziguezaguear.
-func _valley_offsets(base: PackedVector2Array, side: Vector2,
-		sites: PackedFloat32Array) -> PackedFloat32Array:
+func _valley_offsets(base: PackedVector2Array, sides: PackedVector2Array,
+		window: PackedFloat32Array, sites: PackedFloat32Array) -> PackedFloat32Array:
 	var count := base.size()
 	var offsets := PackedFloat32Array()
 	offsets.resize(count)
@@ -753,11 +824,10 @@ func _valley_offsets(base: PackedVector2Array, side: Vector2,
 	var came_from := PackedInt32Array()
 	came_from.resize(count * lanes)
 	for k in count:
-		var window := sin(PI * k / (count - 1))
 		var row := PackedFloat32Array()
 		row.resize(lanes)
 		for j in lanes:
-			var point := base[k] + side * (j - VALLEY_LANES) * spacing * window
+			var point := base[k] + sides[k] * (j - VALLEY_LANES) * spacing * window[k]
 			_world.weights_into(point.x, point.y, sites, w, 0)
 			var best := INF
 			var from := j
@@ -771,13 +841,8 @@ func _valley_offsets(base: PackedVector2Array, side: Vector2,
 		totals = row
 	var lane := VALLEY_LANES
 	for k in range(count - 1, -1, -1):
-		offsets[k] = (lane - VALLEY_LANES) * spacing * sin(PI * k / (count - 1))
+		offsets[k] = (lane - VALLEY_LANES) * spacing * window[k]
 		lane = came_from[k * lanes + lane]
-	for pass_index in 3:
-		var smooth := offsets.duplicate()
-		for k in range(1, count - 1):
-			smooth[k] = (offsets[k - 1] + offsets[k] + offsets[k + 1]) / 3.0
-		offsets = smooth
 	return offsets
 
 
@@ -798,11 +863,16 @@ func _build_edge(cell: Vector2i) -> void:
 
 
 func _trace(cell: Vector2i, after: Vector2i) -> void:
+	_edge_id += 1
 	var shape := _edge_shape(cell, after)
 	var points: PackedVector2Array = shape.points
 	var ground: PackedFloat32Array = shape.ground
 	var count := points.size() - 1
-	var levels := _levels(ground, _water_height(cell), _water_height(after))
+	var width_a := _width_for(_discharge(cell) * _share(cell, after))
+	var width_b := maxf(_width_for(_discharge(after)), width_a)
+	# Um degrau pequeno some num rio largo: lá ele vira corredeira, não queda.
+	var fall_height := _fall_height + width_a * FALL_HEIGHT_PER_WIDTH
+	var levels := _levels(points, ground, _water_height(cell), _water_height(after), fall_height)
 	var last := count
 	if _is_sea(after):
 		# Depois da costa o rio já é mar: corta o resto do trecho.
@@ -810,24 +880,27 @@ func _trace(cell: Vector2i, after: Vector2i) -> void:
 			if ground[k] < _world.sea_level - 1.5:
 				last = maxi(k, 1)
 				break
-	var width_a := _width_for(_discharge(cell) * _share(cell, after))
-	var width_b := maxf(_width_for(_discharge(after)), width_a)
+	var depth_a := _node_depth(cell)
+	var depth_b := _node_depth(after)
 	_polylines.append(points.slice(0, last + 1))
 	for k in last:
 		var w0 := lerpf(width_a, width_b, float(k) / count)
 		var w1 := lerpf(width_a, width_b, float(k + 1) / count)
-		if _falls_on and levels[k] - levels[k + 1] >= _fall_height:
+		var d0 := lerpf(depth_a, depth_b, float(k) / count)
+		var d1 := lerpf(depth_a, depth_b, float(k + 1) / count)
+		if _falls_on and levels[k] - levels[k + 1] >= fall_height:
 			# O rio corre plano até a borda e despenca no finzinho do trecho.
 			var run := (levels[k] - levels[k + 1]) * FALL_RUN
 			var at := 1.0 - clampf(run / points[k].distance_to(points[k + 1]), 0.1, 0.9)
 			var lip := points[k].lerp(points[k + 1], at)
 			var w_lip := lerpf(w0, w1, at)
-			_add_segment(points[k], levels[k], w0, lip, levels[k], w_lip, cell)
-			_add_segment(lip, levels[k], w_lip, points[k + 1], levels[k + 1], w1, cell)
+			var d_lip := lerpf(d0, d1, at)
+			_add_segment(points[k], levels[k], w0, d0, lip, levels[k], w_lip, d_lip, cell)
+			_add_segment(lip, levels[k], w_lip, d_lip, points[k + 1], levels[k + 1], w1, d1, cell)
 			_add_fall(points[k + 1], (points[k + 1] - points[k]).normalized(), levels[k],
 					levels[k + 1], w1, _calm_run(points, levels, k + 1, last))
 		else:
-			_add_segment(points[k], levels[k], w0, points[k + 1], levels[k + 1], w1, cell)
+			_add_segment(points[k], levels[k], w0, d0, points[k + 1], levels[k + 1], w1, d1, cell)
 
 
 func _hermite(a: Vector2, tangent_a: Vector2, b: Vector2, tangent_b: Vector2, t: float) -> Vector2:
@@ -842,22 +915,33 @@ func _hermite(a: Vector2, tangent_a: Vector2, b: Vector2, tangent_b: Vector2, t:
 ## limitado ao declive máximo. Se o chão sobe mais rápido que isso, ao juntar a altura
 ## mínima o nível salta de uma vez, e esse salto é a queda. Numa encosta longa isso se
 ## repete e forma uma escadaria de cachoeiras.
-func _levels(ground: PackedFloat32Array, start: float, end: float) -> PackedFloat32Array:
+func _levels(points: PackedVector2Array, ground: PackedFloat32Array, start: float, end: float,
+		fall_height: float) -> PackedFloat32Array:
 	# Depois de passar por um vale a água não volta a subir: a crista seguinte vira cânion.
 	var lowest := ground.duplicate()
 	for k in range(1, lowest.size()):
 		lowest[k] = minf(lowest[k], lowest[k - 1])
+	var last := ground.size() - 1
 	var levels := PackedFloat32Array()
 	levels.resize(ground.size())
 	var current := end
-	for k in range(ground.size() - 1, -1, -1):
+	for k in range(last, -1, -1):
 		var target := clampf(lowest[k] - BANK_DROP, current, start)
-		if not _falls_on or target - current >= _fall_height:
+		if not _falls_on or target - current >= fall_height:
 			current = target
 		else:
-			current = minf(target, current + _max_drop)
+			var run := points[k].distance_to(points[mini(k + 1, last)])
+			current = minf(target, current + _max_slope * run)
 		levels[k] = current
 	levels[0] = start
+	if _falls_on:
+		# O nível da região pode estar acima do chão logo depois dela. Sem virar queda, esse
+		# desnível desce em rampa, senão aparece como um corte reto na água.
+		for k in range(1, last):
+			var limit := _max_slope * points[k - 1].distance_to(points[k])
+			var drop := levels[k - 1] - levels[k]
+			if drop > limit and drop < fall_height:
+				levels[k] = levels[k - 1] - limit
 	return levels
 
 
@@ -869,11 +953,34 @@ func _plan_at(coord: Vector2i) -> ChunkPlan:
 	return found
 
 
-func _add_segment(a: Vector2, ya: float, wa: float, b: Vector2, yb: float, wb: float,
-		cell: Vector2i) -> void:
+## Profundidade do canal pela equação de Manning, que relaciona vazão, declive e atrito. A
+## vazão vem da largura (Q cresce com o quadrado dela). Declive forte acelera a água, que passa
+## rasa; em terreno plano a mesma água corre devagar e precisa de um leito mais fundo. O declive
+## é o do trecho inteiro, e o valor é por região: a cor da água depende da profundidade, e
+## calcular a cada ponto faria a cor saltar de um pedaço do rio para o outro.
+func _node_depth(cell: Vector2i) -> float:
+	if _depths.has(cell):
+		return _depths[cell]
+	var slope := MIN_CHANNEL_SLOPE
+	if _next[cell] != NO_CELL:
+		var length := _node_point(cell).distance_to(_node_point(_next[cell]))
+		slope = (_water_height(cell) - _water_height(_next[cell])) / maxf(length, 1.0)
+	var width := _width_for(_discharge(cell))
+	var discharge := width * width * 0.25
+	var clamped := clampf(slope, MIN_CHANNEL_SLOPE, 0.3)
+	var depth := pow(discharge * MANNING_ROUGHNESS / (width * sqrt(clamped)), 0.6)
+	depth = maxf(depth, MIN_CHANNEL_DEPTH)
+	_depths[cell] = depth
+	return depth
+
+
+func _add_segment(a: Vector2, ya: float, wa: float, da: float, b: Vector2, yb: float, wb: float,
+		db: float, cell: Vector2i) -> void:
 	var middle := (a + b) * 0.5
 	var owner := _plan_at(_world.chunk_of(middle.x, middle.y))
 	owner.segments.append_array(PackedFloat32Array([a.x, a.y, ya, wa, b.x, b.y, yb, wb]))
+	owner.depths.append_array(PackedFloat32Array([da, db]))
+	owner.edges.append(_edge_id)
 	var from := _world.chunk_of(a.x, a.y)
 	var to := _world.chunk_of(b.x, b.y)
 	if from == to:

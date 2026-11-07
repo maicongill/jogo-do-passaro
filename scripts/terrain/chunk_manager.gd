@@ -35,6 +35,8 @@ var _regen_clear := false
 var _terrain_material := ShaderMaterial.new()
 var _water_material := ShaderMaterial.new()
 var _prop_material := ShaderMaterial.new()
+## Quantos chunks estão em cada distância, na ordem de PropLods.Tier.
+var tier_counts := PackedInt32Array([0, 0, 0])
 var _lods := PropLods.new()
 var _lod_timer := 0.0
 var _sea := MeshInstance3D.new()
@@ -60,6 +62,7 @@ func setup(terrain_params: TerrainParams, target: Node3D) -> void:
 	_terrain_material.shader = preload("res://shaders/terrain_toon.gdshader")
 	_water_material.shader = preload("res://shaders/water_toon.gdshader")
 	_prop_material.shader = preload("res://shaders/prop_toon.gdshader")
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	_lods.meshes = PropMeshes.build_all()
 	_lods.near_material = _prop_material
 	var baker := ImpostorBaker.new()
@@ -105,6 +108,7 @@ func _update_tiers(delta: float) -> void:
 	var far := params.f("lod_far")
 	var eye := camera.global_position
 	var half := world.chunk_size * 0.5
+	tier_counts.fill(0)
 	for chunk: TerrainChunk in chunks.values():
 		var center := chunk.position + Vector3(half, 0.0, half)
 		center.y = chunk.height_at(center.x, center.z)
@@ -115,6 +119,7 @@ func _update_tiers(delta: float) -> void:
 		elif use_impostors and distance > near:
 			tier = PropLods.Tier.FAR
 		chunk.set_tier(tier)
+		tier_counts[tier] += 1
 
 
 func _exit_tree() -> void:

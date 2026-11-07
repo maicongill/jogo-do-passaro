@@ -16,8 +16,10 @@ uniform vec4 shade_tint : source_color = vec4(0.55, 0.6, 0.72, 1.0);
 uniform float shade_threshold : hint_range(-1.0, 1.0) = 0.05;
 uniform float shade_softness : hint_range(0.0, 0.5) = 0.04;
 
-const float MAX_ATLAS_LOD = 2.0;
+const float MAX_ATLAS_LOD = 1.5;
+const float ALPHA_CUT = 0.55;
 
+varying vec2 frame_main;
 varying vec2 frame_a;
 varying vec2 frame_b;
 varying vec2 frame_c;
@@ -49,7 +51,8 @@ void vertex() {
 
 	float last = float(frames - 1);
 	vec2 grid = encode_hemi_octahedron(view) * last;
-	if (blend_frames) {
+	// Na sombra uma vista só já basta.
+	if (blend_frames && !orthographic) {
 		vec2 base = clamp(floor(grid), vec2(0.0), vec2(last - 1.0));
 		vec2 f = grid - base;
 		frame_b = base + vec2(1.0, 0.0);
@@ -67,32 +70,36 @@ void vertex() {
 		frame_c = frame_a;
 		frame_weights = vec3(1.0, 0.0, 0.0);
 	}
+	frame_main = frame_a;
+	if (frame_weights.y > frame_weights.x && frame_weights.y >= frame_weights.z) {
+		frame_main = frame_b;
+	} else if (frame_weights.z > frame_weights.x) {
+		frame_main = frame_c;
+	}
 	object_to_view = mat3(MODELVIEW_MATRIX);
-}
-
-// Nas versões muito reduzidas do atlas a transparência vira uma média baixa, e o corte faria
-// o objeto sumir ao longe. O limite mantém a silhueta inteira na distância.
-vec4 sample_atlas(sampler2D atlas, vec2 uv) {
-	return textureLod(atlas, uv, min(textureQueryLod(atlas, uv).y, MAX_ATLAS_LOD));
 }
 
 void fragment() {
 	float size = 1.0 / float(frames);
 	vec2 uv_a = (frame_a + UV) * size;
-	vec4 albedo = sample_atlas(albedo_atlas, uv_a) * frame_weights.x;
-	vec4 packed_normal = sample_atlas(normal_atlas, uv_a) * frame_weights.x;
-	if (blend_frames) {
-		vec2 uv_b = (frame_b + UV) * size;
-		vec2 uv_c = (frame_c + UV) * size;
-		albedo += sample_atlas(albedo_atlas, uv_b) * frame_weights.y
-				+ sample_atlas(albedo_atlas, uv_c) * frame_weights.z;
-		packed_normal += sample_atlas(normal_atlas, uv_b) * frame_weights.y
-				+ sample_atlas(normal_atlas, uv_c) * frame_weights.z;
+	// Nas versões muito reduzidas do atlas a transparência vira uma média baixa, e o corte faria
+	// o objeto sumir ao longe. O limite mantém a silhueta inteira na distância.
+	float lod = min(textureQueryLod(albedo_atlas, uv_a).y, MAX_ATLAS_LOD);
+	vec4 albedo = textureLod(albedo_atlas, uv_a, lod);
+	// O custo do impostor está nos pixels, então só mistura quando a mistura muda algo.
+	if (frame_weights.x < 0.98) {
+		albedo = albedo * frame_weights.x
+				+ textureLod(albedo_atlas, (frame_b + UV) * size, lod) * frame_weights.y
+				+ textureLod(albedo_atlas, (frame_c + UV) * size, lod) * frame_weights.z;
+	}
+	// Sair antes evita a leitura da normal nos pixels vazios, que são a maior parte do quadrado.
+	if (albedo.a < ALPHA_CUT) {
+		discard;
 	}
 	ALBEDO = albedo.rgb * pow(COLOR.rgb, vec3(2.2));
-	ALPHA = albedo.a;
-	ALPHA_SCISSOR_THRESHOLD = 0.4;
-	NORMAL = normalize(object_to_view * (packed_normal.xyz * 2.0 - 1.0));
+	// Na normal basta a vista de maior peso: a sombra toon é em degraus e não mostra a diferença.
+	vec3 packed_normal = textureLod(normal_atlas, (frame_main + UV) * size, lod).xyz;
+	NORMAL = normalize(object_to_view * (packed_normal * 2.0 - 1.0));
 	SPECULAR = 0.0;
 	ROUGHNESS = 1.0;
 }

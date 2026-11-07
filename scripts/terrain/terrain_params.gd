@@ -115,13 +115,13 @@ static func schema() -> Array[Dictionary]:
 	])
 	g = "Perlin noise/Bordas dos biomas"
 	list.append_array([
-		_num(g, "warp_amp", "Distorção das bordas", 170, 0, 400, 5, w),
+		_num(g, "warp_amp", "Distorção das bordas", 170, 0, 2000, 5, w),
 		_num(g, "warp_freq", "Frequência da distorção", 0.0035, 0.0005, 0.02, 0.0005, w),
 	])
 	g = "Biomas/Regiões"
 	list.append_array([
-		_num(g, "biome_size", "Tamanho das regiões", 460, 200, 1200, 10, w),
-		_num(g, "biome_blend", "Largura da transição", 150, 20, 400, 5, w),
+		_num(g, "biome_size", "Tamanho das regiões", 460, 200, 6000, 10, w),
+		_num(g, "biome_blend", "Largura da transição", 150, 20, 1500, 5, w),
 		_num(g, "site_jitter", "Irregularidade", 0.8, 0.0, 0.95, 0.05, w),
 		_num(g, "climate_freq", "Frequência do clima", 0.0006, 0.0001, 0.003, 0.0001, w),
 	])
@@ -132,6 +132,14 @@ static func schema() -> Array[Dictionary]:
 		_num(g, "w_mountain", "Montanha", 1.0, 0.0, 2.0, 0.05, w),
 		_num(g, "w_sea", "Mar", 1.0, 0.0, 2.0, 0.05, w),
 		_num(g, "w_desert", "Deserto", 1.0, 0.0, 2.0, 0.05, w),
+	])
+	g = "Biomas/Tamanho de cada bioma"
+	list.append_array([
+		_num(g, "size_plains", "Planície", 1.0, 0.25, 10.0, 0.05, w),
+		_num(g, "size_forest", "Floresta", 1.0, 0.25, 10.0, 0.05, w),
+		_num(g, "size_mountain", "Montanha", 1.0, 0.25, 10.0, 0.05, w),
+		_num(g, "size_sea", "Mar", 1.0, 0.25, 10.0, 0.05, w),
+		_num(g, "size_desert", "Deserto", 1.0, 0.25, 10.0, 0.05, w),
 	])
 	g = "Sinergia entre biomas"
 	list.append(_num(g, "synergy", "Força da sinergia", 1.2, 0.0, 3.0, 0.05, w))
@@ -190,7 +198,7 @@ static func schema() -> Array[Dictionary]:
 		_num(g, "smooth_desert", "Suavização", 0.3, 0.0, 1.0, 0.05, w),
 	])
 	g = "Rios e lagos"
-	list.append(_flag(g, "rivers_on", "Gerar rios", true, w))
+	list.append(_flag(g, "rivers_on", "Gerar rios", false, w))
 	g = "Rios e lagos/Nascentes e rotas"
 	list.append_array([
 		_num(g, "river_density", "Nascentes nas montanhas", 0.9, 0.0, 1.0, 0.01, w),
@@ -261,8 +269,8 @@ static func schema() -> Array[Dictionary]:
 	g = "Vegetação e rochas/Distâncias"
 	list.append_array([
 		_flag(g, "impostors_on", "Usar impostores", true, v),
-		_num(g, "lod_near", "Perto até (malha normal)", 110, 20, 500, 10, v),
-		_num(g, "lod_far", "Longe até (impostor com sombra)", 300, 50, 1000, 10, v),
+		_num(g, "lod_near", "Perto até (malha normal)", 80, 20, 500, 10, v),
+		_num(g, "lod_far", "Longe até (impostor com sombra)", 160, 50, 1000, 10, v),
 		_num(g, "prop_distance", "Muito longe até (fim do desenho)", 1600, 100, 3200, 20, v),
 	])
 	g = "Visual/Cores do terreno"

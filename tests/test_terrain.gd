@@ -7,7 +7,9 @@ var _failures := 0
 
 func _init() -> void:
 	var params := TerrainParams.new()
+	params.values.rivers_on = true
 	_test_biomes(params)
+	_test_biome_sizes(params)
 	_test_seams(params)
 	_test_order_independence(params)
 	_test_rivers(params)
@@ -47,6 +49,53 @@ func _test_biomes(params: TerrainParams) -> void:
 	var bad := int(pairs.get(Vector2i(WorldGen.Biome.MOUNTAIN, WorldGen.Biome.DESERT), 0))
 	_check(bad == 0, "deserto nunca encosta em montanha (%d casos)" % bad)
 	world.dispose()
+
+
+## Área média das manchas de cada bioma, em regiões conectadas.
+func _patch_sizes(params: Dictionary) -> PackedFloat32Array:
+	var world := WorldGen.new(params, 1)
+	var seen: Dictionary = {}
+	var cells := PackedInt32Array([0, 0, 0, 0, 0])
+	var patches := PackedInt32Array([0, 0, 0, 0, 0])
+	for z in range(-70, 70):
+		for x in range(-70, 70):
+			var start := Vector2i(x, z)
+			if seen.has(start):
+				continue
+			var biome := world.biome_of(start)
+			patches[biome] += 1
+			var pending: Array[Vector2i] = [start]
+			seen[start] = true
+			while not pending.is_empty():
+				var cell: Vector2i = pending.pop_back()
+				cells[biome] += 1
+				for offset: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					var other := cell + offset
+					if absi(other.x) <= 70 and absi(other.y) <= 70 and not seen.has(other) \
+							and other.x < 70 and other.y < 70 and world.biome_of(other) == biome:
+						seen[other] = true
+						pending.append(other)
+	world.dispose()
+	var sizes := PackedFloat32Array()
+	for b in WorldGen.BIOME_COUNT:
+		sizes.append(float(cells[b]) / maxi(patches[b], 1))
+	return sizes
+
+
+## Aumentar um bioma tem que aumentar as manchas dele, não as dos outros.
+func _test_biome_sizes(params: TerrainParams) -> void:
+	var base := _patch_sizes(params.values.duplicate())
+	print("  mancha média padrão: %s" % base)
+	for key: Array in [["size_mountain", WorldGen.Biome.MOUNTAIN], ["size_desert", WorldGen.Biome.DESERT],
+			["size_plains", WorldGen.Biome.PLAINS], ["size_forest", WorldGen.Biome.FOREST],
+			["size_sea", WorldGen.Biome.SEA]]:
+		var changed: Dictionary = params.values.duplicate()
+		changed[key[0]] = 4.0
+		var sizes := _patch_sizes(changed)
+		print("  %s x4: %s" % [key[0], sizes])
+		_check(sizes[key[1]] > base[key[1]] * 1.5, "%s aumenta as manchas de %s" % [
+			key[0], WorldGen.BIOME_NAMES[key[1]],
+		])
 
 
 ## Os vértices da borda de um chunk têm que ser iguais aos do vizinho.
@@ -210,6 +259,12 @@ func _test_rivers(params: TerrainParams) -> void:
 	var p95 := cuts[int(cuts.size() * 0.95)]
 	print("  corte no terreno: 95%% dos trechos até %.1f" % p95)
 	_check(p95 < 25.0, "o rio não deforma muito o terreno")
+	var sharp := 0
+	for line: PackedVector2Array in rivers._polylines:
+		for k in range(1, line.size() - 1):
+			if absf(rad_to_deg((line[k] - line[k - 1]).angle_to(line[k + 1] - line[k]))) > 50.0:
+				sharp += 1
+	_check(sharp == 0, "o curso não tem quinas acima de 50 graus (%d)" % sharp)
 	_check(segments > 100, "existem rios")
 	_check(falls > 0, "existem cachoeiras")
 	_check(worst_fill < float(params.values.fall_height) + 6.0,

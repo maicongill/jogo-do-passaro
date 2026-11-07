@@ -8,10 +8,12 @@ const WEIGHT_STRIDE := 4
 const NO_WATER := -1.0e9
 const FAR := 1.0e9
 const MIN_BANK := 4.0
+const CONFLUENCE_STEP := 0.3
 const LAKE_DEPTH := 4.0
-const MANNING_ROUGHNESS := 0.035
-const MIN_CHANNEL_SLOPE := 0.001
-const MIN_CHANNEL_DEPTH := 0.6
+## Quanto o barranco desce por unidade ao se afastar do rio, em volta de uma queda.
+const SHOULDER_SLOPE := 0.7
+## Faixa da margem, em vértices, sempre acima da água. A malha da água termina dentro dela.
+const BANK_VERTICES := 3.0
 
 enum Prop { TREE, PINE, CACTUS, ROCK }
 const PROP_COUNT := 4
@@ -186,7 +188,8 @@ static func _carve_rivers(world: WorldGen, coord: Vector2i, g: int, step: float,
 	var lake_depth := LAKE_DEPTH * strength_scale
 	var width_max := float(world.p.river_width_max)
 	var size := world.chunk_size
-	var reach := int(ceil((width_max * 0.5 + valley + RiverNetwork.POINT_SPACING) / size))
+	var bank := step * BANK_VERTICES
+	var reach := int(ceil((width_max * 0.5 + bank + valley + RiverNetwork.POINT_SPACING) / size))
 	# Lagos também precisam ser vistos de longe, mas já são registrados em todo chunk que tocam.
 	var plans := world.rivers.plans_near(coord, reach)
 	var ports: Array[Dictionary] = []
@@ -196,13 +199,20 @@ static func _carve_rivers(world: WorldGen, coord: Vector2i, g: int, step: float,
 	var level := PackedFloat32Array()
 	var width := PackedFloat32Array()
 	var bed := PackedFloat32Array()
+	var shoulder := PackedFloat32Array()
+	var channel_edge := PackedInt32Array()
+	channel_edge.resize(g * g)
+	channel_edge.fill(-1)
 	level.resize(g * g)
 	width.resize(g * g)
 	bed.resize(g * g)
+	shoulder.resize(g * g)
+	shoulder.fill(-FAR)
 	for plan in plans:
 		if plan.coord == coord:
 			ports = plan.ports
 		var data := plan.segments
+		var depths := plan.depths
 		var k := 0
 		while k < data.size():
 			has_water = true
@@ -210,7 +220,7 @@ static func _carve_rivers(world: WorldGen, coord: Vector2i, g: int, step: float,
 			var az := data[k + 1]
 			var bx := data[k + 4]
 			var bz := data[k + 5]
-			var radius := maxf(data[k + 3], data[k + 7]) * 0.5 + valley + step
+			var radius := maxf(data[k + 3], data[k + 7]) * 0.5 + bank + valley + step
 			var i0 := maxi(int(floor((minf(ax, bx) - radius - ox) / step)) + 1, 0)
 			var i1 := mini(int(ceil((maxf(ax, bx) + radius - ox) / step)) + 1, g - 1)
 			var j0 := maxi(int(floor((minf(az, bz) - radius - oz) / step)) + 1, 0)
@@ -218,8 +228,9 @@ static func _carve_rivers(world: WorldGen, coord: Vector2i, g: int, step: float,
 			var dx := bx - ax
 			var dz := bz - az
 			var length_sq := maxf(dx * dx + dz * dz, 0.0001)
-			var slope := (data[k + 2] - data[k + 6]) / sqrt(length_sq)
-			var channel := _channel_depth((data[k + 3] + data[k + 7]) * 0.5, slope) * depth_scale
+			var edge := plan.edges[k / 8]
+			var depth_a := depths[k / 4] * depth_scale
+			var depth_b := depths[k / 4 + 1] * depth_scale
 			for j in range(j0, j1 + 1):
 				var pz := oz + (j - 1) * step
 				for i in range(i0, i1 + 1):
@@ -229,11 +240,29 @@ static func _carve_rivers(world: WorldGen, coord: Vector2i, g: int, step: float,
 					var ez := az + dz * t - pz
 					var dist := sqrt(ex * ex + ez * ez)
 					var index := j * g + i
-					if dist < river_dist[index]:
+					var surface_here := lerpf(data[k + 2], data[k + 6], t)
+					# O nível salta na queda, mas a margem desce em rampa: sem isso o salto
+					# atravessaria a margem inteira numa linha reta.
+					shoulder[index] = maxf(shoulder[index], surface_here - SHOULDER_SLOPE * dist)
+					# Quando dois rios se encontram, dentro do canal vale a água mais baixa: o
+					# afluente desce até o principal em vez de cortar a superfície dele.
+					var half_here := lerpf(data[k + 3], data[k + 7], t) * 0.5
+					var replaces := dist < river_dist[index]
+					if dist < half_here:
+						if channel_edge[index] < 0:
+							replaces = true
+						elif channel_edge[index] != edge \
+								and absf(surface_here - level[index]) > CONFLUENCE_STEP:
+							replaces = surface_here < level[index]
+					elif channel_edge[index] >= 0:
+						replaces = false
+					if replaces:
+						if dist < half_here:
+							channel_edge[index] = edge
 						river_dist[index] = dist
-						level[index] = lerpf(data[k + 2], data[k + 6], t)
+						level[index] = surface_here
 						width[index] = lerpf(data[k + 3], data[k + 7], t)
-						bed[index] = channel
+						bed[index] = lerpf(depth_a, depth_b, t)
 			k += 8
 
 	# Lagos vêm antes do leito: assim o rio abre passagem pela margem na entrada e na saída.
@@ -269,8 +298,8 @@ static func _carve_rivers(world: WorldGen, coord: Vector2i, g: int, step: float,
 				var edge := dist / half
 				target = surface - bed[index] * (1.0 - edge * edge)
 			else:
-				target = surface + 0.4
-				strength = 1.0 - smoothstep(half, half + valley, dist)
+				target = maxf(surface, shoulder[index]) + 0.4
+				strength = 1.0 - smoothstep(half + bank, half + bank + valley, dist)
 			var carved := lerpf(height, target, strength)
 			# Perto do mar o rio só cava: aterrar criaria um dique dentro da água.
 			var fill := clampf((surface - world.sea_level) / 1.5, 0.0, 1.0)
@@ -286,25 +315,16 @@ static func _carve_rivers(world: WorldGen, coord: Vector2i, g: int, step: float,
 	var pool := float(world.p.fall_pool) * strength_scale
 	for plan in plans:
 		for fall: Dictionary in plan.falls:
-			_carve_pool(fall, ox, oz, g, step, pool, heights, splash)
+			_carve_pool(fall, ox, oz, g, step, pool, heights, water, splash)
 
-	_tint_banks(g, valley, colors, river_dist, width, level)
+	_tint_banks(g, valley, colors, river_dist, width, level, shoulder)
 	return ports
-
-
-## Profundidade do canal pela equação de Manning, que relaciona vazão, declive e atrito.
-## A vazão vem da largura (Q cresce com o quadrado dela). Declive forte acelera a água, que
-## passa rasa; em terreno plano a mesma água corre devagar e precisa de um leito mais fundo.
-static func _channel_depth(channel_width: float, slope: float) -> float:
-	var discharge := channel_width * channel_width * 0.25
-	var clamped := clampf(slope, MIN_CHANNEL_SLOPE, 0.3)
-	var depth := pow(discharge * MANNING_ROUGHNESS / (channel_width * sqrt(clamped)), 0.6)
-	return maxf(depth, MIN_CHANNEL_DEPTH)
 
 
 ## Poço no pé da cachoeira, onde a água bate e faz espuma.
 static func _carve_pool(fall: Dictionary, ox: float, oz: float, g: int, step: float, pool: float,
-		heights: PackedFloat32Array, splash: PackedFloat32Array) -> void:
+		heights: PackedFloat32Array, water: PackedFloat32Array,
+		splash: PackedFloat32Array) -> void:
 	var radius: float = fall.width * 0.8 + 3.0
 	var i0 := maxi(int(floor((fall.x - radius - ox) / step)) + 1, 0)
 	var i1 := mini(int(ceil((fall.x + radius - ox) / step)) + 1, g - 1)
@@ -317,6 +337,9 @@ static func _carve_pool(fall: Dictionary, ox: float, oz: float, g: int, step: fl
 				continue
 			var strength := 1.0 - dist / radius
 			var index := j * g + i
+			# Só cava embaixo da água de baixo: a de cima e o barranco continuam inteiros.
+			if water[index] == NO_WATER or water[index] > fall.bottom + 0.5:
+				continue
 			heights[index] = minf(heights[index], fall.bottom - pool * strength)
 			splash[index] = maxf(splash[index], strength)
 
@@ -344,7 +367,9 @@ static func _carve_lake(lake: Dictionary, ox: float, oz: float, g: int, step: fl
 			if dist < radius:
 				heights[index] = lerpf(bottom, shore, smoothstep(radius * 0.55, radius, dist))
 			else:
-				heights[index] = lerpf(shore, heights[index], smoothstep(radius, radius * 1.5, dist))
+				var solid := radius + step * BANK_VERTICES
+				heights[index] = lerpf(shore, heights[index],
+						smoothstep(solid, maxf(radius * 1.5, solid + step), dist))
 			if dist < radius + step * 2.0:
 				water[index] = surface
 			lake_dist[index] = minf(lake_dist[index], maxf(dist - radius, 0.0))
@@ -352,7 +377,7 @@ static func _carve_lake(lake: Dictionary, ox: float, oz: float, g: int, step: fl
 
 static func _tint_banks(g: int, valley: float, colors: PackedColorArray,
 		river_dist: PackedFloat32Array, width: PackedFloat32Array,
-		level: PackedFloat32Array) -> void:
+		level: PackedFloat32Array, shoulder: PackedFloat32Array) -> void:
 	var n := g - 3
 	for j in n + 1:
 		for i in n + 1:
@@ -364,6 +389,8 @@ static func _tint_banks(g: int, valley: float, colors: PackedColorArray,
 			var sand := 1.0 - smoothstep(half + 1.0, half + 5.0, dist)
 			# Rio de montanha corre entre pedras, não em praia de areia.
 			var highland := smoothstep(20.0, 45.0, level[index])
+			# Em volta de queda também: a margem ali é a encosta do penhasco.
+			highland = maxf(highland, smoothstep(0.5, 3.0, shoulder[index] - level[index]))
 			var at := j * (n + 1) + i
 			var color := colors[at].lerp(BANK_COLOR, sand * (1.0 - highland))
 			color.a = maxf(smoothstep(half, half + valley, dist), highland)
@@ -418,7 +445,10 @@ static func _water_mesh(n: int, g: int, step: float, heights: PackedFloat32Array
 					# Sem cor de vértice o shader lê branco, então espuma é o vermelho a menos.
 					colors.append(Color(1.0 - splash[corner], 1.0, 1.0))
 				ids.append(lookup[corner])
-			indices.append_array(PackedInt32Array([ids[0], ids[1], ids[2], ids[1], ids[3], ids[2]]))
+			if (i + j) & 1 == 0:
+				indices.append_array(PackedInt32Array([ids[0], ids[1], ids[2], ids[1], ids[3], ids[2]]))
+			else:
+				indices.append_array(PackedInt32Array([ids[0], ids[1], ids[3], ids[0], ids[3], ids[2]]))
 	if indices.is_empty():
 		return []
 	var arrays := []
