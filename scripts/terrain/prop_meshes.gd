@@ -8,6 +8,13 @@ const TRUNK := Color(0.3, 0.2, 0.14)
 const CACTUS_SCENE := preload("res://models/cacto_anime.glb")
 const CACTUS_HEIGHT := 4.5
 const CACTUS_BASE := Color(0.38, 0.63, 0.36)
+## Peça do cacto -> [rampa no shaders/prop_cactus.gdshader, força do AO]. O AO segue o
+## material do Blender: elevado à força e esticado de 0,45 a 1, para o vale não ficar preto.
+const CACTUS_PARTS := {
+	"Cacto_Corpo": [0, 1.2], "Cacto_Espinhos": [1, 0.6], "Cacto_Flor": [2, 0.8],
+	"Cacto_Miolo": [3, 0.8],
+}
+const CACTUS_AO_FLOOR := 0.45
 ## Pedras anime do Blender: um grupo de pedras (Pedra_Grande, Pedra_Media...) que vira uma
 ## malha só. A cor vem do material do arquivo e o AO, da cor por vértice.
 const ROCKS_SCENE := preload("res://models/pedras_anime.glb")
@@ -51,11 +58,12 @@ static func build_all(vertex_color_material: Material) -> Array[Mesh]:
 	trunk_material.set_shader_parameter("vegetation", true)
 	var meshes: Array[Mesh] = [
 		_foliage_tree(TREE, trunk_material), _foliage_tree(PINE, trunk_material),
-		_merged(CACTUS_SCENE, "Cacto*", CACTUS_HEIGHT, CACTUS_BASE),
+		_merged(CACTUS_SCENE, "Cacto*", CACTUS_HEIGHT, CACTUS_BASE, CACTUS_PARTS),
 		_merged(ROCKS_SCENE, "Pedra*", ROCK_HEIGHT, ROCK_BASE),
 	]
-	# O cacto fica sem contorno.
-	var cactus_material := vertex_color_material.duplicate() as ShaderMaterial
+	# Shader próprio com as rampas do Blender, e sem contorno.
+	var cactus_material := ShaderMaterial.new()
+	cactus_material.shader = preload("res://shaders/prop_cactus.gdshader")
 	cactus_material.set_shader_parameter("outline", false)
 	meshes[ChunkBuilder.Prop.CACTUS].surface_set_material(0, cactus_material)
 	meshes[ChunkBuilder.Prop.ROCK].surface_set_material(0, vertex_color_material)
@@ -211,8 +219,9 @@ static func _root(parent: PackedInt32Array, i: int) -> int:
 ## Junta as peças cujo nome casa com `pattern` numa malha só, com a posição de cada uma, e
 ## escala o grupo para `height`. Cada peça leva a cor do próprio material (ou `fallback`).
 ## O prop_toon lê a cor por vértice como sRGB, então o AO entra convertido para sair linear.
+## `parts_spec` (só no cacto) dá a cada peça o número da rampa, gravado no UV.x, e a força do AO.
 static func _merged(source_scene: PackedScene, pattern: String, height: float,
-		fallback: Color) -> ArrayMesh:
+		fallback: Color, parts_spec: Dictionary = {}) -> ArrayMesh:
 	var scene := source_scene.instantiate()
 	var parts: Array[MeshInstance3D] = []
 	for node in scene.find_children(pattern, "MeshInstance3D", true, false):
@@ -225,12 +234,14 @@ static func _merged(source_scene: PackedScene, pattern: String, height: float,
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
 	var indices := PackedInt32Array()
 	for part in parts:
 		var base := fallback
 		var source := part.mesh.surface_get_material(0) as BaseMaterial3D
 		if source != null:
 			base = source.albedo_color
+		var spec: Array = parts_spec.get(part.name, [0, 1.0])
 		var arrays := part.mesh.surface_get_arrays(0)
 		var first := vertices.size()
 		var place := Transform3D.IDENTITY.scaled(Vector3.ONE * scale) * part.transform
@@ -241,7 +252,11 @@ static func _merged(source_scene: PackedScene, pattern: String, height: float,
 		var ao: PackedColorArray = arrays[Mesh.ARRAY_COLOR] if arrays[Mesh.ARRAY_COLOR] != null \
 				else PackedColorArray()
 		for i in (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size():
-			var shade := pow(ao[i].r, 1.0 / 2.2) if i < ao.size() else 1.0
+			var occlusion := ao[i].r if i < ao.size() else 1.0
+			if not parts_spec.is_empty():
+				occlusion = lerpf(CACTUS_AO_FLOOR, 1.0, pow(occlusion, spec[1]))
+				uvs.append(Vector2(spec[0], 0.0))
+			var shade := pow(occlusion, 1.0 / 2.2)
 			colors.append(Color(base.r * shade, base.g * shade, base.b * shade))
 		for index in arrays[Mesh.ARRAY_INDEX]:
 			indices.append(first + index)
@@ -252,6 +267,8 @@ static func _merged(source_scene: PackedScene, pattern: String, height: float,
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
+	if not uvs.is_empty():
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
