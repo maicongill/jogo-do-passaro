@@ -347,8 +347,9 @@ static func schema() -> Array[Dictionary]:
 		var k: String = "grass_" + biome[0] + "_"
 		list.append_array([
 			_num(g, k + "density", "Tufos por m² (máximo)", biome[2], 0, 30, 0.5, v),
-			_num(g, k + "clearing", "Ruído das clareiras", 0.35, 0.0, 1.0, 0.01, v),
-			_num(g, k + "full", "Ruído da grama cheia", 0.65, 0.0, 1.0, 0.01, v),
+			_num(g, k + "clearings", "Quantidade de clareiras", 0.2, 0.0, 0.95, 0.01, v),
+			_num(g, k + "clearing_size", "Tamanho das clareiras", 1.0, 0.2, 5.0, 0.05, v),
+			_num(g, k + "transition", "Passagem até a grama cheia", 0.3, 0.02, 0.6, 0.01, v),
 			_num(g, k + "scale", "Tamanho dos tufos", 1.3, 0.3, 3.0, 0.05, v),
 			_num(g, k + "variety", "Variação de tamanho", 0.25, 0.0, 0.9, 0.01, v),
 			_num(g, k + "base_shade", "Escuro da base", 0.68, 0.3, 1.0, 0.01, v),

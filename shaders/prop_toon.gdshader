@@ -14,12 +14,14 @@ shader_type spatial;
 
 // Ligado nos troncos: o contorno (outline_post) reconhece a árvore pela rugosidade 0,5.
 uniform bool vegetation = false;
+// Desligado no cacto: a rugosidade 0,25 faz o contorno pular a peça sempre.
+uniform bool outline = true;
 
 void fragment() {
 	CLOUD_FRAGMENT;
 	ALBEDO = pow(COLOR.rgb, vec3(2.2));
 	SPECULAR = 0.0;
-	ROUGHNESS = vegetation ? 0.5 : 1.0;
+	ROUGHNESS = !outline ? 0.25 : vegetation ? 0.5 : 1.0;
 }
 
 void light() {

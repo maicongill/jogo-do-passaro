@@ -19,6 +19,8 @@ uniform float shade_threshold : hint_range(-1.0, 1.0) = 0.05;
 uniform float shade_softness : hint_range(0.0, 0.5) = 0.04;
 // Folhagem: a mesma rampa de luz da malha de perto, para a troca de LOD não mudar a cor.
 uniform bool use_ramp = false;
+// Copiado do material da malha: sem contorno, a rugosidade 0,25 faz o contorno pular.
+uniform bool outline = true;
 uniform sampler2D light_ramp : source_color, filter_linear, repeat_disable;
 
 const float MAX_ATLAS_LOD = 1.5;
@@ -112,7 +114,7 @@ void fragment() {
 	NORMAL = normalize(object_to_view * (packed_normal * 2.0 - 1.0));
 	SPECULAR = 0.0;
 	// Só as árvores usam a rampa; nelas a rugosidade 0,5 marca vegetação para o contorno.
-	ROUGHNESS = use_ramp ? 0.5 : 1.0;
+	ROUGHNESS = !outline ? 0.25 : use_ramp ? 0.5 : 1.0;
 }
 
 void light() {

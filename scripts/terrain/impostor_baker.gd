@@ -32,10 +32,13 @@ func bake(lods: PropLods) -> void:
 		var normal := await _render(_bake_mesh(mesh, bake_shader, NORMAL_PASS), center, radius)
 		lods.quads.append(_make_quad(bounds))
 		var ramp := _light_ramp(mesh)
+		var outline := _has_outline(mesh)
 		lods.far_materials.append(
-				_make_material(impostor_shader, albedo, normal, center, radius, true, ramp))
+				_make_material(impostor_shader, albedo, normal, center, radius, true, ramp,
+						outline))
 		lods.very_far_materials.append(
-				_make_material(impostor_shader, albedo, normal, center, radius, false, ramp))
+				_make_material(impostor_shader, albedo, normal, center, radius, false, ramp,
+						outline))
 	lods.ready = true
 	finished.emit()
 
@@ -162,8 +165,14 @@ func _light_ramp(mesh: Mesh) -> Texture2D:
 	return null
 
 
+## Falso quando o material da malha desliga o contorno, como no cacto.
+func _has_outline(mesh: Mesh) -> bool:
+	var material := mesh.surface_get_material(0) as ShaderMaterial
+	return material == null or material.get_shader_parameter("outline") != false
+
+
 func _make_material(shader: Shader, albedo: Texture2D, normal: Texture2D, center: Vector3,
-		radius: float, blend_frames: bool, ramp: Texture2D) -> ShaderMaterial:
+		radius: float, blend_frames: bool, ramp: Texture2D, outline: bool) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = shader
 	material.set_shader_parameter("albedo_atlas", albedo)
@@ -173,5 +182,6 @@ func _make_material(shader: Shader, albedo: Texture2D, normal: Texture2D, center
 	material.set_shader_parameter("radius", radius)
 	material.set_shader_parameter("blend_frames", blend_frames)
 	material.set_shader_parameter("use_ramp", ramp != null)
+	material.set_shader_parameter("outline", outline)
 	material.set_shader_parameter("light_ramp", ramp)
 	return material

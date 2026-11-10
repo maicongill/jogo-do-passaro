@@ -174,9 +174,12 @@ func apply_visuals() -> void:
 		_terrain_material.set_shader_parameter("detail_size_" + biome,
 				params.f("grass_%s_detail_size" % biome))
 		# Terra onde o GrassField não põe grama: mesmos limites de clareira.
-		_terrain_material.set_shader_parameter("clearing_" + biome,
-				params.f("grass_%s_clearing" % biome))
-		_terrain_material.set_shader_parameter("full_" + biome, params.f("grass_%s_full" % biome))
+		var clearing := GrassField.clearing_threshold(params.f("grass_%s_clearings" % biome))
+		_terrain_material.set_shader_parameter("clearing_" + biome, clearing)
+		_terrain_material.set_shader_parameter("full_" + biome,
+				clearing + params.f("grass_%s_transition" % biome))
+		_terrain_material.set_shader_parameter("clearing_size_" + biome,
+				params.f("grass_%s_clearing_size" % biome))
 	_terrain_material.set_shader_parameter("dirt_tex", DIRT_TEXTURE)
 	for name in ["dirt_plains", "dirt_forest", "dirt_edge", "dirt_softness", "dirt_size",
 			"dirt_mix", "dirt_brightness", "dirt_tone", "dirt_tone_size"]:

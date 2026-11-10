@@ -31,6 +31,9 @@ uniform float clearing_plains = 0.35;
 uniform float full_plains = 0.65;
 uniform float clearing_forest = 0.35;
 uniform float full_forest = 0.65;
+// Tamanho das clareiras: escala o ruído grande, 2 deixa cada clareira duas vezes maior.
+uniform float clearing_size_plains = 1.0;
+uniform float clearing_size_forest = 1.0;
 // Até que parte da densidade a grama vira terra: 0.15 quer dizer onde a grama tem menos de 15%.
 uniform float dirt_edge = 0.15;
 // Largura da passagem de grama para terra: 0 é borda seca, 1 é uma faixa larga e manchada.
@@ -127,6 +130,12 @@ vec3 terrain_brush_mix(vec2 p, float forest) {
 			terrain_brush(p, detail_size_forest, detail_forest), forest);
 }
 
+// Ruído das clareiras (cópia em GrassField._clearing_noise): o grande no tamanho pedido e
+// um detalhe pequeno que quebra a borda redonda.
+float terrain_clearing_noise(vec2 p, float size) {
+	return terrain_large(p / max(size, 0.05)) + (terrain_noise(p * 0.4) - 0.5) * 0.25;
+}
+
 // Quanto o ponto é terra sem grama, de 0 a 1. `meadow` é o peso de grama do chão (0 fora
 // da planície, floresta e vales, e na água).
 float terrain_bare(vec2 p, float forest, float meadow) {
@@ -134,7 +143,10 @@ float terrain_bare(vec2 p, float forest, float meadow) {
 	if (strength <= 0.0) {
 		return 0.0;
 	}
-	float n = terrain_large(p) + (terrain_noise(p * 0.4) - 0.5) * 0.25;
+	float n = terrain_clearing_noise(p, clearing_size_plains);
+	if (clearing_size_forest != clearing_size_plains && forest > 0.0) {
+		n = mix(n, terrain_clearing_noise(p, clearing_size_forest), forest);
+	}
 	float amount = smoothstep(mix(clearing_plains, clearing_forest, forest),
 			mix(full_plains, full_forest, forest), n);
 	// Borda torta, como pincelada.

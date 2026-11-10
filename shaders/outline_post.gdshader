@@ -50,6 +50,16 @@ bool is_vegetation(vec2 uv) {
 	return stored > 0.3 && stored < 0.8;
 }
 
+// Rugosidade 0,25, usada no cacto: nunca leva contorno.
+bool is_unlined(vec2 uv) {
+	float stored = texture(normal_tex, uv).a;
+	return stored > 0.1 && stored < 0.3;
+}
+
+bool skips(vec2 uv) {
+	return is_unlined(uv) || (skip_vegetation && is_vegetation(uv));
+}
+
 void fragment() {
 	vec2 uv = SCREEN_UV;
 	vec3 color = texture(screen_tex, uv).rgb;
@@ -59,7 +69,7 @@ void fragment() {
 	vec2 step_px = mix(min(0.5, width_px), width_px, fade) / VIEWPORT_SIZE;
 	vec3 normal = view_normal(uv);
 
-	float skip = (skip_vegetation && is_vegetation(uv)) ? 0.0 : 1.0;
+	float skip = skips(uv) ? 0.0 : 1.0;
 	float silhouette = 0.0;
 	float crease = 0.0;
 	vec2 offsets[4] = vec2[](vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0));
@@ -70,8 +80,7 @@ void fragment() {
 		float other = linear_depth(other_uv, INV_PROJECTION_MATRIX);
 		silhouette = max(silhouette, step(depth_threshold, (other - center) / center));
 		// Só compara normais na mesma superfície aproximada, senão a silhueta conta duas vezes.
-		bool other_vegetation = skip_vegetation && is_vegetation(other_uv);
-		if (abs(other - center) / center < depth_threshold && !other_vegetation) {
+		if (abs(other - center) / center < depth_threshold && !skips(other_uv)) {
 			crease = max(crease, step(normal_threshold, 1.0 - dot(normal, view_normal(other_uv))));
 		}
 	}

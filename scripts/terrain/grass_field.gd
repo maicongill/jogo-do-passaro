@@ -67,6 +67,7 @@ func match_ground(terrain_material: ShaderMaterial) -> void:
 	for name in ["sea_level", "snow_line", "rock_slope", "sand_height", "detail_plains",
 			"detail_forest", "detail_size_plains", "detail_size_forest", "dirt_plains",
 			"dirt_forest", "clearing_plains", "full_plains", "clearing_forest", "full_forest",
+			"clearing_size_plains", "clearing_size_forest",
 			"dirt_edge", "dirt_softness"]:
 		_material.set_shader_parameter(name, terrain_material.get_shader_parameter(name))
 
@@ -89,8 +90,11 @@ func configure(params: TerrainParams, seed_value: int) -> void:
 	var settings := {"seed": seed_value}
 	for biome in ["plains", "forest"]:
 		var each := {}
-		for name in ["density", "clearing", "full", "scale", "variety"]:
+		for name in ["density", "scale", "variety"]:
 			each[name] = params.f("grass_%s_%s" % [biome, name])
+		each.clearing = clearing_threshold(params.f("grass_%s_clearings" % biome))
+		each.full = each.clearing + params.f("grass_%s_transition" % biome)
+		each.size = params.f("grass_%s_clearing_size" % biome)
 		settings[biome] = each
 	if settings != _settings:
 		_settings = settings
@@ -252,8 +256,9 @@ func _build(key: Vector2i, source: Dictionary, settings: Dictionary) -> void:
 			var valley := _mix(forests[a].y, forests[b].y, forests[c].y, forests[d].y, fx, fz)
 			var density := lerpf(plains.density, woods.density, forest) / top_density
 			var p := Vector2(px, pz)
-			# Detalhe pequeno quebra a borda redonda das clareiras.
-			var noise := _large(p) + (_noise(p * 0.4) - 0.5) * 0.25
+			var noise := _clearing_noise(p, plains.size)
+			if woods.size != plains.size and forest > 0.0:
+				noise = lerpf(noise, _clearing_noise(p, woods.size), forest)
 			var amount := smoothstep(lerpf(plains.clearing, woods.clearing, forest),
 					lerpf(plains.full, woods.full, forest), noise)
 			if _rand(cx, cz, seed_value + 63) >= amount * minf(biome, 1.0) * density:
@@ -316,6 +321,30 @@ static func _noise(p: Vector2) -> float:
 
 static func _large(p: Vector2) -> float:
 	return _noise(p * 0.018) * 0.65 + _noise(p * 0.07) * 0.35
+
+
+## Cópia de terrain_clearing_noise: o ruído grande no tamanho pedido, e um detalhe pequeno
+## que quebra a borda redonda das clareiras.
+static func _clearing_noise(p: Vector2, size: float) -> float:
+	return _large(p / maxf(size, 0.05)) + (_noise(p * 0.4) - 0.5) * 0.25
+
+
+## Valor do ruído das clareiras abaixo do qual fica a fração `amount` do chão. Medido em
+## amostras do próprio ruído, que não é uniforme: se junta perto de 0,5.
+const CLEARING_QUANTILES: Array[float] = [-0.01, 0.226, 0.28, 0.351, 0.405, 0.453, 0.498,
+		0.543, 0.592, 0.647, 0.718, 0.775]
+
+
+static func clearing_threshold(amount: float) -> float:
+	if amount <= 0.0:
+		return -0.2
+	# Pontos em 0, 0.05, 0.1, 0.2 ... 0.9, 0.95.
+	var stops: Array[float] = [0.0, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]
+	for k in range(1, stops.size()):
+		if amount <= stops[k]:
+			var t := (amount - stops[k - 1]) / (stops[k] - stops[k - 1])
+			return lerpf(CLEARING_QUANTILES[k - 1], CLEARING_QUANTILES[k], t)
+	return CLEARING_QUANTILES.back()
 
 
 ## Três cartões em leque, a 60° um do outro, de pé e com a base na origem. A ponta de cada

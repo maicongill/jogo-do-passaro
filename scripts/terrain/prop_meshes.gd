@@ -1,11 +1,13 @@
 class_name PropMeshes
 extends RefCounted
-## Malhas da vegetação e das rochas. Árvore, pinheiro e rocha vêm do Blender; o cacto é
-## low-poly feito por código com cor por vértice. A ordem segue ChunkBuilder.Prop.
+## Malhas da vegetação e das rochas, todas vindas do Blender. A ordem segue ChunkBuilder.Prop.
 
 const TRUNK := Color(0.3, 0.2, 0.14)
-const CACTUS_DARK := Color(0.16, 0.42, 0.24)
-const CACTUS_LIGHT := Color(0.3, 0.58, 0.3)
+## Cacto anime do Blender: corpo, espinhos, flor e miolo, cada um com a cor do próprio
+## material e o AO na cor por vértice.
+const CACTUS_SCENE := preload("res://models/cacto_anime.glb")
+const CACTUS_HEIGHT := 4.5
+const CACTUS_BASE := Color(0.38, 0.63, 0.36)
 ## Pedras anime do Blender: um grupo de pedras (Pedra_Grande, Pedra_Media...) que vira uma
 ## malha só. A cor vem do material do arquivo e o AO, da cor por vértice.
 const ROCKS_SCENE := preload("res://models/pedras_anime.glb")
@@ -49,10 +51,14 @@ static func build_all(vertex_color_material: Material) -> Array[Mesh]:
 	trunk_material.set_shader_parameter("vegetation", true)
 	var meshes: Array[Mesh] = [
 		_foliage_tree(TREE, trunk_material), _foliage_tree(PINE, trunk_material),
-		_cactus(), _rock(),
+		_merged(CACTUS_SCENE, "Cacto*", CACTUS_HEIGHT, CACTUS_BASE),
+		_merged(ROCKS_SCENE, "Pedra*", ROCK_HEIGHT, ROCK_BASE),
 	]
-	for kind in range(2, meshes.size()):
-		meshes[kind].surface_set_material(0, vertex_color_material)
+	# O cacto fica sem contorno.
+	var cactus_material := vertex_color_material.duplicate() as ShaderMaterial
+	cactus_material.set_shader_parameter("outline", false)
+	meshes[ChunkBuilder.Prop.CACTUS].surface_set_material(0, cactus_material)
+	meshes[ChunkBuilder.Prop.ROCK].surface_set_material(0, vertex_color_material)
 	return meshes
 
 
@@ -202,34 +208,26 @@ static func _root(parent: PackedInt32Array, i: int) -> int:
 	return i
 
 
-static func _cactus() -> ArrayMesh:
-	var surface := _Surface.new()
-	surface.add_cylinder(Vector3.ZERO, 0.5, 0.42, 4.2, CACTUS_DARK, CACTUS_LIGHT)
-	surface.add_cylinder(Vector3(0.45, 1.7, 0), 0.26, 0.26, 0.9, CACTUS_DARK, CACTUS_DARK, Vector3.RIGHT)
-	surface.add_cylinder(Vector3(1.3, 1.6, 0), 0.28, 0.22, 1.5, CACTUS_DARK, CACTUS_LIGHT)
-	surface.add_cylinder(Vector3(-0.45, 2.4, 0), 0.24, 0.24, 0.8, CACTUS_DARK, CACTUS_DARK, Vector3.LEFT)
-	surface.add_cylinder(Vector3(-1.2, 2.3, 0), 0.26, 0.2, 1.2, CACTUS_DARK, CACTUS_LIGHT)
-	return surface.commit()
-
-
-## Junta as pedras do arquivo com a posição de cada uma e escala o grupo para ROCK_HEIGHT.
+## Junta as peças cujo nome casa com `pattern` numa malha só, com a posição de cada uma, e
+## escala o grupo para `height`. Cada peça leva a cor do próprio material (ou `fallback`).
 ## O prop_toon lê a cor por vértice como sRGB, então o AO entra convertido para sair linear.
-static func _rock() -> ArrayMesh:
-	var scene := ROCKS_SCENE.instantiate()
+static func _merged(source_scene: PackedScene, pattern: String, height: float,
+		fallback: Color) -> ArrayMesh:
+	var scene := source_scene.instantiate()
 	var parts: Array[MeshInstance3D] = []
-	for node in scene.find_children("Pedra*", "MeshInstance3D", true, false):
+	for node in scene.find_children(pattern, "MeshInstance3D", true, false):
 		parts.append(node)
 	var top := 0.0
 	for part in parts:
 		top = maxf(top, (part.transform * part.mesh.get_aabb()).end.y)
-	var scale := ROCK_HEIGHT / top
+	var scale := height / top
 
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
 	for part in parts:
-		var base := ROCK_BASE
+		var base := fallback
 		var source := part.mesh.surface_get_material(0) as BaseMaterial3D
 		if source != null:
 			base = source.albedo_color
@@ -258,48 +256,3 @@ static func _rock() -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
-
-
-class _Surface:
-	var _vertices := PackedVector3Array()
-	var _normals := PackedVector3Array()
-	var _colors := PackedColorArray()
-	var _indices := PackedInt32Array()
-
-	func add_cylinder(base: Vector3, radius_bottom: float, radius_top: float, height: float,
-			color_bottom: Color, color_top: Color, axis := Vector3.UP) -> void:
-		var sides := 7
-		var side_a := Vector3.FORWARD if axis != Vector3.FORWARD else Vector3.UP
-		var side_b := axis.cross(side_a)
-		var first := _vertices.size()
-		for ring in 2:
-			var radius := radius_top if ring == 1 else radius_bottom
-			for k in sides:
-				var angle := TAU * k / sides
-				var out := side_a * cos(angle) + side_b * sin(angle)
-				_vertices.append(base + axis * height * ring + out * radius)
-				_normals.append((out + axis * 0.35).normalized())
-				_colors.append(color_top if ring == 1 else color_bottom)
-		for k in sides:
-			var a := first + k
-			var b := first + (k + 1) % sides
-			var c := a + sides
-			var d := b + sides
-			_triangle(a, c, b)
-			_triangle(b, c, d)
-
-	func _triangle(a: int, b: int, c: int) -> void:
-		_indices.append(a)
-		_indices.append(b)
-		_indices.append(c)
-
-	func commit() -> ArrayMesh:
-		var arrays := []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = _vertices
-		arrays[Mesh.ARRAY_NORMAL] = _normals
-		arrays[Mesh.ARRAY_COLOR] = _colors
-		arrays[Mesh.ARRAY_INDEX] = _indices
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		return mesh
