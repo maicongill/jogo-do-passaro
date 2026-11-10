@@ -379,7 +379,7 @@ static func schema() -> Array[Dictionary]:
 	g = "Visual/Nuvens"
 	list.append_array([
 		_num(g, "cloud_coverage", "Quantidade", 0.45, 0.0, 1.0, 0.01, v),
-		_num(g, "cloud_size", "Tamanho (m)", 3000, 200, 6000, 50, v),
+		_num(g, "cloud_size", "Tamanho das nuvens", 3000, 300, 12000, 100, v),
 		_num(g, "cloud_height", "Altura (m)", 1200, 300, 4000, 50, v),
 		_num(g, "cloud_speed", "Velocidade", 1.0, 0.0, 10.0, 0.1, v),
 		_num(g, "cloud_softness", "Suavidade da borda", 0.04, 0.0, 0.3, 0.005, v),
@@ -403,6 +403,7 @@ static func schema() -> Array[Dictionary]:
 		_num(g, "cloud_noise_amount", "Ruído (fofura)", 0.15, 0.0, 1.0, 0.05, v),
 		_num(g, "cloud_noise_scale", "Tamanho do ruído", 5.0, 1.0, 60.0, 1.0, v),
 		_flag(g, "cloud_shadows", "Sombra no chão", true, v),
+		_num(g, "cloud_shadow_size", "Tamanho da sombra", 1.0, 0.3, 2.0, 0.05, v),
 	])
 	g = "Visual/Névoa"
 	list.append_array([

@@ -58,6 +58,10 @@ cloud_variation={
 "type": "float",
 "value": 0.35
 }
+cloud_shadow_size={
+"type": "float",
+"value": 1.0
+}
 cloud_layer_weights={
 "type": "vec3",
 "value": Vector3(1, 0.4, 0.25)

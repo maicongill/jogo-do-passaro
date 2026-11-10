@@ -106,7 +106,7 @@ func _apply_visuals() -> void:
 ## (shaders/clouds.gdshaderinc). A pintura só existe no céu, então vai no material dele.
 func _apply_clouds() -> void:
 	for key: String in ["cloud_coverage", "cloud_speed", "cloud_size", "cloud_height",
-			"cloud_softness", "cloud_variation"]:
+			"cloud_softness", "cloud_variation", "cloud_shadow_size"]:
 		RenderingServer.global_shader_parameter_set(key, params.f(key))
 	RenderingServer.global_shader_parameter_set("cloud_shadows", params.b("cloud_shadows"))
 	RenderingServer.global_shader_parameter_set("cloud_layer_weights", Vector3(

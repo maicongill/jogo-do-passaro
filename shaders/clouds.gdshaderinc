@@ -21,6 +21,8 @@ global uniform vec3 cloud_layer_weights;
 global uniform vec2 cloud_layer_scales;
 // Quanto cada região do céu foge da quantidade média: umas mais carregadas, outras limpas.
 global uniform float cloud_variation;
+// Tamanho da sombra no chão em relação à nuvem: 1 é igual, maior engorda e menor afina.
+global uniform float cloud_shadow_size;
 global uniform sampler2D cloud_noise_1 : filter_linear_mipmap, repeat_enable;
 global uniform sampler2D cloud_noise_2 : filter_linear_mipmap, repeat_enable;
 global uniform sampler2D cloud_noise_3 : filter_linear_mipmap, repeat_enable;
@@ -97,5 +99,8 @@ float cloud_shadow(vec3 world, mat4 inv_view, vec3 light, float time) {
 		return 1.0;
 	}
 	vec2 p = cloud_coords(cloud_hit_toward(world, to_sun), time);
-	return 1.0 - cloud_mask(cloud_density(p, time));
+	// Baixar o corte engorda a mancha em volta do mesmo formato, então a sombra continua
+	// embaixo da nuvem.
+	float cut = cloud_cut() - (cloud_shadow_size - 1.0) * 0.12;
+	return 1.0 - smoothstep(cut, cut + cloud_softness, cloud_density(p, time));
 }
