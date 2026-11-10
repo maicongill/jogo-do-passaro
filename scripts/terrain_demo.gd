@@ -4,6 +4,7 @@ extends Node3D
 const SKY_TOP := Color(0.28, 0.56, 0.86)
 const SKY_HORIZON := Color(0.74, 0.88, 0.94)
 
+const OUTLINE_PRIORITY := -1
 var params := TerrainParams.new()
 
 @onready var _manager: ChunkManager = $ChunkManager
@@ -79,6 +80,9 @@ func _build_outline() -> void:
 	var quad := QuadMesh.new()
 	quad.size = Vector2(2.0, 2.0)
 	_outline_material.shader = preload("res://shaders/outline_post.gdshader")
+	# Antes da água e das outras transparências: o contorno lê a tela de antes delas, então
+	# depois delas ele riscaria o fundo do mar por cima da superfície.
+	_outline_material.render_priority = OUTLINE_PRIORITY
 	quad.material = _outline_material
 	_outline.name = "Contorno"
 	_outline.mesh = quad

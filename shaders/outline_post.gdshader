@@ -85,6 +85,8 @@ void fragment() {
 		}
 	}
 	float edge = max(silhouette, crease) * fade * strength * skip;
-	vec3 line = mix(outline_tint.rgb, color * outline_tint.rgb * 4.0, keep_color);
-	ALBEDO = mix(color, line, edge);
+	// Só a linha é desenhada. Repintar a tela inteira com a cópia dela apagaria o que vem
+	// depois da cópia, como a água.
+	ALBEDO = mix(outline_tint.rgb, color * outline_tint.rgb * 4.0, keep_color);
+	ALPHA = edge;
 }
