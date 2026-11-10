@@ -9,6 +9,12 @@ var biome := 0
 var ports: Array[Dictionary] = []
 
 var _ground: PackedFloat32Array
+## Dados do chão que a grama lê: cor, normal e quanto de grama cada vértice aceita.
+var _colors: PackedColorArray
+## No x, quanto da grama é de floresta ou vale.
+var _forest: PackedVector2Array
+var _normals: PackedVector3Array
+var _grass: PackedFloat32Array
 var _res := 0
 var _step := 1.0
 var _terrain := MeshInstance3D.new()
@@ -34,6 +40,10 @@ func apply(data: Dictionary, terrain_material: Material, water_material: Materia
 	biome = data.biome
 	ports = data.ports
 	_ground = data.ground
+	_grass = data.grass
+	_colors = data.arrays[Mesh.ARRAY_COLOR]
+	_forest = data.arrays[Mesh.ARRAY_TEX_UV]
+	_normals = data.arrays[Mesh.ARRAY_NORMAL]
 	_res = data.res
 	_step = data.step
 
@@ -101,6 +111,27 @@ func refresh_props() -> void:
 		if multimesh != null:
 			multimesh.mesh = _lods.mesh_for(kind, _tier)
 			_show_tier(kind)
+
+
+## Cópia do chão para a GrassField gerar grama numa thread. Os arrays são copiados só se o
+## chunk mudar depois, então isso é barato.
+func grass_source() -> Dictionary:
+	return {
+		"origin": position, "res": _res, "step": _step, "ground": _ground,
+		"colors": _colors, "normals": _normals, "weights": _grass,
+		"forest": _forest,
+	}
+
+
+## Onde ficam as árvores do chunk, no espaço do mundo. Usado pelas folhas caindo.
+func tree_transforms() -> Array[Transform3D]:
+	var trees: Array[Transform3D] = []
+	if _props.size() <= ChunkBuilder.Prop.TREE or _props[ChunkBuilder.Prop.TREE].multimesh == null:
+		return trees
+	var multimesh := _props[ChunkBuilder.Prop.TREE].multimesh
+	for k in multimesh.instance_count:
+		trees.append(global_transform * multimesh.get_instance_transform(k))
+	return trees
 
 
 func set_prop_distance(distance: float) -> void:

@@ -4,6 +4,8 @@
 shader_type spatial;
 render_mode cull_disabled;
 
+#include "res://shaders/clouds.gdshaderinc"
+
 uniform sampler2D albedo_atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D normal_atlas : filter_linear_mipmap, repeat_disable;
 uniform int frames = 8;
@@ -15,6 +17,9 @@ uniform bool blend_frames = true;
 uniform vec4 shade_tint : source_color = vec4(0.55, 0.6, 0.72, 1.0);
 uniform float shade_threshold : hint_range(-1.0, 1.0) = 0.05;
 uniform float shade_softness : hint_range(0.0, 0.5) = 0.04;
+// Folhagem: a mesma rampa de luz da malha de perto, para a troca de LOD não mudar a cor.
+uniform bool use_ramp = false;
+uniform sampler2D light_ramp : source_color, filter_linear, repeat_disable;
 
 const float MAX_ATLAS_LOD = 1.5;
 const float ALPHA_CUT = 0.55;
@@ -80,6 +85,7 @@ void vertex() {
 }
 
 void fragment() {
+	CLOUD_FRAGMENT;
 	float size = 1.0 / float(frames);
 	vec2 uv_a = (frame_a + UV) * size;
 	// Nas versões muito reduzidas do atlas a transparência vira uma média baixa, e o corte faria
@@ -105,13 +111,22 @@ void fragment() {
 	vec3 packed_normal = textureLod(normal_atlas, (frame_main + UV) * size, lod).xyz;
 	NORMAL = normalize(object_to_view * (packed_normal * 2.0 - 1.0));
 	SPECULAR = 0.0;
-	ROUGHNESS = 1.0;
+	// Só as árvores usam a rampa; nelas a rugosidade 0,5 marca vegetação para o contorno.
+	ROUGHNESS = use_ramp ? 0.5 : 1.0;
 }
 
 void light() {
 	float ndotl = dot(NORMAL, LIGHT);
-	float shadow = smoothstep(0.45, 0.55, ATTENUATION);
-	float lit = smoothstep(shade_threshold - shade_softness, shade_threshold + shade_softness, ndotl) * shadow;
-	vec3 tone = mix(shade_tint.rgb, vec3(1.0), lit);
+	// Sombra das nuvens (shaders/clouds.gdshaderinc) entra junto com a sombra projetada.
+	float attenuation = ATTENUATION * cloud_shadow(cloud_world, INV_VIEW_MATRIX, LIGHT, TIME);
+	float shadow = smoothstep(0.45, 0.55, attenuation);
+	vec3 tone;
+	if (use_ramp) {
+		float light_amount = (ndotl * 0.5 + 0.5) * mix(0.35, 1.0, shadow);
+		tone = texture(light_ramp, vec2(clamp(light_amount, 0.01, 0.99), 0.5)).rgb;
+	} else {
+		float lit = smoothstep(shade_threshold - shade_softness, shade_threshold + shade_softness, ndotl) * shadow;
+		tone = mix(shade_tint.rgb, vec3(1.0), lit);
+	}
 	DIFFUSE_LIGHT += tone * LIGHT_COLOR / PI;
 }

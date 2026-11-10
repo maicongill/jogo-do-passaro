@@ -1,21 +1,29 @@
-// Vegetação e rochas. Versão enxuta do toon_base: sem rim, sem retícula e sem outline,
-// como a arte do projeto pede para vegetação. A cor vem da malha e da instância.
+// Rochas, cactos e troncos. Luz em shaders/toon_light.gdshaderinc, com brilho macio e rim
+// fino como a esfera de referência, mais contidos que nela porque são superfícies foscas.
+// A cor vem da malha (sRGB) e da instância.
 shader_type spatial;
 
-uniform vec4 shade_tint : source_color = vec4(0.55, 0.6, 0.72, 1.0);
-uniform float shade_threshold : hint_range(-1.0, 1.0) = 0.05;
-uniform float shade_softness : hint_range(0.0, 0.5) = 0.04;
+#define TOON_SHADE vec4(0.55, 0.55, 0.74, 1.0)
+#define TOON_CAST_SHADE vec4(0.4, 0.4, 0.58, 1.0)
+#define TOON_HIGHLIGHT 0.22
+#define TOON_HIGHLIGHT_SIZE 0.42
+#define TOON_RIM 0.3
+#define TOON_BOUNCE 0.25
+#include "res://shaders/toon_light.gdshaderinc"
+#include "res://shaders/clouds.gdshaderinc"
+
+// Ligado nos troncos: o contorno (outline_post) reconhece a árvore pela rugosidade 0,5.
+uniform bool vegetation = false;
 
 void fragment() {
+	CLOUD_FRAGMENT;
 	ALBEDO = pow(COLOR.rgb, vec3(2.2));
 	SPECULAR = 0.0;
-	ROUGHNESS = 1.0;
+	ROUGHNESS = vegetation ? 0.5 : 1.0;
 }
 
 void light() {
-	float ndotl = dot(NORMAL, LIGHT);
-	float shadow = smoothstep(0.45, 0.55, ATTENUATION);
-	float lit = smoothstep(shade_threshold - shade_softness, shade_threshold + shade_softness, ndotl) * shadow;
-	vec3 tone = mix(shade_tint.rgb, vec3(1.0), lit);
-	DIFFUSE_LIGHT += tone * LIGHT_COLOR / PI;
+	// Sombra das nuvens (shaders/clouds.gdshaderinc) entra junto com a sombra projetada.
+	float attenuation = ATTENUATION * cloud_shadow(cloud_world, INV_VIEW_MATRIX, LIGHT, TIME);
+	toon_light(NORMAL, LIGHT, VIEW, attenuation, LIGHT_COLOR, DIFFUSE_LIGHT, SPECULAR_LIGHT);
 }

@@ -23,21 +23,43 @@ func bake(lods: PropLods) -> void:
 	var impostor_shader: Shader = preload("res://shaders/impostor.gdshader")
 	for kind in lods.meshes.size():
 		var mesh := lods.meshes[kind]
-		var bounds := mesh.get_aabb()
+		# A árvore guarda no custom_aabb a copa com os cartões abertos.
+		var bounds: AABB = mesh.custom_aabb if mesh is ArrayMesh and mesh.custom_aabb.has_volume() \
+				else mesh.get_aabb()
 		var center := bounds.get_center()
 		var radius := _bounding_radius(mesh, center)
-		var albedo := await _render(mesh, center, radius, bake_shader, ALBEDO_PASS)
-		var normal := await _render(mesh, center, radius, bake_shader, NORMAL_PASS)
+		var albedo := await _render(_bake_mesh(mesh, bake_shader, ALBEDO_PASS), center, radius)
+		var normal := await _render(_bake_mesh(mesh, bake_shader, NORMAL_PASS), center, radius)
 		lods.quads.append(_make_quad(bounds))
+		var ramp := _light_ramp(mesh)
 		lods.far_materials.append(
-				_make_material(impostor_shader, albedo, normal, center, radius, true))
+				_make_material(impostor_shader, albedo, normal, center, radius, true, ramp))
 		lods.very_far_materials.append(
-				_make_material(impostor_shader, albedo, normal, center, radius, false))
+				_make_material(impostor_shader, albedo, normal, center, radius, false, ramp))
 	lods.ready = true
 	finished.emit()
 
 
-func _render(mesh: Mesh, center: Vector3, radius: float, shader: Shader, pass_index: int) -> Texture2D:
+## Cópia da malha com o material de gravação em cada superfície. Superfícies com textura
+## (folhas com alpha) levam a mesma textura, cor e cartões, para recortar a silhueta.
+func _bake_mesh(mesh: Mesh, shader: Shader, pass_index: int) -> Mesh:
+	var baked := ArrayMesh.new()
+	for surface in mesh.get_surface_count():
+		baked.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mesh.surface_get_arrays(surface))
+		var material := ShaderMaterial.new()
+		material.shader = shader
+		material.set_shader_parameter("pass_index", pass_index)
+		var source := mesh.surface_get_material(surface) as ShaderMaterial
+		var texture: Texture2D = source.get_shader_parameter("albedo_tex") if source else null
+		material.set_shader_parameter("use_texture", texture != null)
+		if texture:
+			for param in ["albedo_tex", "tint", "ao_power", "billboard"]:
+				material.set_shader_parameter(param, source.get_shader_parameter(param))
+		baked.surface_set_material(surface, material)
+	return baked
+
+
+func _render(mesh: Mesh, center: Vector3, radius: float) -> Texture2D:
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i.ONE * FRAMES * FRAME_SIZE
 	viewport.own_world_3d = true
@@ -53,9 +75,6 @@ func _render(mesh: Mesh, center: Vector3, radius: float, shader: Shader, pass_in
 	camera.position.y = radius * 2.0
 	viewport.add_child(camera)
 
-	var material := ShaderMaterial.new()
-	material.shader = shader
-	material.set_shader_parameter("pass_index", pass_index)
 	var copies := MultiMesh.new()
 	copies.transform_format = MultiMesh.TRANSFORM_3D
 	copies.mesh = mesh
@@ -68,7 +87,6 @@ func _render(mesh: Mesh, center: Vector3, radius: float, shader: Shader, pass_in
 			copies.set_instance_transform(j * FRAMES + i, Transform3D(view, cell - view * center))
 	var instance := MultiMeshInstance3D.new()
 	instance.multimesh = copies
-	instance.material_override = material
 	viewport.add_child(instance)
 	add_child(viewport)
 
@@ -84,11 +102,16 @@ func _render(mesh: Mesh, center: Vector3, radius: float, shader: Shader, pass_in
 
 ## Raio real do objeto em volta do centro. O impostor custa pela área do quadrado, então uma
 ## folga no raio é pixel gasto à toa.
+## Cartões fechados no centro somam o próprio canto (UV2), que o shader abre.
 func _bounding_radius(mesh: Mesh, center: Vector3) -> float:
 	var radius := 0.0
-	var vertices: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	for vertex in vertices:
-		radius = maxf(radius, vertex.distance_to(center))
+	for surface in mesh.get_surface_count():
+		var arrays := mesh.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var corners = arrays[Mesh.ARRAY_TEX_UV2]
+		for i in vertices.size():
+			var reach: float = corners[i].length() if corners else 0.0
+			radius = maxf(radius, vertices[i].distance_to(center) + reach)
 	return radius * RADIUS_MARGIN
 
 
@@ -130,8 +153,17 @@ func _make_quad(bounds: AABB) -> Mesh:
 	return mesh
 
 
+## Rampa de luz da folhagem, se a malha tiver uma. Nulo nas que usam os 2 tons.
+func _light_ramp(mesh: Mesh) -> Texture2D:
+	for surface in mesh.get_surface_count():
+		var material := mesh.surface_get_material(surface) as ShaderMaterial
+		if material and material.get_shader_parameter("light_ramp"):
+			return material.get_shader_parameter("light_ramp")
+	return null
+
+
 func _make_material(shader: Shader, albedo: Texture2D, normal: Texture2D, center: Vector3,
-		radius: float, blend_frames: bool) -> ShaderMaterial:
+		radius: float, blend_frames: bool, ramp: Texture2D) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = shader
 	material.set_shader_parameter("albedo_atlas", albedo)
@@ -140,4 +172,6 @@ func _make_material(shader: Shader, albedo: Texture2D, normal: Texture2D, center
 	material.set_shader_parameter("center", center)
 	material.set_shader_parameter("radius", radius)
 	material.set_shader_parameter("blend_frames", blend_frames)
+	material.set_shader_parameter("use_ramp", ramp != null)
+	material.set_shader_parameter("light_ramp", ramp)
 	return material

@@ -13,12 +13,16 @@ var params := TerrainParams.new()
 @onready var _sun: DirectionalLight3D = $Sun
 @onready var _environment: WorldEnvironment = $WorldEnvironment
 @onready var _camera: Camera3D = $CameraRig/Camera3D
+var _outline := MeshInstance3D.new()
+var _outline_material := ShaderMaterial.new()
+var _sky_material := ShaderMaterial.new()
 
 
 func _ready() -> void:
 	# Sem arquivo salvo, continua com os valores padrão.
 	params.load_from_disk()
 	_build_environment()
+	_build_outline()
 	_manager.setup(params, _player)
 	_player.params = params
 	_player.manager = _manager
@@ -48,13 +52,13 @@ func _on_param_changed(_key: String, scope: int) -> void:
 
 
 func _build_environment() -> void:
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = SKY_TOP
-	sky_material.sky_horizon_color = SKY_HORIZON
-	sky_material.ground_bottom_color = SKY_HORIZON
-	sky_material.ground_horizon_color = SKY_HORIZON
+	_sky_material.shader = preload("res://shaders/sky_anime.gdshader")
+	_sky_material.set_shader_parameter("top_color", SKY_TOP)
+	_sky_material.set_shader_parameter("horizon_color", SKY_HORIZON)
 	var sky := Sky.new()
-	sky.sky_material = sky_material
+	sky.sky_material = _sky_material
+	# O reflexo só leva o degradê (as nuvens ficam fora dele), então não precisa ser grande.
+	sky.radiance_size = Sky.RADIANCE_SIZE_64
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
@@ -69,6 +73,20 @@ func _build_environment() -> void:
 	_environment.environment = environment
 
 
+## Contorno dos objetos em pós-processamento: um quadrado preso à câmera cobre a tela e lê
+## profundidade e normal. O AABB enorme impede que ele seja descartado pelo frustum.
+func _build_outline() -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2.0, 2.0)
+	_outline_material.shader = preload("res://shaders/outline_post.gdshader")
+	quad.material = _outline_material
+	_outline.name = "Contorno"
+	_outline.mesh = quad
+	_outline.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_outline.extra_cull_margin = 16384.0
+	_camera.add_child(_outline)
+
+
 func _apply_visuals() -> void:
 	_sun.rotation_degrees = Vector3(-params.f("sun_height"), params.f("sun_angle"), 0.0)
 	_sun.light_energy = params.f("sun_energy")
@@ -76,6 +94,33 @@ func _apply_visuals() -> void:
 	var environment := _environment.environment
 	environment.ambient_light_energy = params.f("ambient")
 	environment.fog_enabled = params.b("fog_on")
+	_apply_clouds()
+	# Espessura 0 desliga o contorno inteiro, e o custo de ler a tela some junto.
+	var outline_width := params.f("outline_width")
+	_outline.visible = outline_width > 0.0
+	_outline_material.set_shader_parameter("width_px", outline_width)
+	_outline_material.set_shader_parameter("skip_vegetation", not params.b("outline_vegetation"))
+
+
+## Formato das nuvens em globais, porque o céu e a sombra no chão leem os mesmos valores
+## (shaders/clouds.gdshaderinc). A pintura só existe no céu, então vai no material dele.
+func _apply_clouds() -> void:
+	for key: String in ["cloud_coverage", "cloud_speed", "cloud_size", "cloud_height",
+			"cloud_softness", "cloud_variation"]:
+		RenderingServer.global_shader_parameter_set(key, params.f(key))
+	RenderingServer.global_shader_parameter_set("cloud_shadows", params.b("cloud_shadows"))
+	RenderingServer.global_shader_parameter_set("cloud_layer_weights", Vector3(
+			params.f("cloud_weight_big"), params.f("cloud_weight_medium"),
+			params.f("cloud_weight_small")))
+	RenderingServer.global_shader_parameter_set("cloud_layer_scales", Vector2(
+			params.f("cloud_scale_medium"), params.f("cloud_scale_small")))
+	for key: String in ["cloud_color_light", "cloud_color_base", "cloud_color_half",
+			"cloud_color_shadow"]:
+		_sky_material.set_shader_parameter(key, params.c(key))
+	for key: String in ["cloud_band_light", "cloud_band_base", "cloud_band_half",
+			"cloud_band_soft", "cloud_light_offset", "cloud_light_contrast", "cloud_core_dark",
+			"cloud_noise_amount", "cloud_noise_scale"]:
+		_sky_material.set_shader_parameter(key, params.f(key))
 
 
 ## A névoa esconde a borda do que foi carregado. Ela é medida a partir da câmera, então a

@@ -19,12 +19,28 @@ const BANK_VERTICES := 3.0
 
 enum Prop { TREE, PINE, CACTUS, ROCK }
 const PROP_COUNT := 4
+## Prefixo dos parâmetros de cada tipo, na ordem de Prop: "tree_scale", "tree_variety"...
+const PROP_KEYS: PackedStringArray = ["tree", "pine", "cactus", "rock"]
+## Raio que cada tipo ocupa no chão, em metros na escala 1: dois objetos não ficam mais perto
+## que a soma dos raios. Na árvore é o tronco com folga, não a copa: copas podem se tocar.
+const PROP_CLEARANCE: PackedFloat32Array = [2.2, 2.2, 1.0, 2.4]
+## Quem fica quando dois objetos disputam o lugar: o maior número. Empate vai pelo sorteio.
+const PROP_RANK: PackedInt32Array = [2, 2, 1, 0]
+## Quanto o objeto pode sair do centro da célula, em fração do espaçamento.
+const PROP_JITTER := 0.8
+## A pedra acompanha só parte da inclinação do terreno e afunda o que sobra de vão.
+const ROCK_TILT := 0.7
+const ROCK_SINK := 0.25
 
 const BIOME_COLORS: Array[Color] = [
 	Color(0.5, 0.74, 0.22), Color(0.2, 0.52, 0.2), Color(0.42, 0.56, 0.3),
 	Color(0.78, 0.71, 0.5), Color(0.95, 0.8, 0.48),
 ]
 const BANK_COLOR := Color(0.8, 0.72, 0.5)
+## Fundo dos vales da montanha: gramado como a floresta, e a grama de lá usa os parâmetros da
+## floresta. VALLEY_GRASS é o trecho da forma do vale que vai de rocha a gramado.
+const VALLEY_COLOR := Color(0.3, 0.55, 0.22)
+const VALLEY_GRASS := Vector2(0.35, 0.7)
 
 
 static func build(world: WorldGen, coord: Vector2i) -> Dictionary:
@@ -56,6 +72,13 @@ static func build(world: WorldGen, coord: Vector2i) -> Dictionary:
 	smooth_amount.resize(g * g)
 	var colors := PackedColorArray()
 	colors.resize((n + 1) * (n + 1))
+	# Quanto de grama cada vértice aceita, pelo bioma. Zera depois onde há água.
+	var grass := PackedFloat32Array()
+	grass.resize((n + 1) * (n + 1))
+	# No x, quanto da grama é de floresta ou vale (o resto é planície); no y, quanto é fundo de
+	# vale, onde o shader não põe neve. Vai para o shader.
+	var forest_uv := PackedVector2Array()
+	forest_uv.resize((n + 1) * (n + 1))
 	var w := PackedFloat32Array()
 	w.resize(WorldGen.BIOME_COUNT)
 	var biome_totals := PackedFloat32Array()
@@ -86,8 +109,17 @@ static func build(world: WorldGen, coord: Vector2i) -> Dictionary:
 				for b in WorldGen.BIOME_COUNT:
 					color += BIOME_COLORS[b] * w[b]
 					biome_totals[b] += w[b]
+				var valley := 0.0
+				if w[WorldGen.Biome.MOUNTAIN] > 0.001:
+					valley = w[WorldGen.Biome.MOUNTAIN] * smoothstep(VALLEY_GRASS.x, VALLEY_GRASS.y,
+							world.valley_at(ox + i * step, oz + j * step))
+					color = color.lerp(VALLEY_COLOR, valley)
 				color.a = 1.0
 				colors[j * (n + 1) + i] = color
+				var forest := w[WorldGen.Biome.FOREST] + valley
+				var total := w[WorldGen.Biome.PLAINS] + forest
+				grass[j * (n + 1) + i] = total
+				forest_uv[j * (n + 1) + i] = Vector2(forest / total if total > 0.001 else 0.0, valley)
 	var smooth_radius := float(world.p.smooth_radius)
 	if smooth_radius > 0.0:
 		_apply_smoothing(world, ox, oz, g, step, smooth_radius, heights, smooth_amount)
@@ -115,12 +147,21 @@ static func build(world: WorldGen, coord: Vector2i) -> Dictionary:
 			var height := heights[(j + 1) * g + i + 1]
 			vertices[j * (n + 1) + i] = Vector3(i * step, height, j * step)
 			ground[j * (n + 1) + i] = height
+			if water[(j + 1) * g + i + 1] != NO_WATER:
+				grass[j * (n + 1) + i] = 0.0
+	# Peso de grama para o shader, que põe terra nas clareiras só onde haveria grama.
+	var meadow := PackedVector2Array()
+	meadow.resize(grass.size())
+	for k in grass.size():
+		meadow[k] = Vector2(grass[k], 0.0)
 
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = forest_uv
+	arrays[Mesh.ARRAY_TEX_UV2] = meadow
 	arrays[Mesh.ARRAY_INDEX] = world.grid_indices
 
 	var dominant := 0
@@ -133,6 +174,7 @@ static func build(world: WorldGen, coord: Vector2i) -> Dictionary:
 		"arrays": arrays,
 		"water": water_arrays,
 		"ground": ground,
+		"grass": grass,
 		"res": n,
 		"step": step,
 		"biome": dominant,
@@ -518,7 +560,8 @@ static func _normals(n: int, g: int, step: float, heights: PackedFloat32Array) -
 
 
 ## Uma grade fixa no mundo com um sorteio por célula: o mesmo lugar sempre tem a mesma
-## árvore, e a densidade vem dos pesos dos biomas, então ela cai junto na transição.
+## árvore, e a densidade vem dos pesos dos biomas, então ela cai junto na transição. Cada
+## célula olha as vizinhas e desiste se um objeto mais importante ocupa o lugar dela.
 static func _place_props(world: WorldGen, coord: Vector2i, g: int, step: float,
 		heights: PackedFloat32Array, normals: PackedVector3Array, water: PackedFloat32Array,
 		river_dist: PackedFloat32Array, node_w: PackedFloat32Array, nodes: int,
@@ -533,6 +576,15 @@ static func _place_props(world: WorldGen, coord: Vector2i, g: int, step: float,
 	var cactus := float(p.cactus_desert)
 	var rocks := float(p.rocks)
 	var scale := float(p.prop_scale)
+	var sizes := PackedFloat32Array()
+	var varieties := PackedFloat32Array()
+	var widest := 0.0
+	for k in PROP_COUNT:
+		sizes.append(scale * float(p[PROP_KEYS[k] + "_scale"]))
+		varieties.append(float(p[PROP_KEYS[k] + "_variety"]))
+		widest = maxf(widest, PROP_CLEARANCE[k] * sizes[k] * (1.0 + varieties[k]))
+	# Quantos anéis de células vizinhas podem disputar o lugar.
+	var ring := clampi(ceili(widest * 2.0 / spacing), 1, 3)
 	var snow_line := float(p.snow_line)
 	var min_normal_y := 1.0 - float(p.prop_max_slope) * 0.5
 	var ox := coord.x * size
@@ -540,17 +592,17 @@ static func _place_props(world: WorldGen, coord: Vector2i, g: int, step: float,
 	var buffers: Array[PackedFloat32Array] = []
 	for k in PROP_COUNT:
 		buffers.append(PackedFloat32Array())
-	var from_x := int(ceil(ox / spacing))
-	var to_x := int(ceil((ox + size) / spacing))
-	var from_z := int(ceil(oz / spacing))
-	var to_z := int(ceil((oz + size) / spacing))
 	var node_step := step * WEIGHT_STRIDE
-	for cz in range(from_z, to_z):
-		for cx in range(from_x, to_x):
-			var px := (cx + world.rand01(cx, cz, 41)) * spacing
-			var pz := (cz + world.rand01(cx, cz, 42)) * spacing
-			var lx := clampf(px - ox, 0.0, size - 0.01)
-			var lz := clampf(pz - oz, 0.0, size - 0.01)
+	var chances := PackedFloat32Array()
+	chances.resize(PROP_COUNT)
+	for cz in range(floori(oz / spacing), ceili((oz + size) / spacing)):
+		for cx in range(floori(ox / spacing), ceili((ox + size) / spacing)):
+			var cell := _cell_center(world, cx, cz, spacing)
+			# Cada célula pertence ao chunk onde o objeto dela cai.
+			if cell.x < ox or cell.x >= ox + size or cell.y < oz or cell.y >= oz + size:
+				continue
+			var lx := cell.x - ox
+			var lz := cell.y - oz
 			var node := (int(lz / node_step + margin + 0.5) * nodes
 					+ int(lx / node_step + margin + 0.5)) \
 					* WorldGen.BIOME_COUNT
@@ -558,30 +610,24 @@ static func _place_props(world: WorldGen, coord: Vector2i, g: int, step: float,
 			var forest := node_w[node + WorldGen.Biome.FOREST]
 			var mountain := node_w[node + WorldGen.Biome.MOUNTAIN]
 			var desert := node_w[node + WorldGen.Biome.DESERT]
-			var chance_tree := forest * trees_forest + plains * trees_plains
-			var chance_pine := mountain * pines + forest * trees_forest * 0.1
-			var chance_cactus := desert * cactus
-			var chance_rock := (mountain + plains * 0.3 + desert * 0.4) * rocks
-			var roll := world.rand01(cx, cz, 43)
-			var kind := -1
-			if roll < chance_tree:
-				kind = Prop.TREE
-			elif roll < chance_tree + chance_pine:
-				kind = Prop.PINE
-			elif roll < chance_tree + chance_pine + chance_cactus:
-				kind = Prop.CACTUS
-			elif roll < chance_tree + chance_pine + chance_cactus + chance_rock:
-				kind = Prop.ROCK
+			chances[Prop.TREE] = forest * trees_forest + plains * trees_plains
+			chances[Prop.PINE] = mountain * pines + forest * trees_forest * 0.1
+			chances[Prop.CACTUS] = desert * cactus
+			chances[Prop.ROCK] = (mountain + plains * 0.3 + desert * 0.4) * rocks
+			var kind := _cell_kind(world, cx, cz, chances)
 			if kind < 0:
+				continue
+			var s := _cell_size(world, cx, cz, kind, sizes, varieties)
+			if _crowded(world, cx, cz, kind, cell, s, ring, spacing, chances, sizes, varieties):
 				continue
 			var i := int(lx / step)
 			var j := int(lz / step)
 			var index := (j + 1) * g + i + 1
 			var height := heights[index]
-			var normal_y := normals[j * (n + 1) + i].y
+			var normal := normals[j * (n + 1) + i]
 			if height < world.sea_level + 1.0 or water[index] != NO_WATER:
 				continue
-			if kind != Prop.ROCK and (normal_y < min_normal_y or river_dist[index] < 7.0):
+			if kind != Prop.ROCK and (normal.y < min_normal_y or river_dist[index] < 7.0):
 				continue
 			if kind == Prop.PINE and height > snow_line:
 				continue
@@ -590,16 +636,69 @@ static func _place_props(world: WorldGen, coord: Vector2i, g: int, step: float,
 			var fz := lz / step - j
 			var top := lerpf(height, heights[index + 1], fx)
 			var bottom := lerpf(heights[index + g], heights[index + g + 1], fx)
-			var y := lerpf(top, bottom, fz)
-			var s := scale * (0.7 + world.rand01(cx, cz, 44) * 0.7)
-			var angle := world.rand01(cx, cz, 45) * TAU
-			var c := cos(angle) * s
-			var sn := sin(angle) * s
+			var y := lerpf(top, bottom, fz) - 0.15
+			var basis := Basis(Vector3.UP, world.rand01(cx, cz, 45) * TAU).scaled(Vector3.ONE * s)
+			if kind == Prop.ROCK:
+				# Inclina parte do caminho até a normal do chão; o lado de baixo, que ainda
+				# ficaria no ar, é coberto afundando a pedra.
+				normal = normal.normalized()
+				var up := Vector3.UP.lerp(normal, ROCK_TILT).normalized()
+				basis = Basis(Quaternion(Vector3.UP, up)) * basis
+				var gap := tan(acos(clampf(up.dot(normal), -1.0, 1.0)))
+				y -= (ROCK_SINK + PROP_CLEARANCE[kind] * gap) * s
 			var tint := 0.82 + world.rand01(cx, cz, 46) * 0.3
 			buffers[kind].append_array(PackedFloat32Array([
-				c, 0.0, sn, px - ox,
-				0.0, s, 0.0, y - 0.15,
-				-sn, 0.0, c, pz - oz,
+				basis.x.x, basis.y.x, basis.z.x, lx,
+				basis.x.y, basis.y.y, basis.z.y, y,
+				basis.x.z, basis.y.z, basis.z.z, lz,
 				tint, tint, tint, 1.0,
 			]))
 	return buffers
+
+
+## Onde o objeto da célula fica no mundo. Depende só da célula, então qualquer chunk chega
+## no mesmo lugar.
+static func _cell_center(world: WorldGen, cx: int, cz: int, spacing: float) -> Vector2:
+	return Vector2(cx + 0.5 + (world.rand01(cx, cz, 41) - 0.5) * PROP_JITTER,
+			cz + 0.5 + (world.rand01(cx, cz, 42) - 0.5) * PROP_JITTER) * spacing
+
+
+static func _cell_kind(world: WorldGen, cx: int, cz: int, chances: PackedFloat32Array) -> int:
+	var roll := world.rand01(cx, cz, 43)
+	var total := 0.0
+	for kind in PROP_COUNT:
+		total += chances[kind]
+		if roll < total:
+			return kind
+	return -1
+
+
+static func _cell_size(world: WorldGen, cx: int, cz: int, kind: int, sizes: PackedFloat32Array,
+		varieties: PackedFloat32Array) -> float:
+	return sizes[kind] * (1.0 + (world.rand01(cx, cz, 44) * 2.0 - 1.0) * varieties[kind])
+
+
+## Verdadeiro se uma célula vizinha sorteia um objeto que ocupa este lugar e ganha a disputa.
+## As vizinhas usam as chances desta célula, que mudam pouco de uma célula para a outra.
+static func _crowded(world: WorldGen, cx: int, cz: int, kind: int, at: Vector2, s: float,
+		ring: int, spacing: float, chances: PackedFloat32Array, sizes: PackedFloat32Array,
+		varieties: PackedFloat32Array) -> bool:
+	var priority := world.rand01(cx, cz, 47)
+	for dz in range(-ring, ring + 1):
+		for dx in range(-ring, ring + 1):
+			if dx == 0 and dz == 0:
+				continue
+			var ox := cx + dx
+			var oz := cz + dz
+			var other := _cell_kind(world, ox, oz, chances)
+			if other < 0:
+				continue
+			if PROP_RANK[other] < PROP_RANK[kind]:
+				continue
+			if PROP_RANK[other] == PROP_RANK[kind] and world.rand01(ox, oz, 47) < priority:
+				continue
+			var reach := PROP_CLEARANCE[kind] * s \
+					+ PROP_CLEARANCE[other] * _cell_size(world, ox, oz, other, sizes, varieties)
+			if at.distance_to(_cell_center(world, ox, oz, spacing)) < reach:
+				return true
+	return false

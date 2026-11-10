@@ -9,6 +9,8 @@ const MAP_SIZE := 160
 const MAP_UNITS_PER_PIXEL := 24.0
 const BIG_MAP_SIZE := 320
 const LOD_INTERVAL := 0.2
+## Terra que aparece nas clareiras do gramado (terrain_color.gdshaderinc).
+const DIRT_TEXTURE := preload("res://textures/terra_pincelada.png")
 
 signal map_ready(texture: ImageTexture, center: Vector2)
 signal big_map_ready(texture: ImageTexture, center: Vector2, units_per_pixel: float)
@@ -39,6 +41,8 @@ var _prop_material := ShaderMaterial.new()
 var tier_counts := PackedInt32Array([0, 0, 0])
 var _lods := PropLods.new()
 var _lod_timer := 0.0
+var _leaves := FallingLeaves.new()
+var _grass := GrassField.new()
 var _sea := MeshInstance3D.new()
 var _debug := MeshInstance3D.new()
 var _debug_mesh := ImmediateMesh.new()
@@ -63,12 +67,15 @@ func setup(terrain_params: TerrainParams, target: Node3D) -> void:
 	_water_material.shader = preload("res://shaders/water_toon.gdshader")
 	_prop_material.shader = preload("res://shaders/prop_toon.gdshader")
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
-	_lods.meshes = PropMeshes.build_all()
-	_lods.near_material = _prop_material
+	_lods.meshes = PropMeshes.build_all(_prop_material)
 	var baker := ImpostorBaker.new()
 	add_child(baker)
 	baker.finished.connect(_on_impostors_ready.bind(baker))
 	baker.bake(_lods)
+	_leaves.setup(_lods.meshes[ChunkBuilder.Prop.TREE])
+	add_child(_leaves)
+	_grass.setup(target)
+	add_child(_grass)
 
 	var plane := PlaneMesh.new()
 	plane.size = Vector2.ONE
@@ -120,6 +127,8 @@ func _update_tiers(delta: float) -> void:
 			tier = PropLods.Tier.FAR
 		chunk.set_tier(tier)
 		tier_counts[tier] += 1
+	_leaves.update(chunks.values(), eye, world.chunk_size)
+	_grass.update(self, eye)
 
 
 func _exit_tree() -> void:
@@ -159,12 +168,33 @@ func apply_visuals() -> void:
 	_terrain_material.set_shader_parameter("snow_line", params.f("snow_line"))
 	_terrain_material.set_shader_parameter("rock_slope", params.f("rock_slope"))
 	_terrain_material.set_shader_parameter("sand_height", params.f("sand_height"))
+	for biome in ["plains", "forest"]:
+		_terrain_material.set_shader_parameter("detail_" + biome,
+				params.f("grass_%s_detail" % biome))
+		_terrain_material.set_shader_parameter("detail_size_" + biome,
+				params.f("grass_%s_detail_size" % biome))
+		# Terra onde o GrassField não põe grama: mesmos limites de clareira.
+		_terrain_material.set_shader_parameter("clearing_" + biome,
+				params.f("grass_%s_clearing" % biome))
+		_terrain_material.set_shader_parameter("full_" + biome, params.f("grass_%s_full" % biome))
+	_terrain_material.set_shader_parameter("dirt_tex", DIRT_TEXTURE)
+	for name in ["dirt_plains", "dirt_forest", "dirt_edge", "dirt_softness", "dirt_size",
+			"dirt_mix", "dirt_brightness", "dirt_tone", "dirt_tone_size"]:
+		_terrain_material.set_shader_parameter(name, params.f(name))
 	_terrain_material.set_shader_parameter("contours_on", params.b("debug_contours"))
 	_terrain_material.set_shader_parameter("contour_interval", params.f("contour_interval"))
 	_sea.position.y = sea_level
 	var distance := params.f("prop_distance")
 	for chunk: TerrainChunk in chunks.values():
 		chunk.set_prop_distance(distance)
+	_leaves.configure(params.b("leaves_on"), int(params.f("leaves_amount")))
+	_grass.match_ground(_terrain_material)
+	_grass.configure(params, world.seed_value)
+	for mesh in _lods.meshes:
+		var foliage := PropMeshes.foliage_material(mesh)
+		if foliage != null:
+			foliage.set_shader_parameter("wind_strength", params.f("wind_strength"))
+			foliage.set_shader_parameter("wind_speed", params.f("wind_speed"))
 	_debug_dirty = true
 
 

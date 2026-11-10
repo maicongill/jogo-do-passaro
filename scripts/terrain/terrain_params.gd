@@ -50,6 +50,10 @@ func b(key: String) -> bool:
 	return bool(values[key])
 
 
+func c(key: String) -> Color:
+	return values[key]
+
+
 func save_to_disk() -> void:
 	var config := ConfigFile.new()
 	for key: String in values:
@@ -75,6 +79,10 @@ static func _num(group: String, key: String, label: String, default: float, min_
 
 
 static func _flag(group: String, key: String, label: String, default: bool, scope: int) -> Dictionary:
+	return {"group": group, "key": key, "label": label, "default": default, "scope": scope}
+
+
+static func _color(group: String, key: String, label: String, default: Color, scope: int) -> Dictionary:
 	return {"group": group, "key": key, "label": label, "default": default, "scope": scope}
 
 
@@ -273,6 +281,22 @@ static func schema() -> Array[Dictionary]:
 		_num(g, "lake_density", "Lagos", 0.05, 0.0, 0.3, 0.01, w),
 		_num(g, "lake_radius", "Raio dos lagos", 60, 20, 140, 5, w),
 	])
+	# Terra nas clareiras do gramado, onde a grama não cresce (terrain_color.gdshaderinc).
+	g = "Terra/Onde aparece"
+	list.append_array([
+		_num(g, "dirt_plains", "Força na planície", 1.0, 0.0, 1.0, 0.05, v),
+		_num(g, "dirt_forest", "Força na floresta e vales", 1.0, 0.0, 1.0, 0.05, v),
+		_num(g, "dirt_edge", "Onde a grama tem menos de", 0.15, 0.02, 0.6, 0.01, v),
+		_num(g, "dirt_softness", "Suavidade da borda", 0.6, 0.0, 1.0, 0.05, v),
+	])
+	g = "Terra/Aparência"
+	list.append_array([
+		_num(g, "dirt_size", "Tamanho da textura (m)", 6, 1, 30, 0.5, v),
+		_num(g, "dirt_mix", "Quebra da repetição", 1.0, 0.0, 1.0, 0.05, v),
+		_num(g, "dirt_brightness", "Brilho", 1.0, 0.4, 1.6, 0.02, v),
+		_num(g, "dirt_tone", "Manchas úmidas e secas", 1.0, 0.0, 2.0, 0.05, v),
+		_num(g, "dirt_tone_size", "Tamanho das manchas (m)", 25, 4, 120, 1, v),
+	])
 	g = "Vegetação e rochas/Densidade"
 	list.append_array([
 		_num(g, "prop_spacing", "Espaçamento da grade", 7, 4, 16, 0.5, w),
@@ -284,8 +308,21 @@ static func schema() -> Array[Dictionary]:
 	])
 	g = "Vegetação e rochas/Aparência"
 	list.append_array([
-		_num(g, "prop_scale", "Escala", 1.0, 0.4, 2.5, 0.05, w),
+		_num(g, "prop_scale", "Escala geral", 1.0, 0.4, 2.5, 0.05, w),
 		_num(g, "prop_max_slope", "Inclinação máxima", 0.75, 0.3, 1.0, 0.01, w),
+	])
+	# Variedade: quanto o tamanho de cada objeto pode fugir da escala, para mais ou para menos.
+	g = "Vegetação e rochas/Tamanho de cada objeto"
+	for prop: Array in [["tree", "da árvore"], ["pine", "do pinheiro"], ["cactus", "do cacto"],
+			["rock", "da rocha"]]:
+		list.append_array([
+			_num(g, prop[0] + "_scale", "Escala " + prop[1], 1.0, 0.2, 3.0, 0.05, w),
+			_num(g, prop[0] + "_variety", "Variedade " + prop[1], 0.33, 0.0, 0.9, 0.01, w),
+		])
+	g = "Vegetação e rochas/Vento"
+	list.append_array([
+		_num(g, "wind_strength", "Força do movimento", 1.0, 0.0, 3.0, 0.05, v),
+		_num(g, "wind_speed", "Velocidade do vento", 1.0, 0.1, 3.0, 0.05, v),
 	])
 	g = "Vegetação e rochas/Distâncias"
 	list.append_array([
@@ -293,6 +330,36 @@ static func schema() -> Array[Dictionary]:
 		_num(g, "lod_near", "Perto até (malha normal)", 80, 20, 500, 10, v),
 		_num(g, "lod_far", "Longe até (impostor com sombra)", 160, 50, 1000, 10, v),
 		_num(g, "prop_distance", "Muito longe até (fim do desenho)", 1600, 100, 3200, 20, v),
+	])
+	g = "Vegetação e rochas/Grama"
+	list.append_array([
+		_flag(g, "grass_on", "Grama", true, v),
+		_num(g, "grass_radius", "Raio em volta do jogador", 40, 15, 90, 5, v),
+		_flag(g, "grass_trample_on", "Jogador amassa a grama", true, v),
+		_num(g, "grass_trample_flatten", "Quanto a grama deita", 0.7, 0.0, 1.0, 0.05, v),
+		_num(g, "grass_trample_time", "Segundos para levantar", 3.0, 0.5, 10.0, 0.1, v),
+	])
+	# Grama e manchas do chão de cada bioma. Os vales da montanha usam os da floresta, que
+	# começa com menos grama por causa da sombra (guias/grama-pintada.md, 4.B).
+	for biome: Array in [["plains", "Grama da planície", 10.0, 14.0],
+			["forest", "Grama da floresta e vales", 7.0, 10.0]]:
+		g = "Vegetação e rochas/" + biome[1]
+		var k: String = "grass_" + biome[0] + "_"
+		list.append_array([
+			_num(g, k + "density", "Tufos por m² (máximo)", biome[2], 0, 30, 0.5, v),
+			_num(g, k + "clearing", "Ruído das clareiras", 0.35, 0.0, 1.0, 0.01, v),
+			_num(g, k + "full", "Ruído da grama cheia", 0.65, 0.0, 1.0, 0.01, v),
+			_num(g, k + "scale", "Tamanho dos tufos", 1.3, 0.3, 3.0, 0.05, v),
+			_num(g, k + "variety", "Variação de tamanho", 0.25, 0.0, 0.9, 0.01, v),
+			_num(g, k + "base_shade", "Escuro da base", 0.68, 0.3, 1.0, 0.01, v),
+			_num(g, k + "tip_brightness", "Brilho da ponta", 1.3, 1.0, 2.0, 0.01, v),
+			_num(g, k + "detail", "Manchas de cor no chão", 0.6, 0.0, 1.0, 0.01, v),
+			_num(g, k + "detail_size", "Tamanho das manchas (m)", biome[3], 2, 80, 1, v),
+		])
+	g = "Vegetação e rochas/Folhas caindo"
+	list.append_array([
+		_flag(g, "leaves_on", "Folhas caindo", true, v),
+		_num(g, "leaves_amount", "Folhas por árvore", 8, 1, 30, 1, v),
 	])
 	g = "Visual/Cores do terreno"
 	list.append_array([
@@ -308,10 +375,44 @@ static func schema() -> Array[Dictionary]:
 		_num(g, "ambient", "Luz ambiente", 0.3, 0.0, 1.5, 0.05, v),
 		_num(g, "shadow_distance", "Distância das sombras", 240, 50, 1000, 10, v),
 	])
+	# Nuvens: formato (três imagens de Perlin), pintura em quatro cores e sombra no chão.
+	g = "Visual/Nuvens"
+	list.append_array([
+		_num(g, "cloud_coverage", "Quantidade", 0.45, 0.0, 1.0, 0.01, v),
+		_num(g, "cloud_size", "Tamanho (m)", 3000, 200, 6000, 50, v),
+		_num(g, "cloud_height", "Altura (m)", 1200, 300, 4000, 50, v),
+		_num(g, "cloud_speed", "Velocidade", 1.0, 0.0, 10.0, 0.1, v),
+		_num(g, "cloud_softness", "Suavidade da borda", 0.04, 0.0, 0.3, 0.005, v),
+		_num(g, "cloud_variation", "Variação entre regiões", 0.35, 0.0, 1.0, 0.05, v),
+		_num(g, "cloud_weight_big", "Peso da imagem grande", 1.0, 0.0, 1.0, 0.05, v),
+		_num(g, "cloud_weight_medium", "Peso da imagem média", 0.4, 0.0, 1.0, 0.05, v),
+		_num(g, "cloud_weight_small", "Peso da imagem pequena", 0.25, 0.0, 1.0, 0.05, v),
+		_num(g, "cloud_scale_medium", "Escala da imagem média", 2.7, 1.0, 10.0, 0.1, v),
+		_num(g, "cloud_scale_small", "Escala da imagem pequena", 7.3, 1.0, 30.0, 0.1, v),
+		_color(g, "cloud_color_light", "Cor da luz", Color(1.0, 1.0, 0.97), v),
+		_color(g, "cloud_color_base", "Cor base", Color(0.92, 0.94, 1.0), v),
+		_color(g, "cloud_color_half", "Cor da meia sombra", Color(0.78, 0.8, 0.95), v),
+		_color(g, "cloud_color_shadow", "Cor da sombra", Color(0.62, 0.63, 0.85), v),
+		_num(g, "cloud_band_light", "Início da luz", 0.6, 0.0, 1.0, 0.01, v),
+		_num(g, "cloud_band_base", "Início da base", 0.36, 0.0, 1.0, 0.01, v),
+		_num(g, "cloud_band_half", "Início da meia sombra", 0.22, 0.0, 1.0, 0.01, v),
+		_num(g, "cloud_band_soft", "Suavidade entre cores", 0.015, 0.0, 0.1, 0.005, v),
+		_num(g, "cloud_light_offset", "Distância da luz", 0.03, 0.0, 0.2, 0.005, v),
+		_num(g, "cloud_light_contrast", "Contraste da luz", 6.0, 0.0, 20.0, 0.5, v),
+		_num(g, "cloud_core_dark", "Escurecer o miolo", 0.12, 0.0, 1.0, 0.05, v),
+		_num(g, "cloud_noise_amount", "Ruído (fofura)", 0.15, 0.0, 1.0, 0.05, v),
+		_num(g, "cloud_noise_scale", "Tamanho do ruído", 5.0, 1.0, 60.0, 1.0, v),
+		_flag(g, "cloud_shadows", "Sombra no chão", true, v),
+	])
 	g = "Visual/Névoa"
 	list.append_array([
 		_flag(g, "fog_on", "Névoa no horizonte", true, v),
 		_num(g, "fog_start", "Início da névoa", 0.7, 0.1, 0.95, 0.05, v),
+	])
+	g = "Visual/Contorno"
+	list.append_array([
+		_num(g, "outline_width", "Espessura do contorno (0 desliga)", 1.5, 0.0, 4.0, 0.25, v),
+		_flag(g, "outline_vegetation", "Contorno em árvores e grama", true, v),
 	])
 	g = "Jogador"
 	list.append_array([

@@ -1,7 +1,7 @@
 class_name ControlPanel
 extends CanvasLayer
-## Menu lateral. Os controles são montados a partir de TerrainParams.schema().
-## Tab esconde o menu.
+## Menu lateral. Os controles são montados a partir de TerrainParams.schema(), em duas abas:
+## terreno e vegetação. Tab esconde o menu.
 
 const WIDTH := 372.0
 const FONT_SIZE := 13
@@ -21,6 +21,8 @@ const BIG_MAP_ZOOM := 1.4
 const BIG_MAP_MIN_UNITS := 6.0
 const BIG_MAP_MAX_UNITS := 96.0
 const ARROW_SHAPE := [Vector2(0, -8), Vector2(6, 7), Vector2(0, 3), Vector2(-6, 7)]
+## Grupo do schema que vai para a aba Vegetação, com os submenus virando seções.
+const VEGETATION_GROUP := "Vegetação e rochas"
 
 var params: TerrainParams
 var manager: ChunkManager
@@ -44,6 +46,7 @@ var _sliders: Dictionary = {}
 var _value_labels: Dictionary = {}
 var _checks: Dictionary = {}
 var _options: Dictionary = {}
+var _colors: Dictionary = {}
 
 
 func setup(terrain_params: TerrainParams, chunk_manager: ChunkManager, test_player: TestPlayer) -> void:
@@ -113,25 +116,54 @@ func _build() -> void:
 			_refresh_controls()
 			_apply_everything())
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	column.add_child(scroll)
-	var list := VBoxContainer.new()
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(list)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 3)
+	column.add_child(tabs)
+	var tab_group := ButtonGroup.new()
+	var terrain_list := _add_tab(column, tabs, tab_group, "Terreno")
+	var vegetation_list := _add_tab(column, tabs, tab_group, "Vegetação")
+	tabs.get_child(0).button_pressed = true
 
 	for entry: Dictionary in TerrainParams.schema():
-		var section := _section_for(list, entry.group)
+		var group: String = entry.group
+		var list := terrain_list
+		if group.begins_with(VEGETATION_GROUP + "/"):
+			list = vegetation_list
+			group = group.trim_prefix(VEGETATION_GROUP + "/")
+		var section := _section_for(list, group)
 		if entry.has("options"):
 			_add_option(section, entry)
 		elif entry.default is bool:
 			_add_check(section, entry)
+		elif entry.default is Color:
+			_add_color(section, entry)
 		else:
 			_add_slider(section, entry)
 
 	_build_keys_help()
 	_build_big_map()
+
+
+## Botão da aba e a lista de controles que ele mostra. Só a lista da aba marcada aparece.
+func _add_tab(column: Control, tabs: Control, group: ButtonGroup, title: String) -> VBoxContainer:
+	var button := Button.new()
+	button.text = title
+	button.toggle_mode = true
+	button.button_group = group
+	button.focus_mode = Control.FOCUS_NONE
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.add_theme_font_size_override("font_size", FONT_SIZE + 1)
+	tabs.add_child(button)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.visible = false
+	column.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	button.toggled.connect(func(open: bool) -> void: scroll.visible = open)
+	return list
 
 
 ## Um botão por bioma, na cor dele no mapa.
@@ -331,10 +363,12 @@ func _add_button(parent: Control, text: String, action: Callable) -> void:
 	parent.add_child(button)
 
 
-## Corpo da seção "Grupo" ou do submenu "Grupo/Sub", criando na primeira vez.
+## Corpo da seção "Grupo" ou do submenu "Grupo/Sub", criando na primeira vez. Cada aba tem
+## as próprias seções, então dois grupos com o mesmo nome em abas diferentes não se misturam.
 func _section_for(list: Control, path: String) -> VBoxContainer:
-	if _sections.has(path):
-		return _sections[path]
+	var key := "%d:%s" % [list.get_instance_id(), path]
+	if _sections.has(key):
+		return _sections[key]
 	var names := path.split("/")
 	var section: VBoxContainer
 	if names.size() == 1:
@@ -346,7 +380,7 @@ func _section_for(list: Control, path: String) -> VBoxContainer:
 		var column := VBoxContainer.new()
 		holder.add_child(column)
 		section = _add_section(column, names[1], true)
-	_sections[path] = section
+	_sections[key] = section
 	return section
 
 
@@ -434,6 +468,22 @@ func _add_check(parent: Control, entry: Dictionary) -> void:
 	check.toggled.connect(func(on: bool) -> void: params.set_value(key, on))
 
 
+func _add_color(parent: Control, entry: Dictionary) -> void:
+	var key: String = entry.key
+	var row := HBoxContainer.new()
+	row.add_child(_label(entry.label))
+	var picker := ColorPickerButton.new()
+	picker.color = params.values[key]
+	picker.edit_alpha = false
+	picker.focus_mode = Control.FOCUS_NONE
+	picker.custom_minimum_size.y = 22
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(picker)
+	parent.add_child(row)
+	_colors[key] = picker
+	picker.color_changed.connect(func(color: Color) -> void: params.set_value(key, color))
+
+
 func _add_option(parent: Control, entry: Dictionary) -> void:
 	var key: String = entry.key
 	var row := HBoxContainer.new()
@@ -459,6 +509,8 @@ func _refresh_controls() -> void:
 		_checks[key].set_pressed_no_signal(params.values[key])
 	for key: String in _options:
 		_options[key].selected = params.values[key]
+	for key: String in _colors:
+		_colors[key].color = params.values[key]
 
 
 func _apply_everything() -> void:

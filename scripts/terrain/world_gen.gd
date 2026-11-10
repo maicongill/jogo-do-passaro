@@ -457,6 +457,11 @@ func height_from(x: float, z: float, w: PackedFloat32Array, offset: int) -> floa
 	return height
 
 
+## Quanto o ponto está no fundo de um vale da montanha, de 0 a 1. Lá cresce grama.
+func valley_at(x: float, z: float) -> float:
+	return _anomaly(_n_valley_spots, x, z, _valley_rate)
+
+
 ## Forma de uma anomalia, de 0 a 1. Junta as duas camadas: cada uma recebe a incidência que,
 ## somada à da outra, dá a incidência pedida.
 func _anomaly(layers: Array[FastNoiseLite], x: float, z: float, rate: float) -> float:

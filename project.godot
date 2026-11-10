@@ -27,3 +27,54 @@ window/stretch/aspect="expand"
 [rendering]
 
 rendering_device/driver.windows="d3d12"
+
+[shader_globals]
+
+cloud_coverage={
+"type": "float",
+"value": 0.45
+}
+cloud_speed={
+"type": "float",
+"value": 1.0
+}
+cloud_shadows={
+"type": "bool",
+"value": true
+}
+cloud_size={
+"type": "float",
+"value": 3000.0
+}
+cloud_height={
+"type": "float",
+"value": 1200.0
+}
+cloud_softness={
+"type": "float",
+"value": 0.04
+}
+cloud_variation={
+"type": "float",
+"value": 0.35
+}
+cloud_layer_weights={
+"type": "vec3",
+"value": Vector3(1, 0.4, 0.25)
+}
+cloud_layer_scales={
+"type": "vec2",
+"value": Vector2(2.7, 7.3)
+}
+cloud_noise_1={
+"type": "sampler2D",
+"value": "res://textures/nuvem_perlin_1.tres"
+}
+cloud_noise_2={
+"type": "sampler2D",
+"value": "res://textures/nuvem_perlin_2.tres"
+}
+cloud_noise_3={
+"type": "sampler2D",
+"value": "res://textures/nuvem_perlin_3.tres"
+}
