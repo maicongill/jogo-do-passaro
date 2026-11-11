@@ -458,3 +458,43 @@ Arquivos: `scripts/terrain/chunk_manager.gd`, `scripts/terrain/terrain_chunk.gd`
 ### 2026-11-11
 
 - Terreno com detalhe por distância e objetos nascendo como impostor (aprovados pelo usuário).
+
+---
+
+# Sessão Animador
+
+Esta parte descreve o que a sessão Animador fez: esqueletos e animações dos objetos do jogo no
+Blender, sempre seguindo a anatomia e o comportamento do bicho de verdade. Ela é atualizada só
+quando o usuário pede um commit.
+
+## Recursos atuais
+
+### Quero-quero: esqueleto e seis animações
+
+Arquivos: `fontes/quero_quero_anime/` (scripts `quero_quero_asa.py`, `quero_quero_rig.py`,
+`quero_quero_poses.py`, `quero_quero_anim.py`, `quero_quero_clips.py` e `quero_quero_animar.py`)
+e `models/quero_quero_anime.glb`. A descrição completa está no `LEIAME.md` da pasta.
+
+- **Referência:** vídeos de quero-quero de verdade, andando e decolando, analisados quadro a
+  quadro em `referencias/animacao_quero_quero.md`.
+- **Animações:** `parado` (respira e vira a cabeça em sacadas), `andando`, `decolando`, `voando`
+  (2,5 batidas por segundo), `planando` e `pousando`. Todas a 30 qps e sem deslocamento: o jogo
+  move o nó. No voo, o corpo fica 0,35 m acima da origem.
+- **Asa:** feita como no rig de asa do Auto-Rig Pro.
+  - É um braço com 34 penas soltas em três camadas: rêmiges, grandes coberteiras e pequenas
+    coberteiras.
+  - Cada pena tem um osso e é rígida.
+  - A asa fecha com a dobra em Z de um pássaro de verdade.
+- **Corpo:** sem bola de ombro, para a asa entrar lisa no corpo. O peito acompanha um pouco a
+  asa.
+- **Pescoço:** pesado ao longo do comprimento, com transições largas, para dobrar sem vincar. No
+  voo fica em S.
+- **Pernas:** IK nos pés, dedos que fecham no passo e se abrem antes de pisar.
+- **Esqueleto:** 95 ossos.
+
+## Registro
+
+### 2026-11-11
+
+- Esqueleto e seis animações do quero-quero, com a asa refeita em penas soltas e a malha do
+  modelo ajustada (sem bola de ombro, asa em três camadas de penas).
