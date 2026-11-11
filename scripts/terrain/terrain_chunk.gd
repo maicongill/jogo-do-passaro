@@ -4,6 +4,8 @@ extends Node3D
 
 var coord: Vector2i
 var version := -1
+## Nível de detalhe da malha (ChunkBuilder.LOD_COUNT): 0 é o completo.
+var lod := -1
 ## Bioma dominante e portas de rio, consultados pelos chunks ao lado e pelo menu.
 var biome := 0
 var ports: Array[Dictionary] = []
@@ -25,9 +27,12 @@ var _tier := PropLods.Tier.NEAR
 var _body: StaticBody3D = null
 
 
-func _init(chunk_coord: Vector2i, origin: Vector3) -> void:
+## `tier` é a distância com que os objetos nascem: o ChunkManager passa a mais simples e
+## depois sobe aos poucos até a certa.
+func _init(chunk_coord: Vector2i, origin: Vector3, tier := PropLods.Tier.NEAR) -> void:
 	coord = chunk_coord
 	position = origin
+	_tier = tier
 	add_child(_terrain)
 	add_child(_water)
 	_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -37,6 +42,7 @@ func apply(data: Dictionary, terrain_material: Material, water_material: Materia
 		lods: PropLods, prop_distance: float) -> void:
 	_lods = lods
 	version = data.version
+	lod = data.lod
 	biome = data.biome
 	ports = data.ports
 	_ground = data.ground
@@ -92,8 +98,15 @@ func _apply_props(kind: int, buffer: PackedFloat32Array, distance: float) -> voi
 func _show_tier(kind: int) -> void:
 	var instance := _props[kind]
 	instance.material_override = _lods.material_for(kind, _tier)
+	# Enquanto os atlas são gerados os objetos ficam escondidos: assim eles já aparecem como
+	# impostor, em vez de surgir com a malha completa e trocar logo depois.
+	instance.visible = not _lods.baking
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON \
 			if _lods.casts_shadow(_tier) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func prop_tier() -> int:
+	return _tier
 
 
 ## Troca o que os objetos do chunk desenham. As instâncias continuam as mesmas: só a malha e

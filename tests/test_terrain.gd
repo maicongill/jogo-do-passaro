@@ -12,6 +12,7 @@ func _init() -> void:
 	_test_biome_sizes(params)
 	_test_anomalies(params)
 	_test_seams(params)
+	_test_lods(params)
 	_test_order_independence(params)
 	_test_rivers(params)
 	_test_speed(params)
@@ -228,6 +229,38 @@ func _test_seams(params: TerrainParams) -> void:
 	world.dispose()
 
 
+## O chão com menos detalhe passa pelos mesmos pontos do completo, e a saia fica embaixo da
+## borda, sem cobrir o chão.
+func _test_lods(params: TerrainParams) -> void:
+	var values := params.values.duplicate()
+	values.rivers_on = false
+	var world := WorldGen.new(values, 1)
+	var n := world.chunk_res
+	var worst := 0.0
+	var skirt_ok := true
+	for z in range(-3, 3):
+		for x in range(-3, 3):
+			var full: PackedFloat32Array = ChunkBuilder.build(world, Vector2i(x * 7, z * 5)).ground
+			for lod in range(1, ChunkBuilder.LOD_COUNT):
+				var data := ChunkBuilder.build(world, Vector2i(x * 7, z * 5), lod)
+				var m: int = data.res
+				var ratio := n / m
+				var ground: PackedFloat32Array = data.ground
+				for j in m + 1:
+					for i in m + 1:
+						worst = maxf(worst, absf(ground[j * (m + 1) + i]
+								- full[j * ratio * (n + 1) + i * ratio]))
+				var vertices: PackedVector3Array = data.arrays[Mesh.ARRAY_VERTEX]
+				var ring := WorldGen.perimeter(m)
+				var base := (m + 1) * (m + 1)
+				skirt_ok = skirt_ok and vertices.size() == base + ring.size()
+				for r in ring.size():
+					skirt_ok = skirt_ok and vertices[base + r].y < vertices[ring[r]].y
+	_check(worst < 0.01, "chão com menos detalhe passa pelos mesmos pontos (erro %.4f)" % worst)
+	_check(skirt_ok, "saia da borda fica embaixo do chão")
+	world.dispose()
+
+
 ## Gerar em ordens diferentes tem que dar o mesmo chunk.
 func _test_order_independence(params: TerrainParams) -> void:
 	var a := WorldGen.new(params.values.duplicate(), 1)
@@ -398,4 +431,11 @@ func _test_speed(params: TerrainParams) -> void:
 			ChunkBuilder.build(world, Vector2i(x, z))
 			count += 1
 	print("  média por chunk: %.1f ms" % ((Time.get_ticks_usec() - start) / 1000.0 / count))
+	for lod in range(1, ChunkBuilder.LOD_COUNT):
+		start = Time.get_ticks_usec()
+		for z in range(-4, 4):
+			for x in range(-4, 4):
+				ChunkBuilder.build(world, Vector2i(x, z), lod)
+		print("  média por chunk no detalhe %d: %.1f ms"
+				% [lod, (Time.get_ticks_usec() - start) / 1000.0 / count])
 	world.dispose()

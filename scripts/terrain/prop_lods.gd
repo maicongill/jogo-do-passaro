@@ -14,6 +14,9 @@ var far_materials: Array[Material] = []
 var very_far_materials: Array[Material] = []
 ## Falso até os atlas ficarem prontos. Enquanto isso, tudo usa a malha normal.
 var ready := false
+## Verdadeiro enquanto os atlas são gerados. Sem GPU (headless) eles nunca ficam prontos, e
+## então isto fica falso e os objetos usam a malha normal.
+var baking := false
 
 
 func mesh_for(kind: int, tier: int) -> Mesh:

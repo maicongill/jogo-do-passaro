@@ -1,8 +1,9 @@
 // Grama pintada (guias/grama-pintada.md). Cada tufo é um cartão recortado em pincelada que
 // pega a cor e a luz do chão no ponto onde nasce, então ele sai do terreno sem emenda.
-// Instância: cor = cor do bioma na raiz (sRGB) e, no alfa, a marca de rio do chão;
-// INSTANCE_CUSTOM = normal do chão na raiz e, no w: desenho do atlas × 2 + 1 se for fundo de
-// vale, mais, na parte fracionária, quanto o chão é floresta (até 0.99 na floresta e vales).
+// A cor do chão na raiz vem pronta em `ground_colors`, um pixel por tufo, desenhado uma vez
+// por bloco com grass_ground_bake.gdshader: aqui a conta inteira rodaria em cada vértice, a
+// cada frame. INSTANCE_CUSTOM = normal do chão na raiz e, no w: desenho do atlas na parte
+// inteira e, na fracionária, quanto o chão é floresta (até 0.99 na floresta e vales).
 shader_type spatial;
 render_mode cull_disabled;
 
@@ -14,7 +15,11 @@ render_mode cull_disabled;
 #define TOON_RIM 0.12
 #include "res://shaders/toon_light.gdshaderinc"
 #include "res://shaders/clouds.gdshaderinc"
+// Só o terrain_hash e o terrain_noise, para o vento e a pisada.
 #include "res://shaders/terrain_color.gdshaderinc"
+
+// Cor do chão (rgb, linear) e quanto ele é gramado (a), na linha INSTANCE_ID / largura.
+uniform sampler2D ground_colors : filter_nearest;
 
 uniform sampler2D cards : filter_linear_mipmap, repeat_disable;
 uniform int variants = 4;
@@ -52,14 +57,12 @@ varying vec3 ground_normal;
 void vertex() {
 	vec3 root = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	ground_normal = normalize(INSTANCE_CUSTOM.xyz);
-	float packed = floor(INSTANCE_CUSTOM.w);
-	float forest = clamp((INSTANCE_CUSTOM.w - packed) / 0.99, 0.0, 1.0);
-	float variant = floor(packed * 0.5);
-	float valley = packed - variant * 2.0;
-	float grass;
-	// O tufo só existe onde há peso de grama, então meadow = 1. Na terra ele some.
-	root_color = terrain_ground_color(COLOR.rgb, COLOR.a, forest, valley, 1.0, false, root,
-			1.0 - ground_normal.y, grass);
+	float variant = floor(INSTANCE_CUSTOM.w);
+	float forest = clamp((INSTANCE_CUSTOM.w - variant) / 0.99, 0.0, 1.0);
+	int width = textureSize(ground_colors, 0).x;
+	vec4 ground = texelFetch(ground_colors, ivec2(INSTANCE_ID % width, INSTANCE_ID / width), 0);
+	root_color = ground.rgb;
+	float grass = ground.a;
 
 	vec3 camera = INV_VIEW_MATRIX[3].xyz;
 	float fade = 1.0 - smoothstep(grass_radius * 0.75, grass_radius, distance(root.xz, camera.xz));

@@ -36,8 +36,8 @@ var chunk_res: int
 var cell_size: float
 var sea_level: float
 var rivers: RiverNetwork = null
-## Índices da malha, iguais em todos os chunks.
-var grid_indices: PackedInt32Array
+## Índices da malha de cada nível de detalhe, com a saia, iguais em todos os chunks.
+var lod_indices: Array[PackedInt32Array] = []
 ## Quanto o relevo de cada bioma é suavizado, de 0 a 1.
 var biome_smooth: PackedFloat32Array
 
@@ -198,9 +198,19 @@ func _make_spots(salt: int, size: float, spread: float) -> Array[FastNoiseLite]:
 	]
 
 
+## Quadrados por lado no nível de detalhe `lod`.
+func lod_res(lod: int) -> int:
+	return maxi(chunk_res >> lod, 4)
+
+
 func _build_indices() -> void:
-	var n := chunk_res
-	grid_indices.resize(n * n * 6)
+	for lod in ChunkBuilder.LOD_COUNT:
+		lod_indices.append(_grid_indices(lod_res(lod)))
+
+
+static func _grid_indices(n: int) -> PackedInt32Array:
+	var indices := PackedInt32Array()
+	indices.resize(n * n * 6 + n * 4 * 6)
 	var k := 0
 	for j in n:
 		for i in n:
@@ -208,20 +218,49 @@ func _build_indices() -> void:
 			var c := a + n + 1
 			# Alternar a diagonal evita o serrilhado que uma diagonal só faz nas margens.
 			if (i + j) & 1 == 0:
-				grid_indices[k] = a
-				grid_indices[k + 1] = a + 1
-				grid_indices[k + 2] = c
-				grid_indices[k + 3] = a + 1
-				grid_indices[k + 4] = c + 1
-				grid_indices[k + 5] = c
+				indices[k] = a
+				indices[k + 1] = a + 1
+				indices[k + 2] = c
+				indices[k + 3] = a + 1
+				indices[k + 4] = c + 1
+				indices[k + 5] = c
 			else:
-				grid_indices[k] = a
-				grid_indices[k + 1] = a + 1
-				grid_indices[k + 2] = c + 1
-				grid_indices[k + 3] = a
-				grid_indices[k + 4] = c + 1
-				grid_indices[k + 5] = c
+				indices[k] = a
+				indices[k + 1] = a + 1
+				indices[k + 2] = c + 1
+				indices[k + 3] = a
+				indices[k + 4] = c + 1
+				indices[k + 5] = c
 			k += 6
+	# Parede da saia: a volta da borda roda de modo que a face da frente olha para fora.
+	var ring := perimeter(n)
+	var below := (n + 1) * (n + 1)
+	for r in ring.size():
+		var next := (r + 1) % ring.size()
+		indices[k] = ring[r]
+		indices[k + 1] = below + r
+		indices[k + 2] = ring[next]
+		indices[k + 3] = ring[next]
+		indices[k + 4] = below + r
+		indices[k + 5] = below + next
+		k += 6
+	return indices
+
+
+## Os vértices da borda de uma grade n × n, numa volta: +x em cima, +z na direita, -x
+## embaixo e -z na esquerda.
+static func perimeter(n: int) -> PackedInt32Array:
+	var row := n + 1
+	var ring := PackedInt32Array()
+	for i in n:
+		ring.append(i)
+	for j in n:
+		ring.append(j * row + n)
+	for i in range(n, 0, -1):
+		ring.append(n * row + i)
+	for j in range(n, 0, -1):
+		ring.append(j * row)
+	return ring
 
 
 ## WorldGen e RiverNetwork se referenciam: sem quebrar esse ciclo a memória nunca é liberada.

@@ -16,6 +16,13 @@ const LAKE_DEPTH := 4.0
 const SHOULDER_SLOPE := 0.7
 ## Faixa da margem, em vértices, sempre acima da água. A malha da água termina dentro dela.
 const BANK_VERTICES := 3.0
+## Níveis de detalhe do terreno: o nível k tem chunk_res / 2^k quadrados por lado. Os pontos
+## de cada nível são um subconjunto dos do nível de cima, então o relevo é o mesmo, só com
+## menos pontos.
+const LOD_COUNT := 3
+## Quanto a saia da borda desce, em passos da grade. Ela tapa a fresta entre dois chunks de
+## níveis diferentes, cujas bordas não têm os mesmos pontos.
+const SKIRT_STEPS := 3.0
 
 enum Prop { TREE, PINE, CACTUS, ROCK }
 const PROP_COUNT := 4
@@ -43,8 +50,8 @@ const VALLEY_COLOR := Color(0.3, 0.55, 0.22)
 const VALLEY_GRASS := Vector2(0.35, 0.7)
 
 
-static func build(world: WorldGen, coord: Vector2i) -> Dictionary:
-	var n := world.chunk_res
+static func build(world: WorldGen, coord: Vector2i, lod := 0) -> Dictionary:
+	var n := world.lod_res(lod)
 	var size := world.chunk_size
 	var step := size / n
 	var ox := coord.x * size
@@ -53,7 +60,8 @@ static func build(world: WorldGen, coord: Vector2i) -> Dictionary:
 	var g := n + 3
 	var pad := 1
 
-	var stride := WEIGHT_STRIDE
+	# Os nós dos pesos ficam no mesmo lugar do mundo em qualquer nível.
+	var stride := maxi(WEIGHT_STRIDE >> lod, 1)
 	var margin := 1
 	var nodes := n / stride + margin * 2 + 2
 	var node_step := step * stride
@@ -162,7 +170,8 @@ static func build(world: WorldGen, coord: Vector2i) -> Dictionary:
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_TEX_UV] = forest_uv
 	arrays[Mesh.ARRAY_TEX_UV2] = meadow
-	arrays[Mesh.ARRAY_INDEX] = world.grid_indices
+	_add_skirt(n, step, arrays)
+	arrays[Mesh.ARRAY_INDEX] = world.lod_indices[lod]
 
 	var dominant := 0
 	for b in WorldGen.BIOME_COUNT:
@@ -177,11 +186,36 @@ static func build(world: WorldGen, coord: Vector2i) -> Dictionary:
 		"grass": grass,
 		"res": n,
 		"step": step,
+		"lod": lod,
 		"biome": dominant,
 		"ports": ports,
-		"props": _place_props(world, coord, g, step, heights, normals, water, river_dist,
-				node_w, nodes, margin),
+		"props": _place_props(world, coord, n, g, step, heights, normals, water, river_dist,
+				node_w, nodes, margin, stride),
 	}
+
+
+## Saia em volta do chunk: uma cópia da borda, mais baixa, ligada a ela por uma parede
+## vertical voltada para fora. Ela só aparece pela fresta entre dois níveis de detalhe; no
+## resto fica escondida embaixo do chão do vizinho. Os vértices entram depois da grade, na
+## ordem de WorldGen.perimeter, e os índices da parede já estão em WorldGen.lod_indices.
+static func _add_skirt(n: int, step: float, arrays: Array) -> void:
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var uv2: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+	var drop := Vector3(0.0, step * SKIRT_STEPS, 0.0)
+	for index in WorldGen.perimeter(n):
+		vertices.append(vertices[index] - drop)
+		normals.append(normals[index])
+		colors.append(colors[index])
+		uv.append(uv[index])
+		uv2.append(uv2[index])
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uv
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2
 
 
 ## Mistura o relevo com uma versão borrada dele, na medida de cada bioma. O borrão é feito
@@ -562,13 +596,12 @@ static func _normals(n: int, g: int, step: float, heights: PackedFloat32Array) -
 ## Uma grade fixa no mundo com um sorteio por célula: o mesmo lugar sempre tem a mesma
 ## árvore, e a densidade vem dos pesos dos biomas, então ela cai junto na transição. Cada
 ## célula olha as vizinhas e desiste se um objeto mais importante ocupa o lugar dela.
-static func _place_props(world: WorldGen, coord: Vector2i, g: int, step: float,
+static func _place_props(world: WorldGen, coord: Vector2i, n: int, g: int, step: float,
 		heights: PackedFloat32Array, normals: PackedVector3Array, water: PackedFloat32Array,
 		river_dist: PackedFloat32Array, node_w: PackedFloat32Array, nodes: int,
-		margin: int) -> Array:
+		margin: int, stride: int) -> Array:
 	var p := world.p
 	var size := world.chunk_size
-	var n := world.chunk_res
 	var spacing := float(p.prop_spacing)
 	var trees_forest := float(p.trees_forest)
 	var trees_plains := float(p.trees_plains)
@@ -592,7 +625,7 @@ static func _place_props(world: WorldGen, coord: Vector2i, g: int, step: float,
 	var buffers: Array[PackedFloat32Array] = []
 	for k in PROP_COUNT:
 		buffers.append(PackedFloat32Array())
-	var node_step := step * WEIGHT_STRIDE
+	var node_step := step * stride
 	var chances := PackedFloat32Array()
 	chances.resize(PROP_COUNT)
 	for cz in range(floori(oz / spacing), ceili((oz + size) / spacing)):

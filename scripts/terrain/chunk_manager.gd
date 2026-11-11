@@ -1,7 +1,9 @@
 class_name ChunkManager
 extends Node3D
 ## Carrega e descarta chunks em volta do alvo. A geração roda no WorkerThreadPool e o
-## resultado entra na cena aos poucos, sempre do mais perto para o mais longe.
+## resultado entra na cena aos poucos, sempre do mais perto para o mais longe. O chão longe
+## usa menos detalhe (ChunkBuilder.LOD_COUNT), e os objetos nascem como impostor e sobem
+## para a malha aos poucos.
 
 const REGEN_DELAY := 0.25
 const COLLISION_RADIUS := 1
@@ -9,6 +11,11 @@ const MAP_SIZE := 160
 const MAP_UNITS_PER_PIXEL := 24.0
 const BIG_MAP_SIZE := 320
 const LOD_INTERVAL := 0.2
+## Quantos chunks por frame trocam os objetos por uma versão mais detalhada.
+const TIER_UPGRADES_PER_FRAME := 2
+## Um chunk só perde detalhe do chão depois de passar do limite por esta folga, em chunks:
+## assim andar em volta de um limite não fica regerando o mesmo chunk.
+const LOD_SLACK := 1.0
 ## Terra que aparece nas clareiras do gramado (terrain_color.gdshaderinc).
 const DIRT_TEXTURE := preload("res://textures/terra_pincelada.png")
 
@@ -41,6 +48,8 @@ var _prop_material := ShaderMaterial.new()
 var tier_counts := PackedInt32Array([0, 0, 0])
 var _lods := PropLods.new()
 var _lod_timer := 0.0
+## Chunks esperando para subir de distância, do mais perto para o mais longe: [chunk, tier].
+var _upgrades: Array = []
 var _leaves := FallingLeaves.new()
 var _grass := GrassField.new()
 var _sea := MeshInstance3D.new()
@@ -69,6 +78,7 @@ func setup(terrain_params: TerrainParams, target: Node3D) -> void:
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	_lods.meshes = PropMeshes.build_all(_prop_material)
 	var baker := ImpostorBaker.new()
+	_lods.baking = DisplayServer.get_name() != "headless"
 	add_child(baker)
 	baker.finished.connect(_on_impostors_ready.bind(baker))
 	baker.bake(_lods)
@@ -98,8 +108,19 @@ func setup(terrain_params: TerrainParams, target: Node3D) -> void:
 
 func _on_impostors_ready(baker: ImpostorBaker) -> void:
 	baker.queue_free()
+	_lods.baking = false
+	var start := _first_tier()
 	for chunk: TerrainChunk in chunks.values():
+		chunk.set_tier(start)
 		chunk.refresh_props()
+	_lod_timer = 0.0
+
+
+## Distância com que os objetos de um chunk novo nascem: a mais simples que existe agora.
+func _first_tier() -> int:
+	if params.b("impostors_on") and _lods.ready:
+		return PropLods.Tier.VERY_FAR
+	return PropLods.Tier.NEAR
 
 
 ## Decide a distância de cada chunk. Roda poucas vezes por segundo: chunk é grande e a
@@ -115,6 +136,8 @@ func _update_tiers(delta: float) -> void:
 	var far := params.f("lod_far")
 	var eye := camera.global_position
 	var half := world.chunk_size * 0.5
+	var gradual := use_impostors and _lods.ready
+	var waiting: Array = []
 	tier_counts.fill(0)
 	for chunk: TerrainChunk in chunks.values():
 		var center := chunk.position + Vector3(half, 0.0, half)
@@ -125,10 +148,26 @@ func _update_tiers(delta: float) -> void:
 			tier = PropLods.Tier.VERY_FAR
 		elif use_impostors and distance > near:
 			tier = PropLods.Tier.FAR
-		chunk.set_tier(tier)
+		# Perder detalhe é imediato; ganhar entra na fila, que anda alguns chunks por frame.
+		if gradual and tier < chunk.prop_tier():
+			waiting.append([distance, chunk, tier])
+		else:
+			chunk.set_tier(tier)
 		tier_counts[tier] += 1
+	waiting.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	_upgrades = waiting.map(func(entry: Array) -> Array: return [entry[1], entry[2]])
 	_leaves.update(chunks.values(), eye, world.chunk_size)
 	_grass.update(self, eye)
+
+
+func _apply_upgrades() -> void:
+	var budget := TIER_UPGRADES_PER_FRAME
+	while budget > 0 and not _upgrades.is_empty():
+		var entry: Array = _upgrades.pop_front()
+		if not is_instance_valid(entry[0]) or entry[0].is_queued_for_deletion():
+			continue
+		entry[0].set_tier(entry[1])
+		budget -= 1
 
 
 func _exit_tree() -> void:
@@ -233,6 +272,7 @@ func _process(_delta: float) -> void:
 	_update_sea()
 	_update_map()
 	_update_tiers(_delta)
+	_apply_upgrades()
 	if _tasks.is_empty() and _map_task < 0:
 		_dispose_retired()
 	if _debug_dirty:
@@ -244,6 +284,21 @@ func _clear_chunks() -> void:
 	for chunk: TerrainChunk in chunks.values():
 		chunk.queue_free()
 	chunks.clear()
+	_upgrades.clear()
+
+
+## Nível de detalhe do chão que este chunk quer, pela distância ao chunk do alvo. `slack`
+## aproxima o chunk, em chunks. O detalhe completo cobre sempre o raio da grama, que lê a
+## malha do chão.
+func _wanted_lod(coord: Vector2i, slack := 0.0) -> int:
+	var size := world.chunk_size
+	var distance := (Vector2(coord - _center).length() - slack) * size
+	var full := maxf(params.f("terrain_lod_mid"), params.f("grass_radius") + size * 1.5)
+	if distance <= full:
+		return 0
+	if distance <= maxf(params.f("terrain_lod_low"), full):
+		return 1
+	return ChunkBuilder.LOD_COUNT - 1
 
 
 ## Lista o que falta dentro do raio, por distância, e descarta o que ficou longe demais.
@@ -268,7 +323,11 @@ func _refresh_queue() -> void:
 				continue
 			var coord := _center + Vector2i(dx, dz)
 			var chunk: TerrainChunk = chunks.get(coord)
-			if (chunk == null or chunk.version != _version) and not _tasks.has(coord):
+			if _tasks.has(coord):
+				continue
+			# Um chunk no nível errado continua na tela até o novo ficar pronto.
+			if chunk == null or chunk.version != _version or chunk.lod > _wanted_lod(coord) \
+					or chunk.lod < _wanted_lod(coord, -LOD_SLACK):
 				_queue.append(coord)
 	var center := _center
 	_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
@@ -279,11 +338,12 @@ func _dispatch() -> void:
 	var limit := params.i("max_jobs")
 	while _tasks.size() < limit and not _queue.is_empty():
 		var coord: Vector2i = _queue.pop_back()
-		_tasks[coord] = WorkerThreadPool.add_task(_build_job.bind(world, coord))
+		_tasks[coord] = WorkerThreadPool.add_task(_build_job.bind(world, coord,
+				_wanted_lod(coord)))
 
 
-func _build_job(generator: WorldGen, coord: Vector2i) -> void:
-	var data := ChunkBuilder.build(generator, coord)
+func _build_job(generator: WorldGen, coord: Vector2i, lod: int) -> void:
+	var data := ChunkBuilder.build(generator, coord, lod)
 	_done_mutex.lock()
 	_done.append(data)
 	_done_mutex.unlock()
@@ -318,9 +378,13 @@ func _apply(data: Dictionary) -> void:
 	var chunk: TerrainChunk = chunks.get(coord)
 	if chunk == null:
 		var size := world.chunk_size
-		chunk = TerrainChunk.new(coord, Vector3(coord.x * size, 0.0, coord.y * size))
+		chunk = TerrainChunk.new(coord, Vector3(coord.x * size, 0.0, coord.y * size),
+				_first_tier())
 		add_child(chunk)
 		chunks[coord] = chunk
+	# O alvo chegou perto enquanto o chunk era gerado: ele volta para a fila com mais detalhe.
+	if data.lod > _wanted_lod(coord):
+		_queue_dirty = true
 	chunk.apply(data, _terrain_material, _water_material, _lods, params.f("prop_distance"))
 	chunk.set_collision(maxi(absi(offset.x), absi(offset.y)) <= COLLISION_RADIUS)
 	_debug_dirty = true

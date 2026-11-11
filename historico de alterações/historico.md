@@ -1,0 +1,460 @@
+# Histórico de alterações (sessão Design)
+
+Este documento descreve as mecânicas e os recursos visuais que a sessão Design adicionou ao jogo.
+Ele é atualizado a cada commit dessa sessão: quando algo daqui muda, a descrição é corrigida e a
+mudança entra no registro do fim. O terreno, os rios, os impostores, o menu e o jogador de teste
+são da sessão Terreno e ficam na parte dela, no fim deste documento.
+
+## Recursos atuais
+
+### Luz toon
+
+Arquivo: `shaders/toon_light.gdshaderinc`. É a luz comum do terreno, das rochas, dos troncos e da
+grama. Cada material inclui o arquivo e chama `toon_light()` dentro de `light()`.
+
+- A sombra própria é um degrau curto, num tom frio e lavanda da própria cor, nunca cinza.
+- A sombra projetada fica um degrau mais escura que a sombra própria.
+- O brilho é grande e de borda macia, só onde a luz bate em cheio.
+- O rim é fino e claro, no contorno do lado iluminado.
+- Do lado da sombra, a borda recebe uma luz rebatida fraca.
+- Cada shader ajusta os valores com `#define` antes de incluir o arquivo (`TOON_SHADE`,
+  `TOON_HIGHLIGHT`, `TOON_RIM` e outros).
+
+Menu: Visual > Luz (altura, direção e força do sol, luz ambiente, distância da sombra).
+
+### Contorno
+
+Arquivo: `shaders/outline_post.gdshader`, montado em `scripts/terrain_demo.gd`
+(`_build_outline`).
+
+- É um pós-processamento: um quadrado preso à câmera lê a profundidade e a normal da tela.
+- Desenha linha na silhueta, onde o vizinho está bem mais longe, e na quina, onde a normal vira
+  de repente.
+- A linha usa a cor do objeto escurecida e puxada para roxo escuro, nunca preto chapado.
+- Afina e some com a distância (60 a 220 m).
+- Os materiais marcam na rugosidade o que o contorno deve pular:
+  - 0,5 marca vegetação (árvores e grama);
+  - 0,25 marca peças que nunca levam contorno (o cacto).
+
+Menu: Visual > Contorno.
+- "Espessura do contorno": 0 desliga e tira o custo.
+- "Contorno em árvores e grama".
+
+### Céu anime
+
+Arquivo: `shaders/sky_anime.gdshader`, montado em `_build_environment` de
+`scripts/terrain_demo.gd`.
+
+- Degradê do topo para o horizonte, com uma curva ajustável.
+- Disco do sol e halo em volta.
+- As nuvens só aparecem na tela, não no reflexo. Por isso o reflexo usa uma resolução pequena
+  (64).
+
+### Nuvens com sombra no chão
+
+Arquivos:
+- `shaders/clouds.gdshaderinc`;
+- as imagens `textures/nuvem_perlin_1.tres`, `nuvem_perlin_2.tres` e `nuvem_perlin_3.tres`;
+- as globais em `project.godot > [shader_globals]`;
+- a parte de script em `_apply_clouds` de `scripts/terrain_demo.gd`.
+
+Como funcionam:
+- As nuvens ficam numa camada plana, na altura do menu.
+- A forma soma três imagens de ruído Perlin sem emenda:
+  - a grande dá o formato da nuvem;
+  - a média quebra o contorno;
+  - a pequena deixa a borda fofa.
+- Cada imagem é lida girada num ângulo diferente, e a grande é lida duas vezes. Um ruído de
+  região bem maior deixa umas áreas mais carregadas e outras limpas. Isso evita fileiras e
+  repetição.
+- No céu, a nuvem é pintada com quatro cores: luz, base, meia sombra e sombra. A luz vem da
+  diferença de densidade na direção do sol, com ruído para dar o aspecto fofo.
+- No chão, o ponto da camada é achado na direção do sol. Como o céu e o chão leem a mesma
+  densidade, a sombra cai embaixo da nuvem que aparece no céu.
+- A sombra multiplica a sombra projetada, e a luz toon recorta o resultado no mesmo degrau. Ela
+  aparece no terreno, nas rochas, nos troncos, na grama, nas copas, nos impostores e no cacto.
+
+Menu: Visual > Nuvens.
+- Formato:
+  - quantidade;
+  - tamanho das nuvens (300 a 12.000 m);
+  - altura;
+  - velocidade;
+  - suavidade da borda;
+  - variação entre regiões.
+- Camadas: peso das imagens grande, média e pequena, e quantas vezes a média e a pequena se
+  repetem.
+- Pintura do céu:
+  - as quatro cores;
+  - onde começa cada faixa e a largura da passagem entre elas;
+  - deslocamento da luz e contraste;
+  - escuro do miolo;
+  - quantidade e tamanho do ruído.
+- Sombra:
+  - "Sombra no chão" liga e desliga;
+  - "Tamanho da sombra" de 0,3 a 2, com 1 igual à nuvem.
+
+### Modelos anime feitos no Blender
+
+Cada modelo tem uma pasta em `fontes/` com os scripts que geram, calculam o AO e exportam, e o
+`.blend`. Todos seguem o mesmo estilo:
+- formas grandes e claras;
+- cor em rampa de degraus (Shader to RGB e Color Ramp constante), com a sombra no mesmo matiz,
+  puxada para o frio;
+- AO calculado por raios e gravado na cor de vértice, que vai para o glb como `COLOR_0`.
+
+A sessão Vegetação é quem coloca os modelos no mapa.
+
+| Modelo | Arquivo no jogo | Fonte | O que é |
+|---|---|---|---|
+| Árvore | `models/arvore_anime.glb` | `fontes/arvore_anime/` | Galhos em malha e copa em tufos de cartões com alpha, com a normal de esfera por tufo. |
+| Pinheiro | `models/pinheiro_anime.glb` | `fontes/pinheiro_anime/` | Mesma técnica da árvore, com cartões de agulhas. |
+| Pedras | `models/pedras_anime.glb` | `fontes/pedras_anime/` | Três pedras facetadas encostadas, com chanfro fino e AO por face. |
+| Cacto | `models/cacto_anime.glb` | `fontes/cacto_anime/` | Saguaro de 10 gomos, dois braços e um broto, com espinhos em tufos e uma flor rosa no topo. |
+
+Detalhes no jogo:
+- **Tronco da árvore:** marrom pastel e claro, `Color(0.66, 0.53, 0.43)`, no `TREE` de
+  `scripts/terrain/prop_meshes.gd`. O pinheiro continua com o tronco escuro.
+- **Cacto:**
+  - Tem shader próprio, `shaders/prop_cactus.gdshader`, que repete o material do Blender:
+    - cada peça (corpo, espinhos, flor e miolo) tem a própria rampa em degraus;
+    - o AO segue a mesma curva do Blender, elevado à força da peça e esticado de 0,45 a 1;
+    - não tem brilho nem rim;
+    - desenha os dois lados, para os espinhos aparecerem também de trás.
+  - `PropMeshes._merged` grava a peça no UV.x da malha.
+  - O impostor de longe ainda usa a luz de dois tons comum.
+
+## Registro
+
+### 2026-11-10
+
+- **Commit `ac669f4`:**
+  - Árvore, pinheiro e monte de pedras anime.
+  - Luz toon comum.
+  - Contorno em pós-processamento, com espessura e opção de pular a vegetação.
+  - Tronco da árvore em marrom pastel.
+  - Céu anime.
+  - Nuvens de três imagens Perlin com quatro cores, sombra no chão e todos os ajustes no menu.
+- **Commit `0b7ad05`:**
+  - Cacto anime no Blender, exportado para `models/`.
+  - Opção "Tamanho das nuvens" com faixa maior (300 a 12.000 m).
+  - Nova opção "Tamanho da sombra".
+- **Commit `0499b2d`:** shader próprio do cacto (`prop_cactus`), com as rampas e o AO do
+  Blender, no lugar do `prop_toon`.
+- **Criação deste documento.**
+
+---
+
+# Sessão Terreno
+
+Esta parte descreve as mecânicas e os recursos que a sessão Terreno adicionou: o mundo
+procedural, os biomas, as anomalias, os rios, o carregamento por chunks, os impostores, o menu
+lateral, o mapa, o jogador e a câmera de teste. Ela é atualizada só quando o usuário pede um
+commit: o que mudou é corrigido aqui e entra no registro do fim.
+
+A vegetação (grama, folhas caindo, terra nas clareiras, variedade dos objetos) é da sessão
+Vegetação, e a luz, o contorno, o céu e as nuvens são da sessão Design.
+
+## Recursos atuais
+
+### Mundo determinístico
+
+Arquivo: `scripts/terrain/world_gen.gd`.
+
+- O mundo é uma função pura da seed e dos parâmetros. A ordem em que os chunks são gerados não
+  muda nada, e o mesmo lugar sempre sai igual.
+- Toda a aleatoriedade passa por um hash inteiro estável (`hash_int`).
+- Qualquer mudança no menu gera um novo `WorldGen`. Os chunks antigos ficam na tela até os novos
+  ficarem prontos, e o mundo velho só é liberado quando nenhuma thread usa mais ele.
+
+### Biomas e sinergia
+
+Cinco biomas: planície, floresta, montanha, mar e deserto.
+
+- O mapa é dividido em regiões. Cada região é uma célula com um ponto sorteado dentro dela
+  (irregularidade ajustável), e a borda entre regiões é distorcida por ruído.
+- Um ruído Perlin de clima diz quanto cada bioma combina com a região. A quantidade de cada
+  bioma pesa nessa escolha.
+- **Sinergia:** cada par de biomas tem uma afinidade de 0 a 1 (por exemplo, deserto + mar 1,0 e
+  deserto + montanha 0). Em três passadas, cada região olha as oito vizinhas e pode trocar para
+  o bioma que combina melhor. Só metade das regiões muda por passada, para duas não ficarem
+  trocando entre si.
+- **Bioma tampão:** na última passada, uma região que ainda encosta num vizinho incompatível
+  (afinidade abaixo de 0,15) vira o bioma que melhor faz a ponte entre os dois.
+- **Tamanho de cada bioma:** cada bioma tem um multiplicador de 0,25 a 10. Uma região grande
+  ocupa o lugar das vizinhas.
+- A transição entre biomas é uma mistura de pesos que soma 1, com largura ajustável.
+
+### Relevo
+
+- Cada bioma tem a própria forma:
+  - planície e floresta baixas e onduladas;
+  - montanha com picos agudos (ruído ridged com agudeza e frequência próprias);
+  - mar abaixo do nível da água, com profundidade ajustável;
+  - deserto com dunas.
+- O ruído do relevo é Perlin com oitavas, lacunaridade e ganho no menu.
+- **Suavização** (`_apply_smoothing` em `scripts/terrain/chunk_builder.gd`):
+  - mistura o relevo com uma versão borrada dele, na medida de cada bioma;
+  - o raio vai até 400 m;
+  - o borrão é feito numa grade que engrossa junto com o raio, então o custo quase não muda;
+  - a grade é presa ao mundo, então a borda entre chunks continua batendo.
+- O fundo dos vales da montanha vira gramado, e a cor e a grama de lá seguem a floresta.
+
+### Anomalias
+
+Manchas de relevo diferente dentro de um bioma:
+- **Morros** na planície e na floresta;
+- **Vales** na montanha;
+- **Ilhas** no mar.
+
+Como funcionam:
+- Só o topo de um ruído Perlin vira relevo. Como o ruído segue quase uma curva normal (desvio
+  medido de 0,23), a incidência é um corte por quantil: incidência 0,3 quer dizer cerca de 30%
+  do bioma dentro de alguma mancha.
+- A forma sobe aos poucos até o ponto mais forte do ruído, em cúpula, e não vira uma mesa.
+- Cada anomalia tem duas camadas, uma de manchas maiores e outra de menores. A "Variação de
+  tamanho" afasta as duas: com 0 são iguais; com 1 uma tem o dobro e a outra a metade.
+- As anomalias aparecem no mapa, cada uma com a sua cor.
+
+Menu: Anomalias, com incidência, tamanho, variação de tamanho e altura (ou profundidade) de cada
+uma.
+
+### Rios e lagos (desligados por padrão)
+
+Arquivo: `scripts/terrain/river_network.gd`. A escavação e a água estão em
+`scripts/terrain/chunk_builder.gd`. A opção "Gerar rios" começa desligada.
+
+- **Nascentes só nas montanhas.** Cada uma procura um destino (mar ou lago) pelo grafo de
+  regiões.
+- **Campo de escoamento comum:** dois rios que se encontram viram um só, com a largura somada,
+  em vez de se cruzarem.
+- **Pesos do curso:** a nota de cada caminho junta rios mais compridos, seguir o declive, evitar
+  cristas e um pouco de acaso.
+- **Ramificações:** com uma chance e uma diferença de nota aceita, o rio se divide abaixo de uma
+  altitude máxima. Braços quase paralelos não contam.
+- **Busca pelo fundo do vale:** o rio procura, em faixas para os lados, o caminho mais baixo, e
+  evita subidas.
+- **Física:** a profundidade do canal vem da fórmula de Manning. A largura cresce pelo caminho,
+  da nascente até a largura máxima.
+- **Declives e cachoeiras:** onde o terreno cai mais que o declive máximo, o rio vira uma queda,
+  com um poço no pé.
+- **Lagos de cachoeira:** no pé da queda forma-se um lago, se o terreno em volta for plano o
+  bastante. O tamanho segue a largura do rio.
+- **Lagos soltos**, com densidade e raio próprios.
+- **Interferência no terreno:** quanto o rio cava o vale e rompe cristas.
+
+Ligação entre chunks:
+- Cada chunk tem um plano leve (`ChunkPlan`), que existe mesmo sem o chunk estar carregado. Ele
+  guarda os trechos de rio, as cachoeiras e as portas por onde o rio cruza a borda.
+- Antes de gerar a malha, o chunk lê o próprio plano e o dos vizinhos. Assim o vale e a margem
+  continuam sem emenda na borda.
+
+Água:
+- A água de rios e lagos é uma grade como o terreno. A margem nasce onde ela afunda no barranco,
+  e dois rios que se juntam viram uma superfície só.
+- `shaders/water_toon.gdshader` pinta faixas de cor pela profundidade e espuma dura na margem. A
+  inclinação da água vira corredeira e, na parede, cachoeira.
+
+Limitações conhecidas: com os rios ligados ainda há quinas e cortes no terreno em alguns lugares.
+
+### Carregamento por chunks
+
+Arquivos: `scripts/terrain/chunk_manager.gd` e `scripts/terrain/terrain_chunk.gd`.
+
+- Os chunks em volta do jogador são carregados por distância, do mais perto para o mais longe.
+  Raio padrão de 24 chunks, até 48.
+- A geração roda no `WorkerThreadPool`, com threads ajustáveis. O resultado entra na cena
+  aos poucos, alguns chunks por frame.
+- Ao sair do raio mais a margem de descarte, o chunk é descartado.
+- Os pesos dos biomas são calculados a cada 4 vértices e interpolados. A grade é alinhada ao
+  mundo, por isso as bordas batem.
+- **Colisão** só nos chunks em volta do jogador. O jogador espera o chão ter colisão antes de cair.
+- A névoa começa numa fração da distância carregada e esconde a borda do mundo.
+
+### Objetos no mapa e impostores
+
+Posição dos objetos (`_place_props` em `scripts/terrain/chunk_builder.gd`):
+- Uma grade fixa no mundo, com um sorteio por célula. O mesmo lugar sempre tem a mesma árvore.
+- A densidade vem dos pesos dos biomas, então ela cai junto na transição.
+- Cada objeto ocupa um raio no chão. Quando dois disputam o lugar, o mais importante fica.
+- A pedra acompanha só parte da inclinação e afunda o que sobra de vão.
+
+Impostores (`scripts/terrain/impostor_baker.gd`, `scripts/terrain/prop_lods.gd`,
+`shaders/impostor.gdshader`):
+- **Octaédricos de hemisfério:** cada atlas guarda o objeto visto de 8 × 8 direções de cima,
+  em quadros de 128 px, com cor e normal.
+- Os atlas são gerados ao abrir o jogo, numa única renderização: cada cópia do objeto é girada
+  e posta na sua célula, diante de uma câmera ortográfica.
+- As normais do atlas mantêm a sombra toon igual à da malha. A folhagem usa a mesma rampa de luz,
+  e o cacto continua sem contorno.
+- O nível de detalhe do atlas é calculado à mão, porque o modo de compatibilidade não tem
+  `textureQueryLod`. Isso impede o objeto de sumir ao longe.
+- **Três distâncias** (`PropLods.Tier`), decididas por chunk cinco vezes por segundo:
+  - **perto** (até 80 m): malha normal;
+  - **longe** (até 160 m): impostor com sombra, misturando as três vistas vizinhas;
+  - **muito longe** (até 1.600 m): impostor sem sombra e com uma vista só.
+- Trocar de distância só troca a malha e o material das instâncias, então é barato.
+
+Menu: Vegetação > Distâncias.
+
+### Menu lateral
+
+Arquivo: `scripts/ui/control_panel.gd`. Os parâmetros ficam em
+`scripts/terrain/terrain_params.gd`.
+
+- O menu é montado a partir de `TerrainParams.schema()`: um parâmetro novo só precisa de uma
+  linha lá.
+- Duas abas, Terreno e Vegetação. Os grupos aceitam um nível de submenu ("Relevo/Montanha").
+- Cada parâmetro diz o que fazer quando muda: regerar o mundo, refazer tudo, só mudar o
+  carregamento, aplicar na hora ou ser lido a cada frame.
+- Mudanças seguidas de um slider são agrupadas antes de regerar.
+- Botões: Nova seed, Padrões, Salvar e Carregar. O salvo fica em
+  `user://terreno_parametros.cfg` e volta ao abrir o jogo.
+- Teleporte para cada bioma, com um botão na cor dele, e para a cachoeira mais próxima.
+- Legenda de teclas.
+- Informações:
+  - FPS e tempo de GPU;
+  - quantos chunks estão em cada distância;
+  - bioma do chunk atual e dos vizinhos, e por onde o rio entra e sai.
+- Tab esconde o menu.
+
+Depuração:
+- contorno dos chunks;
+- rota dos rios;
+- linhas de topografia em `shaders/terrain_toon.gdshader`, com intervalo ajustável e uma linha
+  mais grossa a cada cinco.
+
+### Mapa
+
+- Minimapa no menu, com os biomas, as anomalias e os rios nas cores do mapa, gerado numa thread.
+- Clicar amplia o mapa por cima de tudo. A roda muda a escala e outro clique fecha.
+- A seta do jogador gira junto com a câmera.
+
+### Jogador e câmera de teste
+
+Arquivos: `scripts/test_player.gd` e `scripts/orbit_camera.gd`.
+
+- WASD anda, Shift corre, Espaço pula.
+- F liga o voo sem colisão: Espaço sobe e Ctrl desce.
+- R volta ao início.
+- A câmera tem três modos: terceira pessoa, primeira pessoa e vista de cima. O menu ajusta
+  distância, altura, campo de visão, sensibilidade, suavização e alcance de desenho.
+- Segurar o botão direito gira a câmera, e a roda dá zoom.
+- A roda só conta ao apertar, e não conta com o mouse em cima do menu ou do mapa.
+
+### Testes
+
+Arquivo: `tests/test_terrain.gd`. Testa:
+- a distribuição dos biomas e o tamanho de cada um;
+- as anomalias;
+- a emenda entre chunks;
+- a independência da ordem de geração;
+- os rios;
+- a velocidade de geração.
+
+### Capturas de tela
+
+A pasta `registro/` guarda os prints de cada mudança, numerados em ordem.
+
+## Registro
+
+### 2026-11-06
+
+- **Commit `feb1cf2`:**
+  - Terreno procedural com chunks e Perlin.
+  - Cinco biomas e sinergia.
+  - Primeira versão dos rios.
+  - Menu lateral, jogador e câmera de teste.
+  - Pasta `registro/`.
+- **Commit `97d50f1`:**
+  - Rios com física, bifurcações, cachoeiras e lagos de cachoeira.
+  - Submenus por bioma.
+  - Suavização do relevo.
+  - Teleporte, legenda de teclas e mapa ampliado.
+  - Parâmetros salvos em disco.
+- **Commit `31c7a98`:**
+  - Pesos no curso dos rios e prioridade para os mais compridos.
+  - Impostores octaédricos em três distâncias.
+  - Raio de carregamento três vezes maior.
+
+### 2026-11-07
+
+- **Commit `c330efb`:**
+  - Correções nas cachoeiras, na água e nas margens.
+  - Correções nos impostores.
+  - Rios desligados por padrão.
+  - Tamanho de cada bioma.
+- **Commit `a88914e`:**
+  - Anomalias: morros, vales e ilhas, com variação de tamanho, também no mapa.
+  - Linhas de topografia.
+  - Suavização até 400 m.
+  - A seta do mapa gira com a câmera.
+- **Commit `20b6067`:** a roda do mouse não mexe na câmera sobre o menu e o mapa.
+
+### 2026-11-10
+
+- **Commit `e8bb1a1`:** o contorno desenha só a linha e vai antes da água. Ele repintava a tela
+  com a imagem de antes da água, e o mar ficava transparente.
+- **Criação desta parte do documento.**
+
+---
+
+# Sessão Otimização
+
+Esta parte registra o que a sessão Otimização já otimizou, para não repetir o trabalho. Cada item
+entra aqui depois que o usuário aprova o resultado.
+
+## Itens otimizados
+
+### Grama: cor do chão calculada uma vez por bloco
+
+Arquivos: `scripts/terrain/grass_field.gd`, `shaders/grass.gdshader` e o novo
+`shaders/grass_ground_bake.gdshader`.
+
+- Antes, cada vértice de cada tufo rodava a conta inteira da cor do chão
+  (`terrain_ground_color`, com vários ruídos), a cada frame. Eram cerca de 247 mil tufos e 3
+  milhões de vértices nas opções do usuário.
+- Agora cada bloco de grama desenha essa conta uma vez numa SubViewport pequena, um pixel por
+  tufo. O `grass.gdshader` só lê o pixel do próprio tufo pelo `INSTANCE_ID`.
+- Os sliders de cor do chão redesenham só essas imagens, sem refazer os tufos.
+- A pisada só é enviada aos blocos perto do jogador.
+- Resultado: imagem igual (diferença média de 0,05 em 255) e tempo de GPU 50% menor no teste. O
+  tempo de carregamento ficou igual ao de antes.
+
+### Terreno com detalhe por distância
+
+Arquivos: `scripts/terrain/chunk_builder.gd`, `scripts/terrain/world_gen.gd`,
+`scripts/terrain/chunk_manager.gd`, `scripts/terrain/terrain_chunk.gd` e
+`scripts/terrain/terrain_params.gd`.
+
+- O chão tem 3 níveis de detalhe (`ChunkBuilder.LOD_COUNT`): completo perto, metade dos pontos
+  na média distância e um quarto longe. Os níveis simples passam pelos mesmos pontos do completo,
+  então o relevo é o mesmo.
+- O detalhe completo cobre sempre o raio da grama, que lê a malha do chão.
+- Cada chunk tem uma saia na borda, escondida embaixo do chão do vizinho, que tapa a fresta entre
+  níveis diferentes.
+- O chunk no nível antigo fica na tela até o novo ficar pronto. Perder detalhe tem uma folga de 1
+  chunk, para não regerar o mesmo chunk ao andar em volta de um limite.
+- Menu: Mundo > Carregamento > "Detalhe total do chão até" (400 m) e "Detalhe médio do chão até"
+  (800 m).
+- Resultado nas opções do usuário: de 3,1 milhões para 711 mil triângulos no chão, mundo todo
+  carregado em 11,8 s em vez de 18,5 s, imagem igual (diferença média de 0,17 em 255).
+
+### Objetos nascem como impostor
+
+Arquivos: `scripts/terrain/chunk_manager.gd`, `scripts/terrain/terrain_chunk.gd` e
+`scripts/terrain/prop_lods.gd`.
+
+- Os objetos de um chunk novo aparecem como impostor e sobem para a versão certa aos poucos,
+  2 chunks por frame, do mais perto para o mais longe. Perder detalhe continua imediato.
+- Enquanto os atlas dos impostores são gerados, na abertura do jogo, os objetos ficam escondidos.
+
+## Registro
+
+### 2026-11-10
+
+- Grama otimizada (aprovada pelo usuário).
+
+### 2026-11-11
+
+- Terreno com detalhe por distância e objetos nascendo como impostor (aprovados pelo usuário).

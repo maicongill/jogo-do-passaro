@@ -4,6 +4,11 @@ extends Node3D
 ## dividido em blocos de 16 m, e cada bloco é um MultiMesh gerado numa thread. Os blocos
 ## entram e saem conforme a câmera anda; a cor e a luz vêm do chão, no shader.
 ##
+## A cor do chão na raiz de cada tufo é desenhada uma vez por bloco, numa SubViewport com um
+## pixel por tufo (grass_ground_bake.gdshader), e a grama só lê o pixel. Calcular no
+## grass.gdshader repetiria a conta em cada vértice a cada frame, e calcular em GDScript
+## tomaria as threads que geram os chunks. Cada bloco tem então a própria cópia do material.
+##
 ## A densidade segue um ruído grande: em parte a grama é cheia, em parte fica rala ou abre
 ## clareiras. `_large` é uma cópia exata do `terrain_large` de shaders/terrain_color.gdshaderinc.
 ##
@@ -28,8 +33,25 @@ const TRAMPLE_POINTS := 24
 const TRAMPLE_SPACING := 0.7
 ## Dos pés até o centro da cápsula do jogador.
 const FEET_OFFSET := 0.9
+## Largura da imagem de cor dos tufos: o tufo k fica na coluna k % largura, linha k / largura.
+const BAKE_WIDTH := 64
+## Uniformes do material da grama que valem para todos os blocos. A pisada fica de fora: só
+## os blocos perto do jogador recebem.
+const SHARED_UNIFORMS := ["grass_radius", "wind_strength", "wind_speed", "base_shade_plains",
+		"tip_brightness_plains", "base_shade_forest", "tip_brightness_forest", "trample_flatten"]
+## Uniformes do terreno que decidem a cor do chão.
+const GROUND_UNIFORMS := ["sea_level", "snow_line", "rock_slope", "sand_height",
+		"detail_plains", "detail_forest", "detail_size_plains", "detail_size_forest",
+		"dirt_plains", "dirt_forest", "clearing_plains", "full_plains", "clearing_forest",
+		"full_forest", "clearing_size_plains", "clearing_size_forest", "dirt_edge",
+		"dirt_softness"]
 
+## Modelo dos materiais dos blocos: cada bloco usa uma cópia, com a própria imagem de cor.
 var _material := ShaderMaterial.new()
+## Modelo do material que desenha a cor dos tufos de um bloco.
+var _bake_material := ShaderMaterial.new()
+## Blocos que receberam a pisada, para zerar quando o jogador se afasta.
+var _trampled: Dictionary = {}
 var _mesh: ArrayMesh
 var _blocks: Dictionary = {}
 var _tasks: Dictionary = {}
@@ -55,6 +77,7 @@ func setup(player: Node3D) -> void:
 	_material.shader = preload("res://shaders/grass.gdshader")
 	_material.set_shader_parameter("cards", _card_atlas())
 	_material.set_shader_parameter("variants", VARIANTS)
+	_bake_material.shader = preload("res://shaders/grass_ground_bake.gdshader")
 
 
 func _exit_tree() -> void:
@@ -62,14 +85,22 @@ func _exit_tree() -> void:
 		WorkerThreadPool.wait_for_task_completion(_tasks[key].task)
 
 
-## Copia do material do terreno o que decide a cor do chão, para a grama bater com ele.
+## Copia do material do terreno o que decide a cor do chão, para a grama bater com ele. Se
+## mudou, a cor dos blocos é desenhada de novo, sem refazer os tufos.
 func match_ground(terrain_material: ShaderMaterial) -> void:
-	for name in ["sea_level", "snow_line", "rock_slope", "sand_height", "detail_plains",
-			"detail_forest", "detail_size_plains", "detail_size_forest", "dirt_plains",
-			"dirt_forest", "clearing_plains", "full_plains", "clearing_forest", "full_forest",
-			"clearing_size_plains", "clearing_size_forest",
-			"dirt_edge", "dirt_softness"]:
-		_material.set_shader_parameter(name, terrain_material.get_shader_parameter(name))
+	var changed := false
+	for name: String in GROUND_UNIFORMS:
+		var value: Variant = terrain_material.get_shader_parameter(name)
+		if _bake_material.get_shader_parameter(name) != value:
+			_bake_material.set_shader_parameter(name, value)
+			changed = true
+	if not changed:
+		return
+	for block: Dictionary in _blocks.values():
+		if block.has("viewport"):
+			for name: String in GROUND_UNIFORMS:
+				block.bake.set_shader_parameter(name, _bake_material.get_shader_parameter(name))
+			block.viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 func configure(params: TerrainParams, seed_value: int) -> void:
@@ -87,6 +118,9 @@ func configure(params: TerrainParams, seed_value: int) -> void:
 	_trample_on = params.b("grass_trample_on")
 	_trample_time = params.f("grass_trample_time")
 	_material.set_shader_parameter("trample_flatten", params.f("grass_trample_flatten"))
+	for block: Dictionary in _blocks.values():
+		for name: String in SHARED_UNIFORMS:
+			block.material.set_shader_parameter(name, _material.get_shader_parameter(name))
 	var settings := {"seed": seed_value}
 	for biome in ["plains", "forest"]:
 		var each := {}
@@ -130,14 +164,26 @@ func _process(delta: float) -> void:
 		var strength := 1.0 - smoothstep(0.0, _trample_time, point.w)
 		_trample_uniform[k + 1] = Vector4(point.x, point.y, point.z, strength)
 		reach = maxf(reach, Vector2(point.x - feet.x, point.z - feet.z).length())
-	_material.set_shader_parameter("trample", _trample_uniform)
-	_material.set_shader_parameter("trample_reach", reach + 2.0)
+	# Só os blocos ao alcance do rastro recebem a pisada; os que saíram dele voltam a zero.
+	var feet_2d := Vector2(feet.x, feet.z)
+	var touch := reach + 2.0 + BLOCK * 0.71
+	for key: Vector2i in _blocks:
+		var middle := (Vector2(key) + Vector2.ONE * 0.5) * BLOCK
+		var material: ShaderMaterial = _blocks[key].material
+		if middle.distance_to(feet_2d) < touch:
+			material.set_shader_parameter("trample", _trample_uniform)
+			material.set_shader_parameter("trample_reach", reach + 2.0)
+			_trampled[key] = true
+		elif _trampled.has(key):
+			material.set_shader_parameter("trample_reach", 0.0)
+			_trampled.erase(key)
 
 
 func clear() -> void:
 	for key: Vector2i in _blocks:
 		_blocks[key].node.queue_free()
 	_blocks.clear()
+	_trampled.clear()
 
 
 ## Chamado poucas vezes por segundo pelo ChunkManager.
@@ -169,7 +215,8 @@ func update(manager: ChunkManager, eye: Vector3) -> void:
 			continue
 		var origin := Vector2(key) * BLOCK
 		var chunk := manager.chunk_at(origin.x + 0.1, origin.y + 0.1)
-		if chunk == null or chunk.version < 0:
+		# Só o detalhe completo tem a cor e a normal em cada ponto da grade da grama.
+		if chunk == null or chunk.version < 0 or chunk.lod > 0:
 			continue
 		if _blocks.has(key) and _blocks[key].version == chunk.version \
 				and _blocks[key].settings == _settings:
@@ -196,26 +243,62 @@ func _collect() -> void:
 			continue
 		if _blocks.has(key):
 			_blocks[key].node.queue_free()
+			_trampled.erase(key)
 		var node := MultiMeshInstance3D.new()
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		node.material_override = _material
+		var material: ShaderMaterial = _material.duplicate()
+		material.set_shader_parameter("trample_reach", 0.0)
+		node.material_override = material
+		var block := {"node": node, "material": material, "version": version,
+				"settings": result.settings}
 		var buffer: PackedFloat32Array = result.buffer
 		if not buffer.is_empty():
 			var multimesh := MultiMesh.new()
 			multimesh.transform_format = MultiMesh.TRANSFORM_3D
-			multimesh.use_colors = true
 			multimesh.use_custom_data = true
 			multimesh.mesh = _mesh
-			multimesh.instance_count = buffer.size() / 20
+			multimesh.instance_count = buffer.size() / 16
 			multimesh.buffer = buffer
 			node.multimesh = multimesh
+			_bake(block, result.roots, result.grounds)
 		add_child(node)
-		_blocks[key] = {"node": node, "version": version, "settings": result.settings}
+		_blocks[key] = block
+
+
+## Desenha a cor do chão de cada tufo do bloco, um pixel por tufo, uma vez só. A viewport fica
+## no bloco: o material da grama lê a imagem dela.
+func _bake(block: Dictionary, roots: PackedFloat32Array, grounds: PackedFloat32Array) -> void:
+	var rows := ceili(roots.size() / 4.0 / BAKE_WIDTH)
+	roots.resize(BAKE_WIDTH * rows * 4)
+	grounds.resize(BAKE_WIDTH * rows * 4)
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(BAKE_WIDTH, rows)
+	viewport.disable_3d = true
+	viewport.transparent_bg = true
+	# Cor em ponto flutuante e linear, sem a conversão para sRGB da tela.
+	viewport.use_hdr_2d = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var bake: ShaderMaterial = _bake_material.duplicate()
+	bake.set_shader_parameter("roots", ImageTexture.create_from_image(Image.create_from_data(
+			BAKE_WIDTH, rows, false, Image.FORMAT_RGBAF, roots.to_byte_array())))
+	bake.set_shader_parameter("grounds", ImageTexture.create_from_image(Image.create_from_data(
+			BAKE_WIDTH, rows, false, Image.FORMAT_RGBAF, grounds.to_byte_array())))
+	var rect := ColorRect.new()
+	rect.size = Vector2(viewport.size)
+	rect.material = bake
+	viewport.add_child(rect)
+	block.node.add_child(viewport)
+	block.material.set_shader_parameter("ground_colors", viewport.get_texture())
+	block.viewport = viewport
+	block.bake = bake
 
 
 ## Roda numa thread. Usa só cópias dos dados do chunk, nada da cena.
 func _build(key: Vector2i, source: Dictionary, settings: Dictionary) -> void:
 	var buffer := PackedFloat32Array()
+	# Entrada do grass_ground_bake.gdshader, um texel por tufo.
+	var roots := PackedFloat32Array()
+	var grounds := PackedFloat32Array()
 	var seed_value: int = settings.seed
 	var plains: Dictionary = settings.plains
 	var woods: Dictionary = settings.forest
@@ -284,13 +367,19 @@ func _build(key: Vector2i, source: Dictionary, settings: Dictionary) -> void:
 				basis.x.x, basis.y.x, basis.z.x, px,
 				basis.x.y, basis.y.y, basis.z.y, y - 0.03,
 				basis.x.z, basis.y.z, basis.z.z, pz,
-				color.r, color.g, color.b, color.a,
-				# Desenho e vale na parte inteira, floresta na fracionária (grass.gdshader).
+				# Desenho na parte inteira, floresta na fracionária (grass.gdshader).
 				normal.x, normal.y, normal.z,
-				variant * 2.0 + (1.0 if valley > 0.5 else 0.0) + clampf(forest, 0.0, 1.0) * 0.99,
+				variant + clampf(forest, 0.0, 1.0) * 0.99,
 			]))
+			roots.append_array(PackedFloat32Array([px, y - 0.03, pz, 1.0 - normal.y]))
+			# Vale e marca de rio na parte inteira, floresta na fracionária
+			# (grass_ground_bake.gdshader).
+			grounds.append_array(PackedFloat32Array([color.r, color.g, color.b,
+					(1.0 if valley > 0.5 else 0.0) + (2.0 if color.a >= 0.5 else 0.0)
+					+ clampf(forest, 0.0, 1.0) * 0.99]))
 	_done_mutex.lock()
-	_done.append({"key": key, "buffer": buffer, "settings": settings})
+	_done.append({"key": key, "buffer": buffer, "roots": roots, "grounds": grounds,
+			"settings": settings})
 	_done_mutex.unlock()
 
 

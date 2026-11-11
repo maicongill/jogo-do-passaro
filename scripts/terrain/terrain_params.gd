@@ -113,6 +113,8 @@ static func schema() -> Array[Dictionary]:
 		_num(g, "unload_margin", "Margem de descarte", 2, 1, 6, 1, s),
 		_num(g, "max_jobs", "Threads de geração", 3, 1, 8, 1, s),
 		_num(g, "apply_per_frame", "Chunks aplicados por frame", 4, 1, 16, 1, s),
+		_num(g, "terrain_lod_mid", "Detalhe total do chão até (m)", 400, 192, 3200, 16, s),
+		_num(g, "terrain_lod_low", "Detalhe médio do chão até (m)", 800, 256, 3200, 16, s),
 	])
 	g = "Perlin noise/Ruído do relevo"
 	list.append_array([
