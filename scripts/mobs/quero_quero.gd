@@ -23,9 +23,9 @@ const ANIMATIONS := {
 }
 const LOOPED := ["parado", "andando", "voando", "subindo", "planando"]
 ## Transição de entrada em cada estado. Saindo de decolando ou pousando é 0: elas terminam
-## exatamente na pose da próxima. Entre voando e subindo ela é curta (LEIAME).
+## exatamente na pose da próxima (LEIAME): decolando emenda em subindo e pousando em parado.
 const BLEND := {
-	State.IDLE: 0.2, State.WALK: 0.2, State.TAKE_OFF: 0.2, State.FLY: 0.3, State.CLIMB: 0.2,
+	State.IDLE: 0.2, State.WALK: 0.2, State.TAKE_OFF: 0.2, State.FLY: 0.3, State.CLIMB: 0.3,
 	State.GLIDE: 0.3, State.LAND: 0.3,
 }
 ## Material de importação -> rampa do shaders/quero_quero.gdshader.
@@ -405,8 +405,6 @@ func _set_state(next: State) -> void:
 	var blend: float = BLEND[next]
 	if state in [State.TAKE_OFF, State.LAND]:
 		blend = 0.0
-	elif state == State.CLIMB and next == State.FLY:
-		blend = BLEND[State.CLIMB]
 	state = next
 	if state != State.WALK:
 		_animation.speed_scale = 1.0
@@ -418,7 +416,7 @@ func _on_animation_finished(animation_name: StringName) -> void:
 		ANIMATIONS[State.TAKE_OFF]:
 			_climb_time = TAKE_OFF_CLIMB_TIME
 			_velocity.y = CLIMB_SPEED
-			_set_state(State.FLY)
+			_set_state(State.CLIMB)
 		ANIMATIONS[State.LAND]:
 			_set_state(State.IDLE)
 

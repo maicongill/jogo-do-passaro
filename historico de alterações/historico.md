@@ -544,8 +544,8 @@ Arquivos: `scripts/mobs/quero_quero.gd` e `shaders/quero_quero.gdshader`. Um só
   - `subindo` ao subir, parado no ar e descendo sem sair do lugar;
   - `planando` no modo planar e nas curvas sem subir;
   - as de laço são ligadas por código;
-  - as transições seguem o LEIAME: 0 saindo de `decolando` e `pousando`, 0,2 s entre `voando` e
-    `subindo`, 0,3 s nas outras do voo.
+  - as transições seguem o LEIAME: 0 saindo de `decolando` (que emenda direto em `subindo`) e
+    de `pousando`, e 0,3 s entre as animações do voo.
 - **Inclinação no voo:** só o modelo gira, em volta da altura do corpo.
   - Empina até 25° na subida e abaixa na descida (fora do `subindo`, que já empina).
   - Deita até 35° para dentro da curva.
@@ -561,3 +561,4 @@ Arquivos: `scripts/mobs/quero_quero.gd` e `shaders/quero_quero.gdshader`. Um só
 
 - Quero-quero montável com as sete animações: passeio solto, montar e descer, andar, decolar,
   voar, subir, pairar, planar (Q), curvas em arco, inclinação do corpo e do jogador, e pouso.
+- A decolagem passa direto para `subindo`, sem o salto de antes pelo `voando`.
