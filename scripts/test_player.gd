@@ -2,11 +2,15 @@ class_name TestPlayer
 extends CharacterBody3D
 ## Jogador de teste para andar pelo terreno. WASD anda, Shift corre, Espaço pula,
 ## F liga o voo (sem colisão) e, no voo, Espaço sobe e Ctrl desce. R volta ao início.
+## Montado (ride), quem move o jogador é a montaria, e as teclas dele ficam paradas.
+
+signal teleported
 
 var params: TerrainParams
 var manager: ChunkManager
 var rig: OrbitCamera
 var flying := false
+var mount: Node3D = null
 
 var _spawn := Vector3.ZERO
 var _waiting_ground := true
@@ -26,7 +30,18 @@ func teleport_to(point: Vector2) -> void:
 	global_position = Vector3(point.x, ground + (30.0 if flying else 2.0), point.y)
 	velocity = Vector3.ZERO
 	_waiting_ground = not flying
+	# Sem isso a interpolação da física desenharia o jogador deslizando até o ponto novo.
+	reset_physics_interpolation()
 	rig.snap()
+	teleported.emit()
+
+
+## Sobe na montaria, ou desce com null. Montado ele não colide: segue a montaria.
+func ride(new_mount: Node3D) -> void:
+	mount = new_mount
+	flying = false
+	velocity = Vector3.ZERO
+	$CollisionShape3D.disabled = mount != null
 
 
 ## Direção do movimento no plano, com Y do mapa sendo o Z do mundo.
@@ -36,7 +51,7 @@ func heading() -> Vector2:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
-	if not key.pressed or key.echo:
+	if not key.pressed or key.echo or mount != null:
 		return
 	match key.physical_keycode:
 		KEY_F:
@@ -49,6 +64,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if mount != null:
+		return
 	var input := Vector2(
 		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
 		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))

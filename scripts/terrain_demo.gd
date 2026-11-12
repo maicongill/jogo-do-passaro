@@ -5,6 +5,8 @@ const SKY_TOP := Color(0.28, 0.56, 0.86)
 const SKY_HORIZON := Color(0.74, 0.88, 0.94)
 
 const OUTLINE_PRIORITY := -1
+## O quero-quero nasce a esta distância do jogador.
+const BIRD_SPAWN_DISTANCE := 12.0
 var params := TerrainParams.new()
 
 @onready var _manager: ChunkManager = $ChunkManager
@@ -34,8 +36,27 @@ func _ready() -> void:
 	_player.place_at_spawn()
 	_rig.snap()
 	_panel.setup(params, _manager, _player)
+	_spawn_bird()
 	params.changed.connect(_on_param_changed)
 	_apply_visuals()
+
+
+## Por enquanto um quero-quero só, em terra firme ao lado do ponto de início do jogador.
+func _spawn_bird() -> void:
+	var bird := QueroQuero.new()
+	bird.name = "QueroQuero"
+	bird.setup(_manager, _player, _rig)
+	var world := _manager.world
+	var spawn := world.find_spawn()
+	var point := Vector2.INF
+	for step in 8:
+		var candidate := spawn + Vector2.from_angle(step * TAU / 8.0) * BIRD_SPAWN_DISTANCE
+		if world.base_height(candidate.x, candidate.y) > world.sea_level:
+			point = candidate
+			break
+	assert(point != Vector2.INF, "Sem terra firme em volta do início para o quero-quero")
+	bird.position = Vector3(point.x, world.base_height(point.x, point.y), point.y)
+	add_child(bird)
 
 
 func _on_param_changed(_key: String, scope: int) -> void:

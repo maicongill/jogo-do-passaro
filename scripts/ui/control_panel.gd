@@ -14,6 +14,8 @@ Espaço  pular / subir no voo
 Ctrl  descer no voo
 F  ligar ou desligar o voo
 R  voltar ao início
+E  montar ou descer do quero-quero
+Q  planar no quero-quero
 Botão direito  girar a câmera
 Roda do mouse  zoom
 Tab  esconder o menu"""
@@ -542,7 +544,7 @@ func _process(_delta: float) -> void:
 		Engine.get_frames_per_second(), gpu, manager.chunks.size(), manager.pending_count(),
 	] + "Perto %d   Longe %d   Muito longe %d\nX %.0f  Y %.0f  Z %.0f   %s" % [
 		tiers[0], tiers[1], tiers[2], position_3d.x, position_3d.y, position_3d.z,
-		"voando" if player.flying else "andando",
+		"montado" if player.mount != null else "voando" if player.flying else "andando",
 	]
 	_place_arrow(_arrow, _map, _map_center,
 			ChunkManager.MAP_UNITS_PER_PIXEL * ChunkManager.MAP_SIZE)

@@ -498,3 +498,66 @@ e `models/quero_quero_anime.glb`. A descrição completa está no `LEIAME.md` da
 
 - Esqueleto e seis animações do quero-quero, com a asa refeita em penas soltas e a malha do
   modelo ajustada (sem bola de ombro, asa em três camadas de penas).
+
+# Sessão Mob Passivo
+
+Animais pacíficos e as mecânicas deles. Os modelos vêm da sessão Design e as animações, da
+sessão Animador; esta sessão põe os dois no jogo.
+
+## Recursos atuais
+
+### Quero-quero montável
+
+Arquivos: `scripts/mobs/quero_quero.gd` e `shaders/quero_quero.gdshader`. Um só, criado por
+`scripts/terrain_demo.gd` em terra firme a 12 m do início do jogador.
+
+- **Tamanho:** o modelo (`models/quero_quero_anime.glb`) entra 6 vezes maior, com uns 6 m de
+  altura, para o jogador caber nas costas.
+- **Sem física:** o chão vem de `ChunkManager.height_at`. Ele não entra no mar nem passa para um
+  chunk que ainda não carregou.
+- **Solto:**
+  - passeia num raio de 20 m em volta de casa, alternando `parado` e `andando`;
+  - para quando o jogador chega a 12 m, para dar tempo de montar;
+  - solto no ar, desce e pousa, e se estiver em cima do mar volta voando para casa.
+- **Montar (E, a até 7 m):**
+  - o jogador perde a colisão e as teclas próprias (`TestPlayer.ride`);
+  - ele senta acima do osso `corpo` e inclina junto com o pássaro;
+  - E de novo desce, também no ar;
+  - se o menu teleportar o jogador, o pássaro vai junto.
+- **No chão:** WASD anda na direção da câmera a 3,6 m/s, Shift corre a 8 m/s e Espaço decola.
+  A velocidade da animação de andar acompanha a do movimento, para o pé não escorregar.
+- **No ar, batendo as asas:**
+  - WASD voa a 14 m/s e Shift a 26 m/s;
+  - Espaço sobe e Ctrl desce;
+  - sem tecla ele fica parado no ar.
+- **Modo planar (Q):** ele segue sempre em frente a 18 m/s, descendo devagar. WASD vira, Espaço
+  bate as asas para subir e Ctrl mergulha. O modo desliga ao pousar e ao descer do pássaro.
+- **Curvas:**
+  - são arcos: o giro tem limite por segundo e ele voa para onde o bico aponta;
+  - virando sem subir, ele plana na curva (cerca de 50°/s);
+  - virando e subindo, a curva fica mais fechada (cerca de 100°/s) e a velocidade cai pela
+    metade.
+- **Pouso:** perto do chão e descendo, ele pousa sozinho e freia em menos de um segundo.
+- **Animações:**
+  - `parado` e `andando` no chão; `decolando` e `pousando` nas passagens;
+  - `voando` para a frente;
+  - `subindo` ao subir, parado no ar e descendo sem sair do lugar;
+  - `planando` no modo planar e nas curvas sem subir;
+  - as de laço são ligadas por código;
+  - as transições seguem o LEIAME: 0 saindo de `decolando` e `pousando`, 0,2 s entre `voando` e
+    `subindo`, 0,3 s nas outras do voo.
+- **Inclinação no voo:** só o modelo gira, em volta da altura do corpo.
+  - Empina até 25° na subida e abaixa na descida (fora do `subindo`, que já empina).
+  - Deita até 35° para dentro da curva.
+  - Volta reto no chão, ao decolar e ao pousar.
+- **Visual:** shader toon com a rampa de cada cor do Blender, AO da cor por vértice e a sombra
+  das nuvens. Tem contorno, como personagem.
+- **Teclas na tela:** um aviso no pé da tela mostra as teclas de cada momento; a legenda do menu
+  ganhou E e Q, e as informações mostram "montado".
+
+## Registro
+
+### 2026-11-12
+
+- Quero-quero montável com as sete animações: passeio solto, montar e descer, andar, decolar,
+  voar, subir, pairar, planar (Q), curvas em arco, inclinação do corpo e do jogador, e pouso.
