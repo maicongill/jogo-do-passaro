@@ -1,14 +1,27 @@
 ## As animações do quero-quero, como funções do tempo (segundos) que devolvem a pose.
 import math, copy
-from mathutils import Vector
+from mathutils import Vector, Euler
 import quero_quero_anim as A
+import quero_quero_rig as R
 from quero_quero_anim import ease, smooth, lerp, clamp01
 
 BASE = None
+BODY_REST = None    # matriz de descanso do osso corpo: os pontos "presos ao corpo" giram com ela
+POLE_REST = {}
 
 def init(rig):
-    global BASE
+    global BASE, BODY_REST
     BASE = A.default_pose(rig)
+    BODY_REST = rig.data.bones["corpo"].matrix_local.copy()
+    for s in (".R", ".L"):
+        POLE_REST[s] = rig.data.bones["polo" + s].head_local.copy()
+
+def body_point(P, p):
+    """Ponto dado na pose de descanso, levado junto com o corpo (raiz, inclinação e rolagem)."""
+    m = BODY_REST.to_3x3()
+    q = m @ Euler((math.radians(P["pitch"]), math.radians(P["roll"]), 0.0)).to_matrix() @ m.inverted()
+    pivot = BODY_REST.translation
+    return P["root"] + pivot + q @ (Vector(p) - pivot)
 
 def new():
     return copy.deepcopy(BASE)
@@ -108,16 +121,27 @@ def flap(p):
     return dict(open=1.0, e=lerp(-40, 55, k), s=lerp(-6, 2, k) + 14 * bend, tw=lerp(8, 4, k) - 12 * bend,
                 hs=38 * bend, he=lerp(-6, 12, k) - 18 * bend, fan=0.45 * bend)
 
-FLY_BODY = dict(pitch=-24.0, neck=[-50.0, 18.0, 48.0])   # pescoço em S: a curva se divide entre as juntas
+FLY_BODY = dict(pitch=-24.0, neck=[-4.0, -4.0, 24.0])   # pescoço erguido; a junta da cabeça gira pouco
 
-def trailing_feet(P, k=1.0):
-    """Pernas esticadas para trás no voo, dedos para trás e fechados."""
+# Pernas no voo, no quadro do corpo (lado direito; o esquerdo é espelhado). O pé fica quase no
+# alcance máximo da perna, então ela vira uma linha quase reta que sai da barriga para trás e um
+# pouco para baixo: a coxa e o joelho ficam dentro do corpo, e só o tarso e os dedos aparecem,
+# rentes à barriga e à cauda. O polo acima da perna faz o pouco que ela dobra ir para dentro.
+FLY_FOOT = Vector((0.05, -0.45, 0.37))
+GLIDE_FOOT = Vector((0.05, -0.45, 0.39))   # planando: mais rente à cauda
+FLY_POLE = Vector((0.06, -0.2, 0.8))
+
+def trailing_feet(P, k=1.0, foot=FLY_FOOT):
+    """Pernas esticadas para trás no voo, dedos para trás e fechados. `k` mistura a partir dos
+    pés no chão (decolagem)."""
     for s, sx in ((".R", 1), (".L", -1)):
-        rest = BASE["feet"][s]["pos"]
-        air = P["root"] + Vector((0.05 * sx, -0.41, 0.43))
-        P["feet"][s]["pos"] = rest.lerp(air, k) if k < 1 else air
-        P["feet"][s]["pitch"] = lerp(P["feet"][s]["pitch"], -150, k)
-        P["feet"][s]["curl"] = lerp(P["feet"][s]["curl"], 35, k)
+        f = P["feet"][s]
+        air = body_point(P, Vector((foot.x * sx, foot.y, foot.z)))
+        pole = body_point(P, Vector((FLY_POLE.x * sx, FLY_POLE.y, FLY_POLE.z)))
+        f["pos"] = f["pos"].lerp(air, k)
+        f["pole"] = (P["root"] + POLE_REST[s]).lerp(pole, k)
+        f["pitch"] = lerp(f["pitch"], -150, k)
+        f["curl"] = lerp(f["curl"], 35, k)
 
 def fly_body(P, p):
     P["root"] = Vector((0, 0, A.FLY_H + 0.014 * math.sin(2 * math.pi * p)))   # sobe na descida
@@ -136,6 +160,51 @@ def voando(t):
         P["wings"][s].update(flap(p))
     return P
 
+# ---------- subindo: ganhar altitude, com as batidas fortes do fim da decolagem ----------
+# Pose de pássaro subindo (referência: pintassilgo subindo): corpo bem inclinado para cima, cauda
+# pendurada, pescoço reto com a cabeça alinhada, patas penduradas embaixo da barriga com os dedos
+# fechados, e batidas fundas que levam a asa bem alto.
+CLIMB_T = FLAP_T       # uma batida, no mesmo ritmo do voando, para misturar bem com ele
+CLIMB_PITCH = 30.0     # inclinação do corpo para cima (graus, a partir do corpo em pé)
+CLIMB_DROP = Vector((0.006, -0.03, -0.24))   # pé abaixo do quadril, no mundo: patas encolhidas sob a barriga
+
+def subindo(t):
+    """Batidas fundas como as do fim da decolagem: a asa sobe mais e desce mais e a mão dobra mais
+    na subida. Laço de uma batida."""
+    P = new()
+    p = (t / CLIMB_T) % 1.0
+    w = 2 * math.pi * p
+    P["root"] = Vector((0, 0, A.FLY_H + 0.022 * math.sin(w)))   # a descida empurra mais
+    P["pitch"] = CLIMB_PITCH + 3.0 * math.cos(w)
+    # pescoço reto e cabeça alinhada com ele: só a base gira, desfazendo a inclinação do corpo,
+    # então o pescoço fica em pé como no chão e o bico na horizontal
+    P["neck"] = [-P["pitch"], 0.0, 0.0]
+    P["crest"] = -12 + 3 * math.sin(w + 1.2)
+    P["tail"] = -18.0 + 3 * math.sin(w)          # a cauda pende e acompanha a batida
+    climb_feet(P)
+    for s in (".R", ".L"):
+        P["wings"][s].update(climb_wing(p))
+    return P
+
+def climb_feet(P, k=1.0):
+    """Patas penduradas embaixo da barriga, dedos fechados; o joelho dobra para trás como no chão.
+    `k` mistura a partir dos pés no chão (decolagem)."""
+    for s, sx in ((".R", 1), (".L", -1)):
+        f = P["feet"][s]
+        hip = body_point(P, Vector((R.LEG["quadril"].x * sx, R.LEG["quadril"].y, R.LEG["quadril"].z)))
+        f["pos"] = f["pos"].lerp(hip + Vector((CLIMB_DROP.x * sx, CLIMB_DROP.y, CLIMB_DROP.z)), k)
+        f["pitch"] = lerp(f["pitch"], -50.0, k)
+        f["curl"] = lerp(f["curl"], 60.0, k)
+
+def climb_wing(p):
+    """Batida da subida: como a do voando, mais funda (a asa vai de -45 a 78 graus), com a mão
+    dobrando mais na subida e a asa um pouco mais para a frente na descida."""
+    wing = flap(p)
+    wing["e"] = lerp(-45, 78, (wing["e"] + 40) / 95)   # de -40..55 para -45..78
+    wing["hs"] *= 1.2
+    wing["s"] -= 4
+    return wing
+
 GLIDE_T = 2.0
 
 def planando(t):
@@ -146,51 +215,47 @@ def planando(t):
     P["pitch"] = FLY_BODY["pitch"] + 1.5 * math.sin(w + 0.5)
     P["roll"] = 5 * math.sin(w)
     P["head_roll"] = -4.5 * math.sin(w)           # a cabeça segura o horizonte
-    trailing_feet(P)
+    trailing_feet(P, foot=GLIDE_FOOT)
     for s, sgn in ((".R", 1), (".L", -1)):
         # asas um pouco curvadas para baixo nas pontas, ajustando com o balanço do corpo
         P["wings"][s].update(open=1.0, e=4 + 2.5 * sgn * math.sin(w), s=8, tw=6 + 2 * math.sin(w * 2),
                              hs=4, he=-10 - 2 * sgn * math.sin(w), fan=0.0)
     return P
 
-# ---------- decolando: do parado até o voo, termina no começo do voando ----------
+# ---------- decolando: do parado até a subida, termina no começo do subindo ----------
 TAKEOFF_T = 1.35
 LIFT = 0.55            # começo da primeira descida da asa
 
 def decolando(t):
     P = parado(0.0)
-    # corpo: agacha, empurra e sobe até a altura de voo
+    # corpo: agacha, empurra para a frente e, já no ar, empina até a pose da subida
     stand_root_z = P["root"].z
-    end = voando(0.0)
+    end = subindo(0.0)
     z = ease([(0.0, stand_root_z), (0.15, 0.0), (0.45, -0.075), (0.55, -0.08), (0.72, 0.03),
               (0.95, 0.20), (TAKEOFF_T, end["root"].z)], t)
     P["root"] = Vector((0, 0, z))
-    P["pitch"] = ease([(0, P["pitch"]), (0.15, 0), (0.45, -16), (0.7, -30), (1.0, -26), (TAKEOFF_T, end["pitch"])], t)
+    P["pitch"] = ease([(0, P["pitch"]), (0.15, 0), (0.45, -16), (0.7, -22), (1.0, 8), (TAKEOFF_T, end["pitch"])], t)
+    # pescoço: do parado até reto e em pé como na subida (a base desfaz a inclinação do corpo)
     k = smooth((t - 0.2) / 0.9)
-    P["neck"] = [lerp(a, b, k) for a, b in zip(P["neck"], end["neck"])]
+    P["neck"] = [lerp(P["neck"][0], -P["pitch"], k), lerp(P["neck"][1], 0.0, k), lerp(P["neck"][2], 0.0, k)]
     P["neck"][0] += -10 * math.sin(math.pi * clamp01((t - 0.15) / 0.5))   # estica o pescoço no agachamento
     P["crest"] = ease([(0, 0), (0.45, -4), (0.75, -16), (TAKEOFF_T, end["crest"])], t)
-    P["tail"] = ease([(0, 0), (0.5, 8), (TAKEOFF_T, end["tail"])], t)
-    # pés: apoiados até o empurrão, o calcanhar sobe, depois esticam para trás
+    P["tail"] = ease([(0, 0), (0.5, 8), (0.8, 0), (TAKEOFF_T, end["tail"])], t)
+    # pés: apoiados até o empurrão, o calcanhar sobe, depois encolhem embaixo da barriga
     for s in (".R", ".L"):
         f = P["feet"][s]
-        f["pitch"] = ease([(0.5, 0), (0.68, -40), (0.8, -80)], t)
-        f["curl"] = ease([(0.6, 0), (0.8, 30)], t)
+        f["pitch"] = ease([(0.5, 0), (0.68, -40), (0.8, -60)], t)
+        f["curl"] = ease([(0.6, 0), (0.8, 40)], t)
     if t > 0.68:
-        trailing_feet(P, smooth((t - 0.68) / 0.45))
-    # asas: soltam, sobem para trás e para cima e seguram; depois batem no ritmo do voo
+        climb_feet(P, smooth((t - 0.68) / 0.45))
+    # asas: soltam, sobem para trás e para cima e seguram; depois batem no ritmo da subida
     for s in (".R", ".L"):
         if t < LIFT:
             P["wings"][s].update(open=smooth((t - 0.08) / 0.32), e=ease([(0.1, 20), (0.42, 78)], t),
                                  s=ease([(0.1, 30), (0.42, 22)], t), tw=-10, hs=ease([(0.1, 30), (0.42, 8)], t),
                                  he=8, fan=ease([(0.1, 1.0), (0.4, 0.0)], t))
         else:
-            p = (t - LIFT) / FLAP_T
-            w = flap(p)
-            boost = 1 - smooth((t - LIFT) / 0.3)       # a primeira batida sai do alto, mais funda
-            w["e"] += 23 * boost if p % 1 < 0.2 else 0
-            w["e"] += -10 * math.sin(math.pi * clamp01((t - LIFT) / (FLAP_T * DOWN))) * boost
-            P["wings"][s].update(w)
+            P["wings"][s].update(climb_wing((t - LIFT) / FLAP_T))
     return P
 
 # ---------- pousando: do voo até o parado ----------
@@ -212,13 +277,16 @@ def pousando(t):
     # pernas: vêm de trás para a frente e para baixo, pisam e ficam
     for s, sx in ((".R", 1), (".L", -1)):
         rest = BASE["feet"][s]["pos"]
-        trail = P["root"] + Vector((0.05 * sx, -0.41, 0.43))
+        trail = body_point(P, Vector((FLY_FOOT.x * sx, FLY_FOOT.y, FLY_FOOT.z)))
+        trail_pole = body_point(P, Vector((FLY_POLE.x * sx, FLY_POLE.y, FLY_POLE.z)))
         reach = rest + Vector((0.004 * sx, 0.05, 0.0))
         k = smooth((t - 0.1) / 0.4)
         if t < TOUCH:
             pos = trail.lerp(Vector((reach.x, reach.y, max(reach.z, z * 0.25 + reach.z))), k)
+            P["feet"][s]["pole"] = trail_pole.lerp(P["root"] + POLE_REST[s], k)
         else:
             pos = reach.lerp(rest, smooth((t - TOUCH) / 0.4))
+            P["feet"][s]["pole"] = None    # no chão, o joelho volta ao polo de descanso
         P["feet"][s]["pos"] = pos
         P["feet"][s]["pitch"] = ease([(0.0, -150), (0.45, 15), (TOUCH, 5), (0.75, 0)], t)
         P["feet"][s]["curl"] = ease([(0.0, 35), (0.4, -10), (TOUCH, 0)], t)

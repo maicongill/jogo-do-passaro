@@ -36,7 +36,8 @@ def wing_default():
 def default_pose(rig):
     feet = {}
     for s, sx in PZ.SIDES:
-        feet[s] = dict(pos=Vector(rig.data.bones["alvo_pe" + s].head_local), pitch=0.0, curl=0.0)
+        feet[s] = dict(pos=Vector(rig.data.bones["alvo_pe" + s].head_local), pitch=0.0, curl=0.0,
+                       pole=None)   # polo do joelho no mundo; None = o do descanso
     return dict(
         root=Vector((0, 0, 0)), pitch=0.0, roll=0.0, yaw=0.0,
         neck=[0.0, 0.0, 0.0], head_yaw=0.0, head_roll=0.0,
@@ -128,6 +129,9 @@ def apply(rig, P):
     for s, sx in PZ.SIDES:
         f = P["feet"][s]
         PZ.foot(rig, sx, f["pos"] - P["root"], f["pitch"])   # pés no mundo, raiz sem giro
+        if f["pole"] is not None:
+            polo = pb["polo" + s]
+            polo.location = f["pole"] - P["root"] - polo.bone.head_local
         PZ.rot(rig, "dedos_ponta" + s, x=-f["curl"])
         PZ.rot(rig, "halux" + s, x=f["curl"] * 0.6)
         for n, (q, l, sc) in wings[s].items():
@@ -144,12 +148,18 @@ def bake(rig, name, fn, seconds, loop):
     act = bpy.data.actions.new(name)
     act.use_fake_user = True
     rig.animation_data_create()
+    # as trilhas já gravadas ficam mudas: senão, no primeiro quadro (antes de a ação nova ter
+    # chaves) elas sobrescrevem a pose montada aqui
+    for tr in rig.animation_data.nla_tracks:
+        tr.mute = True
     rig.animation_data.action = act
     frames = int(round(seconds * FPS))
     last = frames   # no laço, o último quadro repete o primeiro e fecha a volta
     prev = {}
     for fr in range(0, last + 1):
-        t = (fr % frames if loop else fr) / FPS
+        # o último quadro cai exatamente no fim da animação, mesmo quando a duração não é
+        # um número inteiro de quadros (a decolagem tem 1,35 s, ou 40,5 quadros)
+        t = (fr % frames if loop else fr) / frames * seconds
         apply(rig, fn(t))
         for pb in rig.pose.bones:
             q = pb.rotation_quaternion.copy()
@@ -168,6 +178,8 @@ def bake(rig, name, fn, seconds, loop):
     track.name = name
     track.strips.new(name, 0, act)
     rig.animation_data.action = None
+    for tr in rig.animation_data.nla_tracks:
+        tr.mute = False
     return act
 
 def _fcurves(act):

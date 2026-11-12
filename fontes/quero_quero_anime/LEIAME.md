@@ -46,7 +46,7 @@ Ao todo, são cerca de 26.000 triângulos.
     e no antebraço, oliva na mão.
   - Por baixo, as coberteiras são brancas.
 - **Sem UV e sem textura.** A cor vem toda do material.
-- **Esqueleto e animações:** um `Skeleton3D` com 95 ossos e um `AnimationPlayer` com seis
+- **Esqueleto e animações:** um `Skeleton3D` com 95 ossos e um `AnimationPlayer` com sete
   animações. A pose de descanso é a do modelo (asas erguidas e bico aberto); no jogo ele fica
   sempre numa das animações. Veja "Animações" abaixo.
 - **Materiais de importação:** StandardMaterial3D com o tom de cada rampa onde a luz bate de
@@ -61,13 +61,14 @@ verdade; a referência quadro a quadro está em `referencias/animacao_quero_quer
 |---|---|---|---|
 | `parado` | 4,0 s | sim | Respira, vira a cabeça em sacadas (vira rápido e segura), inclina a cabeça para olhar de lado; a crista atrasa quando a cabeça mexe. |
 | `andando` | 1,0 s | sim | Dois passos lentos e firmes. O pé sai com os dedos fechados e para trás, a junta dobra para trás e os dedos só abrem antes de pisar. A cabeça fica quase parada. |
-| `decolando` | 1,33 s | não | Agacha, solta as asas e ergue as duas bem alto mostrando o branco de baixo, bate forte enquanto as pernas empurram e sobe com as pernas esticadas para trás. |
-| `voando` | 0,4 s | sim | Uma batida funda (2,5 por segundo). Na descida a asa vai esticada; na subida a mão dobra para trás e as penas fecham um pouco. Pernas esticadas para trás, cabeça estável. |
-| `planando` | 2,0 s | sim | Asas abertas com as pontas um pouco caídas, balançando devagar; a cabeça segura o horizonte. |
+| `decolando` | 1,33 s | não | Agacha, solta as asas e ergue as duas bem alto mostrando o branco de baixo, bate forte enquanto as pernas empurram e sobe. Já no ar, empina o corpo, endireita o pescoço e encolhe as patas embaixo da barriga: termina na pose do `subindo`. |
+| `voando` | 0,4 s | sim | Uma batida funda (2,5 por segundo). Na descida a asa vai esticada; na subida a mão dobra para trás e as penas fecham um pouco. Pernas no voo (veja abaixo), cabeça estável. |
+| `subindo` | 0,4 s | sim | Ganha altitude como um pássaro subindo: corpo bem inclinado para cima, cauda pendurada, pescoço reto e em pé com a cabeça alinhada (bico na horizontal), patas encolhidas embaixo da parte de trás da barriga com os dedos fechados. As batidas são fortes como no fim da decolagem: a asa sobe bem alto e desce mais que no `voando`, e a mão dobra mais na subida. |
+| `planando` | 2,0 s | sim | Asas abertas com as pontas um pouco caídas, balançando devagar; a cabeça segura o horizonte. Pernas no voo, um pouco mais rentes à cauda. |
 | `pousando` | 1,3 s | não | Empina o corpo, abre as asas para a frente para frear, dá uma batida curta, estica as pernas para a frente, pisa, ergue as asas um instante (como o quero-quero faz) e fecha. |
 
 - **Laço:** os nomes não terminam em `loop`, então a Godot importa todas sem laço. Ligue
-  `loop_mode = Animation.LOOP_LINEAR` em `parado`, `andando`, `voando` e `planando`, nas opções
+  `loop_mode = Animation.LOOP_LINEAR` em `parado`, `andando`, `voando`, `subindo` e `planando`, nas opções
   de importação ou por código. O último quadro é igual ao primeiro, então a volta não tem salto.
 - **Sem deslocamento:** nenhuma animação anda com o nó. O jogo move o nó.
   - `andando` anda 0,15 m por passo, ou 0,30 m/s na escala do modelo. Para os pés não
@@ -77,8 +78,12 @@ verdade; a referência quadro a quadro está em `referencias/animacao_quero_quer
     abaixo de onde o corpo deve passar.
 - **Emendas:** cada animação começa e termina numa pose que casa com a próxima:
   - `parado` e `andando` se misturam bem com uma transição curta (0,15 a 0,2 s).
-  - `decolando` começa como `parado` e termina exatamente no começo de `voando`.
+  - `decolando` começa como `parado` e termina exatamente no começo de `subindo`. Depois da
+    decolagem, toque `subindo` e, quando o pássaro chegar à altura, passe para `voando` ou
+    `planando` com uma transição de uns 0,3 s (o corpo e as patas mudam bastante de posição).
   - `voando` e `planando` se misturam com uma transição de 0,3 s.
+  - `subindo` tem uma batida no mesmo ritmo do `voando`, com a asa no alto no começo. A batida
+    casa em qualquer ponto, mas o corpo e as patas mudam bastante: use uma transição de uns 0,3 s.
   - `pousando` começa no começo de `voando` e termina exatamente no começo de `parado`.
 - **Ossos úteis para o jogo:**
   - `raiz` (no chão, na origem) é o pai de tudo.
@@ -95,10 +100,16 @@ verdade; a referência quadro a quadro está em `referencias/animacao_quero_quer
   - Como as penas são rígidas, nada estica nem amassa ao dobrar.
   - Na batida, a subida da asa dobra a mão e fecha um pouco o leque, misturando a pose aberta
     com a fechada.
+- **Pernas no voo:** a coxa e o joelho ficam dentro do corpo, como num pássaro de verdade. Só o
+  tarso e os dedos (fechados) aparecem: uma linha quase reta que sai de baixo da barriga para trás
+  e passa rente à cauda, com os dedos logo depois dela.
+  - O pé e o polo do joelho seguem o corpo (`FLY_FOOT`, `GLIDE_FOOT` e `FLY_POLE`, no quadro do
+    corpo, em `quero_quero_clips.py`). Por isso a perna não sai do corpo quando ele inclina.
+  - O começo de `pousando` usa a mesma pose.
 - **Pescoço:** a pele é pesada ao longo do comprimento do pescoço, com transições largas
   (`NECK_BLEND`) entre corpo, os dois ossos do pescoço e a cabeça, que é rígida. A dobra se
-  espalha como num tubo, sem vinco nem costura. No voo, o pescoço fica em S (`FLY_BODY`), para
-  nenhuma junta dobrar demais sozinha.
+  espalha como num tubo, sem vinco nem costura. No voo, o pescoço fica erguido, quase como no
+  chão (`FLY_BODY`): assim o peito não afunda e a junta da cabeça gira pouco, sem estufar a nuca.
 - **Ombro e peito:** a pele em volta do ombro segue metade do giro do úmero (`ombro.L` e
   `ombro.R`, `SHOULDER_FOLLOW`), com no máximo 30% de peso. O peito acompanha a batida de leve,
   sem torcer.
@@ -133,7 +144,7 @@ Rode no Blender, nesta ordem:
    `.blend` se perdem. As penas da asa vêm da tabela de `quero_quero_asa.py`, que o esqueleto
    também usa.
 2. `quero_quero_bake_ao.py` calcula o AO e renderiza a prévia.
-3. `quero_quero_animar.py` monta o esqueleto e os pesos e grava as seis animações. Ele usa:
+3. `quero_quero_animar.py` monta o esqueleto e os pesos e grava as sete animações. Ele usa:
    - `quero_quero_rig.py`: os ossos e os pesos, pela mesma geometria do modelo;
    - `quero_quero_poses.py`: a asa fechada e as poses montadas por direção;
    - `quero_quero_anim.py`: a pose por parâmetros e a gravação quadro a quadro;

@@ -469,7 +469,7 @@ quando o usuário pede um commit.
 
 ## Recursos atuais
 
-### Quero-quero: esqueleto e seis animações
+### Quero-quero: esqueleto e sete animações
 
 Arquivos: `fontes/quero_quero_anime/` (scripts `quero_quero_asa.py`, `quero_quero_rig.py`,
 `quero_quero_poses.py`, `quero_quero_anim.py`, `quero_quero_clips.py` e `quero_quero_animar.py`)
@@ -477,9 +477,14 @@ e `models/quero_quero_anime.glb`. A descrição completa está no `LEIAME.md` da
 
 - **Referência:** vídeos de quero-quero de verdade, andando e decolando, analisados quadro a
   quadro em `referencias/animacao_quero_quero.md`.
-- **Animações:** `parado` (respira e vira a cabeça em sacadas), `andando`, `decolando`, `voando`
-  (2,5 batidas por segundo), `planando` e `pousando`. Todas a 30 qps e sem deslocamento: o jogo
-  move o nó. No voo, o corpo fica 0,35 m acima da origem.
+- **Animações:** `parado` (respira e vira a cabeça em sacadas), `andando`, `decolando`, `subindo`,
+  `voando` (2,5 batidas por segundo), `planando` e `pousando`. Todas a 30 qps e sem deslocamento:
+  o jogo move o nó. No voo, o corpo fica 0,35 m acima da origem.
+- **Emendas:** `decolando` termina exatamente no começo de `subindo`, e `pousando` começa no
+  começo de `voando` e termina no de `parado`. Os laços fecham sem salto.
+- **Subindo:** pose de pássaro ganhando altitude. O corpo fica inclinado para cima, a cauda
+  pendurada e o pescoço reto. As patas ficam encolhidas sob a barriga, e as batidas são fortes como
+  no fim da decolagem.
 - **Asa:** feita como no rig de asa do Auto-Rig Pro.
   - É um braço com 34 penas soltas em três camadas: rêmiges, grandes coberteiras e pequenas
     coberteiras.
@@ -488,8 +493,11 @@ e `models/quero_quero_anime.glb`. A descrição completa está no `LEIAME.md` da
 - **Corpo:** sem bola de ombro, para a asa entrar lisa no corpo. O peito acompanha um pouco a
   asa.
 - **Pescoço:** pesado ao longo do comprimento, com transições largas, para dobrar sem vincar. No
-  voo fica em S.
+  voo fica erguido, para o peito não afundar e a nuca não estufar.
 - **Pernas:** IK nos pés, dedos que fecham no passo e se abrem antes de pisar.
+  - No voo, a coxa e o joelho ficam dentro do corpo, e só o tarso aparece, reto para trás e rente
+    à cauda.
+  - O alvo do pé e o polo do joelho seguem a inclinação do corpo.
 - **Esqueleto:** 95 ossos.
 
 ## Registro
@@ -498,6 +506,15 @@ e `models/quero_quero_anime.glb`. A descrição completa está no `LEIAME.md` da
 
 - Esqueleto e seis animações do quero-quero, com a asa refeita em penas soltas e a malha do
   modelo ajustada (sem bola de ombro, asa em três camadas de penas).
+
+### 2026-11-12
+
+- Pata do voo sem o "V": o joelho fica dentro do corpo.
+- Peito e pescoço do voo sem afundar nem estufar.
+- Nova animação `subindo`, na pose de referência de um pássaro subindo. A decolagem agora termina
+  nela.
+- Primeiro quadro de cada animação corrigido: as animações já gravadas não mexem mais nele. O fim
+  da decolagem cai no último quadro.
 
 # Sessão Mob Passivo
 
