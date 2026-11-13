@@ -24,6 +24,8 @@ var _crosshair := Crosshair.new()
 ## Inventário do jogador; a interface lê daqui.
 var inventory := Inventory.new()
 var _harvester := Harvester.new()
+## Torres e outras estruturas do mundo (sessão Estruturas).
+var _structures := StructureManager.new()
 var _outline := MeshInstance3D.new()
 var _outline_material := ShaderMaterial.new()
 var _sky_material := ShaderMaterial.new()
@@ -38,6 +40,9 @@ func _ready() -> void:
 	_build_environment()
 	_build_outline()
 	_manager.setup(params, _player)
+	_structures.name = "Structures"
+	add_child(_structures)
+	_structures.setup(_manager)
 	_player.params = params
 	_player.manager = _manager
 	_player.rig = _rig

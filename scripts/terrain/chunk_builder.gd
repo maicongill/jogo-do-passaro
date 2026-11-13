@@ -131,6 +131,9 @@ static func build(world: WorldGen, coord: Vector2i, lod := 0) -> Dictionary:
 	var smooth_radius := float(world.p.smooth_radius)
 	if smooth_radius > 0.0:
 		_apply_smoothing(world, ox, oz, g, step, smooth_radius, heights, smooth_amount)
+	# Chão plano embaixo das estruturas, antes dos rios (que ficam longe delas).
+	var structure_sites := world.structures.sites_in(ox, oz, ox + size, oz + size)
+	StructureSites.flatten(structure_sites, ox, oz, g, step, heights)
 
 	var water := PackedFloat32Array()
 	water.resize(g * g)
@@ -157,6 +160,7 @@ static func build(world: WorldGen, coord: Vector2i, lod := 0) -> Dictionary:
 			ground[j * (n + 1) + i] = height
 			if water[(j + 1) * g + i + 1] != NO_WATER:
 				grass[j * (n + 1) + i] = 0.0
+	StructureSites.clear_grass(structure_sites, ox, oz, n, step, grass)
 	# Peso de grama para o shader, que põe terra nas clareiras só onde haveria grama.
 	var meadow := PackedVector2Array()
 	meadow.resize(grass.size())
@@ -193,7 +197,7 @@ static func build(world: WorldGen, coord: Vector2i, lod := 0) -> Dictionary:
 		"biome": dominant,
 		"ports": ports,
 		"props": _place_props(world, coord, n, g, step, heights, normals, water, river_dist,
-				node_w, nodes, margin, stride, prop_cells),
+				node_w, nodes, margin, stride, prop_cells, structure_sites),
 		"prop_cells": prop_cells,
 	}
 
@@ -603,7 +607,8 @@ static func _normals(n: int, g: int, step: float, heights: PackedFloat32Array) -
 static func _place_props(world: WorldGen, coord: Vector2i, n: int, g: int, step: float,
 		heights: PackedFloat32Array, normals: PackedVector3Array, water: PackedFloat32Array,
 		river_dist: PackedFloat32Array, node_w: PackedFloat32Array, nodes: int,
-		margin: int, stride: int, cells: Array[PackedInt32Array]) -> Array:
+		margin: int, stride: int, cells: Array[PackedInt32Array],
+		structure_sites: Array[Dictionary]) -> Array:
 	var p := world.p
 	var size := world.chunk_size
 	var spacing := float(p.prop_spacing)
@@ -638,6 +643,8 @@ static func _place_props(world: WorldGen, coord: Vector2i, n: int, g: int, step:
 			var cell := _cell_center(world, cx, cz, spacing)
 			# Cada célula pertence ao chunk onde o objeto dela cai.
 			if cell.x < ox or cell.x >= ox + size or cell.y < oz or cell.y >= oz + size:
+				continue
+			if StructureSites.blocks(structure_sites, cell):
 				continue
 			var lx := cell.x - ox
 			var lz := cell.y - oz

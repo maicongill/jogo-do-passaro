@@ -265,7 +265,11 @@ func _build_teleports(parent: Control) -> void:
 			button.add_theme_stylebox_override(state, style)
 		button.pressed.connect(_teleport_to_biome.bind(biome))
 		row.add_child(button)
-	_add_button(parent, "Cachoeira mais próxima", _teleport_to_fall)
+	var places := HBoxContainer.new()
+	places.add_theme_constant_override("separation", 3)
+	parent.add_child(places)
+	_add_button(places, "Cachoeira mais próxima", _teleport_to_fall)
+	_add_button(places, "Estrutura mais próxima", _teleport_to_structure)
 	_notice.add_theme_font_size_override("font_size", FONT_SIZE - 1)
 	_notice.add_theme_color_override("font_color", Color(1.0, 0.75, 0.4))
 	_notice.visible = false
@@ -298,6 +302,21 @@ func _teleport_to_fall() -> void:
 		return
 	_show_notice("")
 	player.teleport_to(Vector2(fall.x, fall.z))
+
+
+## Cai na frente da porta, a 10 m, e não em cima da estrutura. Numa área nova a busca pode
+## levar alguns segundos, porque calcula os rios antes (scripts/structures/structure_sites.gd).
+func _teleport_to_structure() -> void:
+	var structures := manager.world.structures
+	assert(structures != null, "WorldGen sem estruturas")
+	var position_3d := player.global_position
+	var site: Variant = structures.nearest(Vector2(position_3d.x, position_3d.z), 8)
+	if site == null:
+		_show_notice("Nenhuma estrutura encontrada nesta área.")
+		return
+	_show_notice("")
+	var door := Basis(Vector3.UP, site.angle) * Vector3(0, 0, 1)
+	player.teleport_to(Vector2(site.x, site.z) + Vector2(door.x, door.z) * 10.0)
 
 
 func _show_notice(text: String) -> void:

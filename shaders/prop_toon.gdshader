@@ -16,12 +16,15 @@ shader_type spatial;
 uniform bool vegetation = false;
 // Desligado no cacto: a rugosidade 0,25 faz o contorno pular a peça sempre.
 uniform bool outline = true;
+// Ligado nas estruturas de blocos (torre): a rugosidade 0,75 faz o contorno desenhar só a
+// silhueta, sem a linha de quina em cada bloco, que escurecia a parede inteira de longe.
+uniform bool silhouette_only = false;
 
 void fragment() {
 	CLOUD_FRAGMENT;
 	ALBEDO = pow(COLOR.rgb, vec3(2.2));
 	SPECULAR = 0.0;
-	ROUGHNESS = !outline ? 0.25 : vegetation ? 0.5 : 1.0;
+	ROUGHNESS = !outline ? 0.25 : vegetation ? 0.5 : silhouette_only ? 0.75 : 1.0;
 }
 
 void light() {

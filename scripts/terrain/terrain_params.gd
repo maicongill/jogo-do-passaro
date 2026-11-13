@@ -501,6 +501,15 @@ static func schema() -> Array[Dictionary]:
 		_num(g, "qq_bank_per_turn", "Inclinação por giro", 0.5, 0, 2, 0.05, l),
 		_num(g, "qq_tilt_smooth", "Suavidade", 3, 0.5, 20, 0.5, l),
 	])
+	# Aba Estruturas do menu (scripts/structures/structure_sites.gd).
+	g = "Estruturas/Geral"
+	list.append(_flag(g, "structures_on", "Gerar estruturas", true, w))
+	g = "Estruturas/Torre abandonada"
+	list.append_array([
+		_num(g, "tower_spacing", "Tamanho da região (m)", 700, 200, 3000, 50, w),
+		_num(g, "tower_chance", "Chance por região", 0.6, 0.0, 1.0, 0.05, w),
+		_num(g, "tower_max_drop", "Desnível máximo do chão (m)", 5, 0.5, 20, 0.5, w),
+	])
 	g = "Depuração"
 	list.append_array([
 		_flag(g, "debug_chunks", "Contorno dos chunks", false, v),

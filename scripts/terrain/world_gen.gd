@@ -36,6 +36,8 @@ var chunk_res: int
 var cell_size: float
 var sea_level: float
 var rivers: RiverNetwork = null
+## Torres e outras estruturas (scripts/structures/structure_sites.gd).
+var structures: StructureSites = null
 ## Índices da malha de cada nível de detalhe, com a saia, iguais em todos os chunks.
 var lod_indices: Array[PackedInt32Array] = []
 ## Quanto o relevo de cada bioma é suavizado, de 0 a 1.
@@ -128,6 +130,7 @@ func _init(params: Dictionary, world_version: int) -> void:
 		_stage_cache.append({})
 	if bool(p.rivers_on):
 		rivers = RiverNetwork.new(self)
+	structures = StructureSites.new(self)
 
 
 func _build_affinity() -> void:
@@ -263,9 +266,11 @@ static func perimeter(n: int) -> PackedInt32Array:
 	return ring
 
 
-## WorldGen e RiverNetwork se referenciam: sem quebrar esse ciclo a memória nunca é liberada.
+## WorldGen, RiverNetwork e StructureSites se referenciam: sem quebrar esse ciclo a memória
+## nunca é liberada.
 func dispose() -> void:
 	rivers = null
+	structures = null
 
 
 ## Hash inteiro estável. Toda a aleatoriedade do mundo passa por aqui.

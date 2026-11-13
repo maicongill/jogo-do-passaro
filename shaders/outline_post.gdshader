@@ -47,7 +47,13 @@ vec3 view_normal(vec2 uv) {
 // em 1,0; o céu fica em 0. A faixa larga aguenta a perda de precisão da codificação.
 bool is_vegetation(vec2 uv) {
 	float stored = texture(normal_tex, uv).a;
-	return stored > 0.3 && stored < 0.8;
+	return stored > 0.3 && stored < 0.64;
+}
+
+// Rugosidade 0,75, usada nas estruturas de blocos: só a silhueta, sem linha de quina.
+bool is_silhouette_only(vec2 uv) {
+	float stored = texture(normal_tex, uv).a;
+	return stored > 0.64 && stored < 0.9;
 }
 
 // Rugosidade 0,25, usada no cacto: nunca leva contorno.
@@ -80,7 +86,8 @@ void fragment() {
 		float other = linear_depth(other_uv, INV_PROJECTION_MATRIX);
 		silhouette = max(silhouette, step(depth_threshold, (other - center) / center));
 		// Só compara normais na mesma superfície aproximada, senão a silhueta conta duas vezes.
-		if (abs(other - center) / center < depth_threshold && !skips(other_uv)) {
+		if (abs(other - center) / center < depth_threshold && !skips(other_uv)
+				&& !is_silhouette_only(uv) && !is_silhouette_only(other_uv)) {
 			crease = max(crease, step(normal_threshold, 1.0 - dot(normal, view_normal(other_uv))));
 		}
 	}
