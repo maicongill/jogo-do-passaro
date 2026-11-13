@@ -1,8 +1,8 @@
 class_name ControlPanel
 extends CanvasLayer
 ## Painel do desenvolvedor. Os controles são montados a partir de TerrainParams.schema(), em
-## três abas: terreno, vegetação e quero-quero. Só aparece com o modo desenvolvedor ligado no
-## menu de pausa, e aí a tecla da ação "dev_panel" (F1) esconde e mostra.
+## quatro abas: terreno, vegetação, quero-quero e estruturas. Só aparece com o modo
+## desenvolvedor ligado no menu de pausa, e aí a tecla da ação "dev_panel" (F1) esconde e mostra.
 
 const WIDTH := 372.0
 const FONT_SIZE := 13
@@ -17,6 +17,8 @@ const ARROW_SHAPE := [Vector2(0, -8), Vector2(6, 7), Vector2(0, 3), Vector2(-6, 
 const VEGETATION_GROUP := "Vegetação e rochas"
 ## Grupo do schema que vai para a aba Quero-quero.
 const BIRD_GROUP := "Quero-quero"
+## Grupo do schema que vai para a aba Estruturas (sessão Estruturas).
+const STRUCTURES_GROUP := "Estruturas"
 
 var params: TerrainParams
 var manager: ChunkManager
@@ -155,6 +157,7 @@ func _build() -> void:
 	var terrain_list := _add_tab(column, tabs, tab_group, "Terreno")
 	var vegetation_list := _add_tab(column, tabs, tab_group, "Vegetação")
 	var bird_list := _add_tab(column, tabs, tab_group, "Quero-quero")
+	var structures_list := _add_tab(column, tabs, tab_group, "Estruturas")
 	tabs.get_child(0).button_pressed = true
 
 	for entry: Dictionary in TerrainParams.schema():
@@ -166,6 +169,9 @@ func _build() -> void:
 		elif group.begins_with(BIRD_GROUP + "/"):
 			list = bird_list
 			group = group.trim_prefix(BIRD_GROUP + "/")
+		elif group.begins_with(STRUCTURES_GROUP + "/"):
+			list = structures_list
+			group = group.trim_prefix(STRUCTURES_GROUP + "/")
 		var section := _section_for(list, group)
 		if entry.has("options"):
 			_add_option(section, entry)
@@ -175,9 +181,38 @@ func _build() -> void:
 			_add_color(section, entry)
 		else:
 			_add_slider(section, entry)
+	if structures_list.get_child_count() == 0:
+		_add_empty_state(structures_list, "Nenhuma estrutura configurável ainda",
+				"Os parâmetros das ruínas, marcos e pontos de interesse aparecem aqui quando o " +
+				"gerador de estruturas existir.")
 
 	_build_keys_help()
 	_build_big_map()
+
+
+## Aba ainda sem parâmetros: título e explicação centralizados, em vez de uma lista em branco.
+func _add_empty_state(list: Control, title: String, text: String) -> void:
+	var box := VBoxContainer.new()
+	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 6)
+	list.add_child(box)
+	var spacer := Control.new()
+	spacer.custom_minimum_size.y = 40
+	box.add_child(spacer)
+	var heading := Label.new()
+	heading.text = title
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.add_theme_font_size_override("font_size", FONT_SIZE + 2)
+	box.add_child(heading)
+	var body := Label.new()
+	body.text = text
+	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.custom_minimum_size.x = WIDTH - 60
+	body.add_theme_font_size_override("font_size", FONT_SIZE)
+	body.add_theme_color_override("font_color", Color(0.68, 0.72, 0.78))
+	box.add_child(body)
 
 
 ## Botão da aba e a lista de controles que ele mostra. Só a lista da aba marcada aparece.

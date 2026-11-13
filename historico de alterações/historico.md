@@ -711,6 +711,19 @@ Arquivos: `scripts/ui/pause_menu.gd` e `scripts/ui/game_settings.gd`. Criado por
 
 - O painel lateral (`scripts/ui/control_panel.gd`) só aparece com o modo desenvolvedor ligado.
   Vem desligado e fica gravado. Ligado, F1 esconde e mostra.
+- Aba Estruturas, para a sessão Estruturas: toda entrada do schema com grupo começando com
+  "Estruturas/" (`ControlPanel.STRUCTURES_GROUP`) vai para ela, e o resto do caminho vira seção.
+  Sem nenhuma entrada, a aba mostra "Nenhuma estrutura configurável ainda" com uma explicação.
+
+### Mira e câmera em terceira pessoa
+
+- `scripts/ui/crosshair.gd`: mira no centro da tela, um ponto e quatro traços brancos com
+  contorno escuro. Some na vista de cima e com o inventário aberto. Por enquanto só visual: o
+  golpe continua acertando o objeto mais perto do jogador.
+- Em terceira pessoa, a câmera e o ponto para onde ela olha vão juntos para a esquerda
+  (`scripts/orbit_camera.gd`), e o jogador fica à direita da mira. O deslocamento é
+  `camera_shoulder` × a distância da câmera (0,12, cerca de 2 m no padrão), então vale com
+  qualquer zoom. Fica no painel do desenvolvedor, em Câmera.
 
 ### Inventário (Tab)
 
@@ -779,3 +792,5 @@ Arquivo: `scripts/ui/hotbar.gd`.
   roda), ícones provisórios, Usar item (G) no menu de atalhos e zoom da câmera em Alt + roda.
 - Painel Fabricar ao lado do inventário, modo criativo no menu de pausa, golpes das ferramentas
   na caixa de detalhes e ícones de todos os itens recortados da folha de ícones.
+- Mira no centro da tela, câmera em terceira pessoa deslocada para a esquerda e aba Estruturas
+  no painel do desenvolvedor.

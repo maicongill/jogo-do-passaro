@@ -431,6 +431,9 @@ static func schema() -> Array[Dictionary]:
 		_choice(g, "camera_mode", "Modo", 0,
 				["Terceira pessoa", "Primeira pessoa", "Vista de cima"], l),
 		_num(g, "camera_distance", "Distância", 16, 2, 400, 1, l),
+		# Em terceira pessoa, para a mira no centro da tela não ficar em cima do jogador.
+		_num(g, "camera_shoulder", "Deslocamento para a esquerda (× distância)", 0.12, 0.0, 0.5,
+				0.01, l),
 		_num(g, "camera_height", "Altura do alvo", 2, 0, 20, 0.5, l),
 		_num(g, "camera_fov", "Campo de visão", 70, 30, 120, 1, l),
 		_num(g, "camera_sensitivity", "Sensibilidade", 0.25, 0.05, 1.0, 0.01, l),

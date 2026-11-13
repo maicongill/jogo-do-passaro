@@ -102,8 +102,11 @@ func _process(delta: float) -> void:
 			_camera.global_transform = Transform3D(above, _pivot + Vector3.UP * distance * 4.0)
 		_:
 			target.visible = true
-			var position_3d := _pivot + look.z * distance
+			# A câmera e o ponto para onde ela olha vão juntos para a esquerda: o jogador fica à
+			# direita do centro e a mira (scripts/ui/crosshair.gd) não cai em cima dele.
+			var aim := _pivot - look.x * distance * params.f("camera_shoulder")
+			var position_3d := aim + look.z * distance
 			var ground := maxf(manager.height_at(position_3d.x, position_3d.z), manager.world.sea_level)
 			position_3d.y = maxf(position_3d.y, ground + 0.8)
 			_camera.global_transform = Transform3D(Basis.IDENTITY, position_3d) \
-					.looking_at(_pivot, Vector3.UP)
+					.looking_at(aim, Vector3.UP)

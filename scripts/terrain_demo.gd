@@ -20,6 +20,7 @@ var settings := GameSettings.new()
 var _pause_menu := PauseMenu.new()
 var _inventory_screen := InventoryScreen.new()
 var _hotbar := Hotbar.new()
+var _crosshair := Crosshair.new()
 ## Inventário do jogador; a interface lê daqui.
 var inventory := Inventory.new()
 var _harvester := Harvester.new()
@@ -64,8 +65,14 @@ func _ready() -> void:
 	_hotbar.name = "Hotbar"
 	add_child(_hotbar)
 	_hotbar.setup(inventory)
-	# A tela do inventário já tem a linha da hotbar: a do pé da tela some enquanto ela está aberta.
-	_inventory_screen.toggled.connect(func(open: bool) -> void: _hotbar.visible = not open)
+	# A tela do inventário já tem a linha da hotbar: a do pé da tela e a mira somem enquanto ela
+	# está aberta.
+	_crosshair.name = "Crosshair"
+	add_child(_crosshair)
+	_crosshair.setup(params)
+	_inventory_screen.toggled.connect(func(open: bool) -> void:
+		_hotbar.visible = not open
+		_crosshair.visible = not open)
 	_spawn_bird()
 	params.changed.connect(_on_param_changed)
 	_apply_visuals()
