@@ -626,8 +626,9 @@ Arquivos: `scripts/ui/pause_menu.gd` e `scripts/ui/game_settings.gd`. Criado por
 - **Configurações**, em três abas:
   - Gráficos: distância de visão (em metros), distância da grama, névoa e V-Sync;
   - Câmera e mouse: terceira ou primeira pessoa, sensibilidade do mouse e travar o mouse;
-  - Atalhos: clicar na ação e apertar a tecla nova (Esc cancela). Se a tecla já era de outra
-    ação, as duas trocam e um aviso diz qual. Tem "Restaurar atalhos padrão".
+  - Atalhos: clicar na ação e apertar a tecla ou o botão do mouse novo (Esc cancela). Se o
+    atalho já era de outra ação, as duas trocam e um aviso diz qual. Tem "Restaurar atalhos
+    padrão". Esc, o botão direito e a roda são reservados (menu, câmera e zoom).
 - **Travar o mouse:** o cursor some e o mouse gira a câmera sem segurar o botão direito. Com o
   painel do desenvolvedor aberto o mouse fica livre para clicar nele.
 - **Gravação:** tudo vai para `user://configuracoes.cfg` a cada mudança, separado dos parâmetros
@@ -641,13 +642,24 @@ Arquivos: `scripts/ui/pause_menu.gd` e `scripts/ui/game_settings.gd`. Criado por
 - As teclas fixas do jogador (`scripts/test_player.gd`) e do quero-quero
   (`scripts/mobs/quero_quero.gd`) viraram ações do InputMap, registradas por `GameSettings`. O
   comportamento é o mesmo.
+- Um atalho pode ser tecla ou botão do mouse. Por isso as ações são lidas em
+  `_unhandled_input`, não em `_unhandled_key_input`.
+- `GameSettings` também registra "Golpear" (botão esquerdo, usado na coleta da Logística) e
+  "Abrir o inventário" (Tab).
+- Os atalhos gravados levam uma versão: quando os padrões mudam de um jeito que bate com o que
+  estava gravado, os atalhos voltam ao padrão uma vez.
 - Os avisos do quero-quero e a ajuda das teclas no canto da tela escrevem a tecla que o jogador
   escolheu.
 
 ### Painel do desenvolvedor
 
 - O painel lateral (`scripts/ui/control_panel.gd`) só aparece com o modo desenvolvedor ligado.
-  Vem desligado e fica gravado. Ligado, Tab esconde e mostra.
+  Vem desligado e fica gravado. Ligado, F1 esconde e mostra.
+
+### Estilo das telas
+
+- `scripts/ui/ui_style.gd` guarda as cores e o tema do menu de pausa, para as próximas telas
+  terem a mesma cara.
 
 ## Registro
 
@@ -656,3 +668,5 @@ Arquivos: `scripts/ui/pause_menu.gd` e `scripts/ui/game_settings.gd`. Criado por
 - Menu de pausa no Esc com configurações de gráficos, câmera e mouse, atalhos, salvar, modo
   desenvolvedor e sair.
 - Teclas do jogador e do quero-quero passam a ser configuráveis.
+- Atalhos aceitam botão do mouse; Golpear e Abrir o inventário entram no menu de atalhos; o
+  painel do desenvolvedor passa para F1.

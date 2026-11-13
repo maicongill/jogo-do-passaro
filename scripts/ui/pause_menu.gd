@@ -6,16 +6,8 @@ extends CanvasLayer
 
 const PANEL_WIDTH := 560.0
 const PAGE_HEIGHT := 400.0
-const FONT_SIZE := 16
 const BUTTON_HEIGHT := 46.0
 const ROW_LABEL_WIDTH := 220.0
-
-const COLOR_PANEL := Color(0.1, 0.12, 0.15, 0.97)
-const COLOR_BUTTON := Color(0.17, 0.2, 0.25)
-const COLOR_HOVER := Color(0.23, 0.27, 0.33)
-const COLOR_ACCENT := Color(0.98, 0.72, 0.3)
-const COLOR_DANGER := Color(0.62, 0.22, 0.2)
-const COLOR_TEXT_DIM := Color(0.68, 0.72, 0.78)
 
 var settings: GameSettings
 var params: TerrainParams
@@ -76,15 +68,11 @@ func close() -> void:
 
 ## Em _input, antes de tudo: com o menu aberto, nenhuma tecla vaza para o jogo.
 func _input(event: InputEvent) -> void:
+	if not _waiting_action.is_empty():
+		_rebind_input(event)
+		return
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:
-		return
-	if not _waiting_action.is_empty():
-		get_viewport().set_input_as_handled()
-		if key.physical_keycode == GameSettings.RESERVED_KEY:
-			_cancel_rebind()
-		else:
-			_finish_rebind(key.physical_keycode)
 		return
 	if key.physical_keycode != KEY_ESCAPE:
 		return
@@ -103,7 +91,7 @@ func _build() -> void:
 	_overlay.color = Color(0.02, 0.03, 0.05, 0.6)
 	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	_overlay.theme = _make_theme()
+	_overlay.theme = UiStyle.make_theme()
 	add_child(_overlay)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -138,14 +126,15 @@ func _build_main_page(parent: Control) -> void:
 	_dev_check.custom_minimum_size.y = BUTTON_HEIGHT
 	_dev_check.focus_mode = Control.FOCUS_NONE
 	_dev_check.tooltip_text = "Mostra o painel lateral com os parâmetros do mundo"
+	# O interruptor do modo desenvolvedor ganha a caixa dos botões.
 	for state: String in ["normal", "pressed"]:
-		_dev_check.add_theme_stylebox_override(state, _box(COLOR_BUTTON, 8))
+		_dev_check.add_theme_stylebox_override(state, UiStyle.box(UiStyle.BUTTON, 8))
 	for state: String in ["hover", "hover_pressed"]:
-		_dev_check.add_theme_stylebox_override(state, _box(COLOR_HOVER, 8))
+		_dev_check.add_theme_stylebox_override(state, UiStyle.box(UiStyle.HOVER, 8))
 	_dev_check.toggled.connect(settings.set_dev_mode)
 	_main_buttons.add_child(_dev_check)
 	var quit := _menu_button("Sair do jogo", _ask_quit)
-	quit.add_theme_stylebox_override("hover", _box(COLOR_DANGER, 8))
+	quit.add_theme_stylebox_override("hover", UiStyle.box(UiStyle.DANGER, 8))
 	_main_buttons.add_child(quit)
 
 	_quit_confirm.add_theme_constant_override("separation", 8)
@@ -162,12 +151,12 @@ func _build_main_page(parent: Control) -> void:
 		params.save_to_disk()
 		get_tree().quit()))
 	var leave := _menu_button("Sair sem salvar", get_tree().quit)
-	leave.add_theme_stylebox_override("hover", _box(COLOR_DANGER, 8))
+	leave.add_theme_stylebox_override("hover", UiStyle.box(UiStyle.DANGER, 8))
 	_quit_confirm.add_child(leave)
 	_quit_confirm.add_child(_menu_button("Cancelar", _show_main))
 
 	_feedback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_feedback.add_theme_color_override("font_color", COLOR_ACCENT)
+	_feedback.add_theme_color_override("font_color", UiStyle.ACCENT)
 	# Reserva a altura da linha para o painel não pular quando o aviso aparece.
 	_feedback.custom_minimum_size.y = 24
 	_main_page.add_child(_feedback)
@@ -202,7 +191,7 @@ func _build_settings_page(parent: Control) -> void:
 
 	_settings_feedback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_settings_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_settings_feedback.add_theme_color_override("font_color", COLOR_ACCENT)
+	_settings_feedback.add_theme_color_override("font_color", UiStyle.ACCENT)
 	_settings_feedback.custom_minimum_size.y = 24
 	_settings_page.add_child(_settings_feedback)
 
@@ -289,7 +278,7 @@ func _build_camera_tab(list: Control) -> void:
 
 
 func _build_keys_tab(list: Control) -> void:
-	list.add_child(_dim_label("Clique num atalho e aperte a tecla nova. Esc cancela.",
+	list.add_child(_dim_label("Clique num atalho e aperte a tecla ou o botão do mouse novo. Esc cancela.",
 			HORIZONTAL_ALIGNMENT_LEFT))
 	for action: Array in GameSettings.ACTIONS:
 		var row := _row(list, action[1], "")
@@ -306,7 +295,7 @@ func _build_keys_tab(list: Control) -> void:
 	esc.text = "Esc (fixo)"
 	esc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	esc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	esc.add_theme_color_override("font_color", COLOR_TEXT_DIM)
+	esc.add_theme_color_override("font_color", UiStyle.TEXT_DIM)
 	fixed.add_child(esc)
 	list.add_child(_spacer(4))
 	var reset := Button.new()
@@ -325,15 +314,33 @@ func _start_rebind(action: String) -> void:
 	_cancel_rebind()
 	_waiting_action = action
 	var button: Button = _key_buttons[action]
-	button.text = "Aperte uma tecla…"
-	button.add_theme_stylebox_override("normal", _box(COLOR_ACCENT.darkened(0.55), 6, COLOR_ACCENT))
-	button.add_theme_stylebox_override("hover", _box(COLOR_ACCENT.darkened(0.55), 6, COLOR_ACCENT))
+	button.text = "Aperte uma tecla ou botão…"
+	button.add_theme_stylebox_override("normal", UiStyle.box(UiStyle.ACCENT.darkened(0.55), 6, UiStyle.ACCENT))
+	button.add_theme_stylebox_override("hover", UiStyle.box(UiStyle.ACCENT.darkened(0.55), 6, UiStyle.ACCENT))
 
 
-func _finish_rebind(physical_key: Key) -> void:
+## Esperando o atalho novo: a primeira tecla ou botão do mouse vira o atalho. Esc cancela; a
+## roda passa (para rolar a lista) e os outros atalhos reservados só avisam.
+func _rebind_input(event: InputEvent) -> void:
+	var binding := GameSettings.binding_from_event(event)
+	if binding.is_empty():
+		return
+	if binding.get("mouse") in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		return
+	get_viewport().set_input_as_handled()
+	if binding.get("key") == KEY_ESCAPE:
+		_cancel_rebind()
+	elif not GameSettings.is_allowed(binding):
+		_flash(_settings_feedback, "%s é reservado (câmera, zoom ou menu). Escolha outro." %
+				GameSettings.binding_name(binding))
+	else:
+		_finish_rebind(binding)
+
+
+func _finish_rebind(binding: Dictionary) -> void:
 	var action := _waiting_action
 	_cancel_rebind()
-	var swapped := settings.bind(action, physical_key)
+	var swapped := settings.bind(action, binding)
 	_refresh_keys()
 	var text := "%s: %s" % [GameSettings.action_label(action), GameSettings.key_name(action)]
 	if not swapped.is_empty():
@@ -451,7 +458,7 @@ func _row(list: Control, title: String, hint: String) -> HBoxContainer:
 	names.add_child(label)
 	if not hint.is_empty():
 		var small := _dim_label(hint, HORIZONTAL_ALIGNMENT_LEFT)
-		small.add_theme_font_size_override("font_size", FONT_SIZE - 4)
+		small.add_theme_font_size_override("font_size", UiStyle.FONT_SIZE - 4)
 		names.add_child(small)
 	row.add_child(names)
 	list.add_child(row)
@@ -498,7 +505,7 @@ func _dim_label(text: String, alignment: HorizontalAlignment) -> Label:
 	label.text = text
 	label.horizontal_alignment = alignment
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.add_theme_color_override("font_color", COLOR_TEXT_DIM)
+	label.add_theme_color_override("font_color", UiStyle.TEXT_DIM)
 	return label
 
 
@@ -506,41 +513,3 @@ func _spacer(height: float) -> Control:
 	var spacer := Control.new()
 	spacer.custom_minimum_size.y = height
 	return spacer
-
-
-func _box(color: Color, radius: int, border := Color.TRANSPARENT) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = color
-	box.set_corner_radius_all(radius)
-	box.set_content_margin_all(8)
-	if border.a > 0.0:
-		box.border_color = border
-		box.set_border_width_all(2)
-	return box
-
-
-## Um tema só para o menu: botões arredondados, aba marcada na cor de destaque e fonte maior.
-func _make_theme() -> Theme:
-	var theme := Theme.new()
-	theme.default_font_size = FONT_SIZE
-	var panel := _box(COLOR_PANEL, 12, Color(1, 1, 1, 0.08))
-	panel.set_content_margin_all(24)
-	theme.set_stylebox("panel", "PanelContainer", panel)
-	theme.set_stylebox("normal", "Button", _box(COLOR_BUTTON, 8))
-	theme.set_stylebox("hover", "Button", _box(COLOR_HOVER, 8))
-	theme.set_stylebox("pressed", "Button", _box(COLOR_ACCENT.darkened(0.35), 8))
-	theme.set_stylebox("hover_pressed", "Button", _box(COLOR_ACCENT.darkened(0.25), 8))
-	theme.set_stylebox("focus", "Button", StyleBoxEmpty.new())
-	theme.set_color("font_pressed_color", "Button", Color.WHITE)
-	theme.set_color("font_hover_pressed_color", "Button", Color.WHITE)
-	# Interruptor solto nas linhas de configuração; o do modo desenvolvedor ganha caixa de botão.
-	for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
-		theme.set_stylebox(state, "CheckButton", StyleBoxEmpty.new())
-	var track := _box(Color(0.22, 0.25, 0.3), 3)
-	track.set_content_margin_all(3)
-	theme.set_stylebox("slider", "HSlider", track)
-	var filled := _box(COLOR_ACCENT.darkened(0.15), 3)
-	filled.set_content_margin_all(3)
-	theme.set_stylebox("grabber_area", "HSlider", filled)
-	theme.set_stylebox("grabber_area_highlight", "HSlider", _box(COLOR_ACCENT, 3))
-	return theme

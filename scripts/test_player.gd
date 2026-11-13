@@ -49,14 +49,13 @@ func heading() -> Vector2:
 	return Vector2(-sin(rotation.y), -cos(rotation.y))
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	var key := event as InputEventKey
-	if not key.pressed or key.echo or mount != null:
+func _unhandled_input(event: InputEvent) -> void:
+	if mount != null:
 		return
-	if key.is_action("toggle_fly"):
+	if event.is_action_pressed("toggle_fly"):
 		flying = not flying
 		velocity = Vector3.ZERO
-	elif key.is_action("respawn"):
+	elif event.is_action_pressed("respawn"):
 		global_position = _spawn + Vector3.UP * 60.0
 		velocity = Vector3.ZERO
 		_waiting_ground = true

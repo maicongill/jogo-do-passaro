@@ -2,7 +2,7 @@ class_name ControlPanel
 extends CanvasLayer
 ## Painel do desenvolvedor. Os controles são montados a partir de TerrainParams.schema(), em
 ## três abas: terreno, vegetação e quero-quero. Só aparece com o modo desenvolvedor ligado no
-## menu de pausa, e aí a tecla da ação "dev_panel" (Tab) esconde e mostra.
+## menu de pausa, e aí a tecla da ação "dev_panel" (F1) esconde e mostra.
 
 const WIDTH := 372.0
 const FONT_SIZE := 13
@@ -55,9 +55,8 @@ func setup(terrain_params: TerrainParams, chunk_manager: ChunkManager, test_play
 	_build()
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	var key := event as InputEventKey
-	if _dev_mode and key.pressed and not key.echo and key.is_action("dev_panel"):
+func _unhandled_input(event: InputEvent) -> void:
+	if _dev_mode and event.is_action_pressed("dev_panel"):
 		_root.visible = not _root.visible
 
 
@@ -85,6 +84,8 @@ func refresh_keys_help() -> void:
 		"%s  voltar ao início" % GameSettings.key_name("respawn"),
 		"%s  montar ou descer do quero-quero" % GameSettings.key_name("mount"),
 		"%s  planar no quero-quero" % GameSettings.key_name("glide"),
+		"%s  golpear árvore ou pedra" % GameSettings.key_name("attack"),
+		"%s  inventário" % GameSettings.key_name("inventory"),
 		"Botão direito  girar a câmera",
 		"Roda do mouse  zoom",
 		"Esc  menu",

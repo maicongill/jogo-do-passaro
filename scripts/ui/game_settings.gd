@@ -1,41 +1,56 @@
 class_name GameSettings
 extends RefCounted
-## Configurações do jogador: atalhos, V-Sync, mouse travado, modo desenvolvedor e os poucos parâmetros que o
-## menu de pausa mostra (distância de visão, grama, câmera). Tudo vai para um arquivo próprio,
-## separado dos parâmetros do terreno, e é gravado a cada mudança.
+## Configurações do jogador: atalhos, V-Sync, mouse travado, modo desenvolvedor e os poucos
+## parâmetros que o menu de pausa mostra (distância de visão, grama, névoa, câmera). Tudo vai
+## para um arquivo próprio, separado dos parâmetros do terreno, e é gravado a cada mudança.
 ##
-## Os atalhos viram ações do InputMap. Quem lê teclas usa Input.is_action_pressed(nome) e
-## GameSettings.key_name(nome) para escrever a tecla na tela.
+## Os atalhos viram ações do InputMap. Quem lê usa Input.is_action_pressed(nome) ou
+## event.is_action_pressed(nome) em _unhandled_input (não em _unhandled_key_input, porque o
+## atalho pode ser um botão do mouse), e GameSettings.key_name(nome) para escrever na tela.
+##
+## Um atalho é {"key": tecla física} ou {"mouse": botão do mouse}.
 
 signal bindings_changed
 signal dev_mode_changed(on: bool)
 
 const PATH := "user://configuracoes.cfg"
+## Sobe quando as teclas padrão mudam de um jeito que bate com atalhos já gravados: aí os
+## atalhos gravados com outra versão são descartados e voltam os padrões.
+const BINDINGS_VERSION := 2
 ## Parâmetros de TerrainParams que o menu de pausa altera. O valor gravado aqui vale por cima
 ## do arquivo de parâmetros do terreno.
 const PARAM_KEYS: Array[String] = ["load_radius", "grass_radius", "fog_on", "camera_mode",
 		"camera_sensitivity"]
-## Esc abre e fecha o menu, então não pode ser atalho de nada.
-const RESERVED_KEY := KEY_ESCAPE
-## [ação, nome no menu, tecla física padrão]
+## Esc abre e fecha o menu.
+const RESERVED_KEYS: Array[Key] = [KEY_ESCAPE]
+## Botão direito gira a câmera e a roda faz o zoom (scripts/orbit_camera.gd).
+const RESERVED_BUTTONS: Array[MouseButton] = [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_WHEEL_UP,
+		MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]
+## [ação, nome no menu, atalho padrão]
 const ACTIONS: Array = [
-	["move_forward", "Andar para frente", KEY_W],
-	["move_back", "Andar para trás", KEY_S],
-	["move_left", "Andar para a esquerda", KEY_A],
-	["move_right", "Andar para a direita", KEY_D],
-	["sprint", "Correr / voar rápido", KEY_SHIFT],
-	["jump", "Pular / subir / decolar", KEY_SPACE],
-	["descend", "Descer no voo / mergulhar", KEY_CTRL],
-	["toggle_fly", "Ligar ou desligar o voo", KEY_F],
-	["respawn", "Voltar ao início", KEY_R],
-	["mount", "Montar ou descer do quero-quero", KEY_E],
-	["glide", "Planar / bater as asas", KEY_Q],
-	["dev_panel", "Esconder o painel do desenvolvedor", KEY_TAB],
+	["move_forward", "Andar para frente", {"key": KEY_W}],
+	["move_back", "Andar para trás", {"key": KEY_S}],
+	["move_left", "Andar para a esquerda", {"key": KEY_A}],
+	["move_right", "Andar para a direita", {"key": KEY_D}],
+	["sprint", "Correr / voar rápido", {"key": KEY_SHIFT}],
+	["jump", "Pular / subir / decolar", {"key": KEY_SPACE}],
+	["descend", "Descer no voo / mergulhar", {"key": KEY_CTRL}],
+	["attack", "Golpear (coletar madeira e pedra)", {"mouse": MOUSE_BUTTON_LEFT}],
+	["toggle_fly", "Ligar ou desligar o voo", {"key": KEY_F}],
+	["respawn", "Voltar ao início", {"key": KEY_R}],
+	["mount", "Montar ou descer do quero-quero", {"key": KEY_E}],
+	["glide", "Planar / bater as asas", {"key": KEY_Q}],
+	["inventory", "Abrir o inventário", {"key": KEY_TAB}],
+	["dev_panel", "Esconder o painel do desenvolvedor", {"key": KEY_F1}],
 ]
 const KEY_NAMES: Dictionary = {
 	KEY_SPACE: "Espaço", KEY_SHIFT: "Shift", KEY_CTRL: "Ctrl", KEY_ALT: "Alt", KEY_TAB: "Tab",
 	KEY_ENTER: "Enter", KEY_BACKSPACE: "Backspace", KEY_CAPSLOCK: "Caps Lock",
 	KEY_UP: "Seta ↑", KEY_DOWN: "Seta ↓", KEY_LEFT: "Seta ←", KEY_RIGHT: "Seta →",
+}
+const BUTTON_NAMES: Dictionary = {
+	MOUSE_BUTTON_LEFT: "Botão esquerdo", MOUSE_BUTTON_MIDDLE: "Botão do meio",
+	MOUSE_BUTTON_XBUTTON1: "Botão lateral 1", MOUSE_BUTTON_XBUTTON2: "Botão lateral 2",
 }
 
 var params: TerrainParams
@@ -52,12 +67,13 @@ func load_and_apply(terrain_params: TerrainParams) -> void:
 	for action: Array in ACTIONS:
 		if not InputMap.has_action(action[0]):
 			InputMap.add_action(action[0])
-		_set_key(action[0], action[2])
+		_set_binding(action[0], action[2])
 	var config := ConfigFile.new()
 	var error := config.load(PATH)
 	if error == OK:
-		for action: Array in ACTIONS:
-			_set_key(action[0], config.get_value("atalhos", action[0], action[2]))
+		if config.get_value("atalhos", "versao", 1) == BINDINGS_VERSION:
+			for action: Array in ACTIONS:
+				_set_binding(action[0], config.get_value("atalhos", action[0], action[2]))
 		vsync = config.get_value("graficos", "vsync", vsync)
 		dev_mode = config.get_value("jogo", "dev_mode", dev_mode)
 		mouse_lock = config.get_value("controles", "mouse_lock", mouse_lock)
@@ -71,7 +87,8 @@ func load_and_apply(terrain_params: TerrainParams) -> void:
 func save() -> void:
 	var config := ConfigFile.new()
 	for action: Array in ACTIONS:
-		config.set_value("atalhos", action[0], key_of(action[0]))
+		config.set_value("atalhos", action[0], binding_of(action[0]))
+	config.set_value("atalhos", "versao", BINDINGS_VERSION)
 	config.set_value("graficos", "vsync", vsync)
 	config.set_value("jogo", "dev_mode", dev_mode)
 	config.set_value("controles", "mouse_lock", mouse_lock)
@@ -105,17 +122,17 @@ func set_dev_mode(on: bool) -> void:
 	dev_mode_changed.emit(on)
 
 
-## Liga a tecla à ação. Se outra ação já usava essa tecla, as duas trocam de tecla, e a
-## outra é devolvida para o menu avisar. Sem troca devolve "".
-func bind(action: String, physical_key: Key) -> String:
-	assert(physical_key != RESERVED_KEY, "Esc é reservado ao menu")
-	var old_key := key_of(action)
+## Liga o atalho à ação. Se outra ação já usava esse atalho, as duas trocam, e a outra é
+## devolvida para o menu avisar. Sem troca devolve "".
+func bind(action: String, binding: Dictionary) -> String:
+	assert(is_allowed(binding), "Atalho reservado: %s" % binding_name(binding))
+	var old_binding := binding_of(action)
 	var swapped := ""
 	for other: Array in ACTIONS:
-		if other[0] != action and key_of(other[0]) == physical_key:
-			_set_key(other[0], old_key)
+		if other[0] != action and binding_of(other[0]) == binding:
+			_set_binding(other[0], old_binding)
 			swapped = other[0]
-	_set_key(action, physical_key)
+	_set_binding(action, binding)
 	save()
 	bindings_changed.emit()
 	return swapped
@@ -123,23 +140,46 @@ func bind(action: String, physical_key: Key) -> String:
 
 func reset_bindings() -> void:
 	for action: Array in ACTIONS:
-		_set_key(action[0], action[2])
+		_set_binding(action[0], action[2])
 	save()
 	bindings_changed.emit()
 
 
-static func key_of(action: String) -> Key:
+## Atalho que o menu aceita vindo deste evento ({} se o evento não serve: tecla solta, roda...).
+static func binding_from_event(event: InputEvent) -> Dictionary:
+	var key := event as InputEventKey
+	if key != null and key.pressed and not key.echo:
+		return {"key": key.physical_keycode}
+	var button := event as InputEventMouseButton
+	if button != null and button.pressed:
+		return {"mouse": button.button_index}
+	return {}
+
+
+static func is_allowed(binding: Dictionary) -> bool:
+	if binding.has("key"):
+		return binding.key not in RESERVED_KEYS
+	return binding.mouse not in RESERVED_BUTTONS
+
+
+static func binding_of(action: String) -> Dictionary:
 	var events := InputMap.action_get_events(action)
-	assert(events.size() == 1, "A ação %s devia ter uma tecla" % action)
-	return (events[0] as InputEventKey).physical_keycode
+	assert(events.size() == 1, "A ação %s devia ter um atalho" % action)
+	var key := events[0] as InputEventKey
+	if key != null:
+		return {"key": key.physical_keycode}
+	return {"mouse": (events[0] as InputEventMouseButton).button_index}
 
 
-## Nome da tecla da ação no teclado do jogador (ex.: "E", "Espaço").
+## Nome do atalho da ação no teclado e mouse do jogador (ex.: "E", "Espaço", "Botão esquerdo").
 static func key_name(action: String) -> String:
-	return physical_key_name(key_of(action))
+	return binding_name(binding_of(action))
 
 
-static func physical_key_name(physical_key: Key) -> String:
+static func binding_name(binding: Dictionary) -> String:
+	if binding.has("mouse"):
+		return BUTTON_NAMES.get(binding.mouse, "Botão %d do mouse" % binding.mouse)
+	var physical_key: Key = binding.key
 	if KEY_NAMES.has(physical_key):
 		return KEY_NAMES[physical_key]
 	return OS.get_keycode_string(DisplayServer.keyboard_get_keycode_from_physical(physical_key))
@@ -162,9 +202,16 @@ static func action_label(action: String) -> String:
 	return action
 
 
-func _set_key(action: String, physical_key: Key) -> void:
-	var event := InputEventKey.new()
-	event.physical_keycode = physical_key
+func _set_binding(action: String, binding: Dictionary) -> void:
+	var event: InputEvent
+	if binding.has("key"):
+		var key := InputEventKey.new()
+		key.physical_keycode = binding.key
+		event = key
+	else:
+		var button := InputEventMouseButton.new()
+		button.button_index = binding.mouse
+		event = button
 	InputMap.action_erase_events(action)
 	InputMap.action_add_event(action, event)
 

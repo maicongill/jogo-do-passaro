@@ -176,22 +176,19 @@ func _build_prompt() -> void:
 	layer.add_child(_prompt_box)
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	var key := event as InputEventKey
-	if not key.pressed or key.echo:
-		return
-	if key.is_action("mount"):
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("mount"):
 		if _rider != null:
 			_dismount()
 		elif _can_mount():
 			_mount()
 		else:
 			return
-	elif key.is_action("jump"):
+	elif event.is_action_pressed("jump"):
 		if _rider == null or state not in [State.IDLE, State.WALK]:
 			return
 		_set_state(State.TAKE_OFF)
-	elif key.is_action("glide"):
+	elif event.is_action_pressed("glide"):
 		if _rider == null or state not in [State.FLY, State.CLIMB, State.GLIDE]:
 			return
 		_set_gliding(not _gliding)
