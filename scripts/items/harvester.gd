@@ -1,0 +1,134 @@
+class_name Harvester
+extends Node3D
+## O jogador quebra árvores e pedras com o botão de ataque. Cada golpe balança o objeto e solta
+## lascas; no último ele cai (árvore) ou se desfaz (pedra) e o recurso vai para o inventário.
+
+## Segurando o botão, um golpe a cada tanto, em segundos.
+const SWING_TIME := 0.4
+## Distância máxima da borda do objeto até o jogador, em metros.
+const REACH := 1.4
+## Tipo de objeto -> golpes para quebrar e o que solta. O cacto só tem colisão.
+const BREAKABLE := {
+	ChunkBuilder.Prop.TREE: {"hits": 4, "item": "wood", "count": 3, "chips": Color(0.66, 0.5, 0.36)},
+	ChunkBuilder.Prop.PINE: {"hits": 5, "item": "wood", "count": 4, "chips": Color(0.48, 0.34, 0.24)},
+	ChunkBuilder.Prop.ROCK: {"hits": 6, "item": "stone", "count": 3, "chips": Color(0.62, 0.64, 0.7)},
+}
+
+var player: TestPlayer
+var manager: ChunkManager
+var inventory: Inventory
+
+## Golpes já dados em cada objeto, pela célula dele.
+var _hits: Dictionary = {}
+var _holding := false
+var _cooldown := 0.0
+
+
+func setup(target_player: TestPlayer, chunk_manager: ChunkManager, target_inventory: Inventory) -> void:
+	player = target_player
+	manager = chunk_manager
+	inventory = target_inventory
+	assert(InputMap.has_action("attack"), "A ação attack vem do GameSettings.ACTIONS")
+
+
+## O golpe começa só com um clique que a interface não pegou.
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("attack"):
+		_holding = true
+
+
+func _physics_process(delta: float) -> void:
+	_cooldown -= delta
+	# O soltar pode cair na interface (inventário aberto), então confere o botão aqui.
+	_holding = _holding and Input.is_action_pressed("attack")
+	if _holding and _cooldown <= 0.0:
+		_cooldown = SWING_TIME
+		_swing()
+
+
+func _swing() -> void:
+	if player.mount != null or player.flying:
+		return
+	var target := manager.nearest_prop(player.global_position, REACH, BREAKABLE.keys())
+	if target.is_empty():
+		return
+	var chunk: TerrainChunk = target.chunk
+	var kind: int = target.kind
+	var index: int = target.index
+	var spec: Dictionary = BREAKABLE[kind]
+	var place := chunk.prop_transform(kind, index)
+	# Vira o jogador para o que ele está batendo.
+	var toward := place.origin - player.global_position
+	player.rotation.y = atan2(-toward.x, -toward.z)
+
+	var cell := chunk.prop_cell(kind, index)
+	_hits[cell] = int(_hits.get(cell, 0)) + 1
+	var flat := (toward * Vector3(1.0, 0.0, 1.0)).normalized()
+	var contact := place.origin - flat * PropColliders.RADIUS[kind] * place.basis.x.length()
+	contact.y = player.global_position.y + 0.3
+	_spawn_chips(contact, spec.chips, 8)
+	if _hits[cell] < spec.hits:
+		chunk.shake_prop(kind, index, player.global_position)
+		return
+	_hits.erase(cell)
+	_spawn_falling(chunk.prop_mesh(kind), place, kind, flat)
+	manager.break_prop(chunk, kind, index)
+	_spawn_chips(contact, spec.chips, 20)
+	inventory.add(spec.item, spec.count)
+
+
+## Uma cópia do objeto que cai (árvore) ou se desfaz (pedra) e depois some. `away` é a
+## direção do golpe, no plano.
+func _spawn_falling(mesh: Mesh, place: Transform3D, kind: int, away: Vector3) -> void:
+	var piece := MeshInstance3D.new()
+	piece.mesh = mesh
+	add_child(piece)
+	piece.global_transform = place
+	var tween := piece.create_tween()
+	var shrink := func(t: float, start: Basis) -> void:
+		piece.global_basis = start.scaled(Vector3.ONE * maxf(1.0 - t, 0.02))
+	if kind == ChunkBuilder.Prop.ROCK:
+		tween.tween_method(shrink.bind(place.basis), 0.0, 1.0, 0.35) \
+				.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	else:
+		# Tomba para longe do jogador, girando em volta da base.
+		var axis := Vector3.UP.cross(away)
+		if axis.length_squared() < 0.01:
+			axis = Vector3.RIGHT
+		axis = axis.normalized()
+		var fallen := Basis(axis, PI * 0.48) * place.basis
+		tween.tween_method(func(angle: float) -> void:
+			piece.global_basis = Basis(axis, angle) * place.basis, 0.0, PI * 0.48, 1.1) \
+				.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tween.tween_interval(0.3)
+		tween.tween_method(shrink.bind(fallen), 0.0, 1.0, 0.4) \
+				.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	tween.tween_callback(piece.queue_free)
+
+
+## Lascas voando do ponto do golpe.
+func _spawn_chips(at: Vector3, color: Color, amount: int) -> void:
+	var chips := CPUParticles3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE * 0.12
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	box.material = material
+	chips.mesh = box
+	chips.amount = amount
+	chips.one_shot = true
+	chips.explosiveness = 1.0
+	chips.lifetime = 0.7
+	chips.direction = Vector3.UP
+	chips.spread = 70.0
+	chips.initial_velocity_min = 2.0
+	chips.initial_velocity_max = 4.5
+	chips.angular_velocity_min = -360.0
+	chips.angular_velocity_max = 360.0
+	chips.scale_amount_min = 0.6
+	chips.scale_amount_max = 1.3
+	chips.color = color
+	chips.finished.connect(chips.queue_free)
+	add_child(chips)
+	chips.global_position = at
+	chips.emitting = true

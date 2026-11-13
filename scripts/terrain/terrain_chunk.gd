@@ -28,6 +28,10 @@ var _props: Array[MultiMeshInstance3D] = []
 var _lods: PropLods
 var _tier := PropLods.Tier.NEAR
 var _body: StaticBody3D = null
+## Por tipo de objeto: as instâncias (16 floats cada) e a célula de cada uma (cx, cz), sem os
+## objetos já quebrados.
+var _buffers: Array[PackedFloat32Array] = []
+var _cells: Array[PackedInt32Array] = []
 
 
 ## `tier` é a distância com que os objetos nascem: o ChunkManager passa a mais simples e
@@ -41,8 +45,9 @@ func _init(chunk_coord: Vector2i, origin: Vector3, tier := PropLods.Tier.NEAR) -
 	_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
+## `broken` tem as células (Vector2i) dos objetos quebrados, que não voltam a aparecer.
 func apply(data: Dictionary, terrain_material: Material, water_material: Material,
-		lods: PropLods, prop_distance: float) -> void:
+		lods: PropLods, prop_distance: float, broken: Dictionary) -> void:
 	_lods = lods
 	version = data.version
 	lod = data.lod
@@ -74,11 +79,28 @@ func apply(data: Dictionary, terrain_material: Material, water_material: Materia
 		_water.mesh = water_mesh
 
 	var buffers: Array = data.props
+	var cells: Array = data.prop_cells
+	_buffers.resize(buffers.size())
+	_cells.resize(buffers.size())
 	for kind in buffers.size():
-		_apply_props(kind, buffers[kind], prop_distance)
+		_keep_unbroken(kind, buffers[kind], cells[kind], broken)
+		_apply_props(kind, _buffers[kind], prop_distance)
 
 	if _body != null:
 		_refresh_collision()
+
+
+func _keep_unbroken(kind: int, buffer: PackedFloat32Array, cells: PackedInt32Array,
+		broken: Dictionary) -> void:
+	var kept := PackedFloat32Array()
+	var kept_cells := PackedInt32Array()
+	for k in cells.size() / 2:
+		if broken.has(Vector2i(cells[k * 2], cells[k * 2 + 1])):
+			continue
+		kept.append_array(buffer.slice(k * 16, k * 16 + 16))
+		kept_cells.append_array(cells.slice(k * 2, k * 2 + 2))
+	_buffers[kind] = kept
+	_cells[kind] = kept_cells
 
 
 func _apply_props(kind: int, buffer: PackedFloat32Array, distance: float) -> void:
@@ -153,6 +175,73 @@ func tree_transforms() -> Array[Transform3D]:
 	return trees
 
 
+## O objeto mais perto de `point` no plano, se a borda dele estiver a menos de `reach`.
+## Devolve {kind, index, distance} ou vazio. Só os tipos em `kinds` contam.
+func nearest_prop(point: Vector3, reach: float, kinds: Array) -> Dictionary:
+	var best := {}
+	var local := point - global_position
+	for kind: int in kinds:
+		if kind >= _buffers.size():
+			continue
+		for k in _buffers[kind].size() / 16:
+			var t := _instance(kind, k)
+			var edge := Vector2(t.origin.x - local.x, t.origin.z - local.z).length() \
+					- PropColliders.RADIUS[kind] * t.basis.x.length()
+			if edge < reach and (best.is_empty() or edge < best.distance):
+				best = {"kind": kind, "index": k, "distance": edge}
+	return best
+
+
+func prop_cell(kind: int, index: int) -> Vector2i:
+	return Vector2i(_cells[kind][index * 2], _cells[kind][index * 2 + 1])
+
+
+func prop_transform(kind: int, index: int) -> Transform3D:
+	return global_transform * _instance(kind, index)
+
+
+## Transformação local da instância, lida dos dados do chunk: o RenderingServer sem tela
+## (headless) não guarda o buffer do MultiMesh.
+func _instance(kind: int, index: int) -> Transform3D:
+	var b := _buffers[kind]
+	var o := index * 16
+	return Transform3D(Vector3(b[o], b[o + 4], b[o + 8]), Vector3(b[o + 1], b[o + 5], b[o + 9]),
+			Vector3(b[o + 2], b[o + 6], b[o + 10]), Vector3(b[o + 3], b[o + 7], b[o + 11]))
+
+
+## A malha completa do objeto, para quem quiser desenhar um igual fora do chunk.
+func prop_mesh(kind: int) -> Mesh:
+	return _lods.meshes[kind]
+
+
+## Balança o objeto como se tivesse levado uma pancada vinda de `from` (no mundo).
+func shake_prop(kind: int, index: int, from: Vector3) -> void:
+	var multimesh := _props[kind].multimesh
+	var rest := _instance(kind, index)
+	var push := (rest.origin + global_position - from) * Vector3(1.0, 0.0, 1.0)
+	var axis := Vector3.UP.cross(push.normalized())
+	if axis.length_squared() < 0.01:
+		axis = Vector3.RIGHT
+	var amount := 0.06 if kind == ChunkBuilder.Prop.ROCK else 0.12
+	var tween := create_tween()
+	tween.tween_method(func(t: float) -> void:
+		# A instância pode ter sumido se o chunk foi refeito no meio da balançada.
+		if index < multimesh.instance_count:
+			var angle := sin(t * TAU * 2.0) * amount * (1.0 - t)
+			multimesh.set_instance_transform(index,
+					Transform3D(Basis(axis.normalized(), angle) * rest.basis, rest.origin)),
+		0.0, 1.0, 0.35)
+
+
+## Tira o objeto do chunk: some da tela e da colisão.
+func remove_prop(kind: int, index: int) -> void:
+	_buffers[kind] = _buffers[kind].slice(0, index * 16) + _buffers[kind].slice(index * 16 + 16)
+	_cells[kind] = _cells[kind].slice(0, index * 2) + _cells[kind].slice(index * 2 + 2)
+	_apply_props(kind, _buffers[kind], _props[kind].visibility_range_end)
+	if _body != null:
+		_refresh_prop_collision()
+
+
 func set_prop_distance(distance: float) -> void:
 	for instance in _props:
 		instance.visibility_range_end = distance
@@ -189,6 +278,22 @@ func _refresh_collision() -> void:
 	shape.scale = Vector3.ONE * _step
 	var half := _res * _step * 0.5
 	shape.position = Vector3(half, 0.0, half)
+	_refresh_prop_collision()
+
+
+## Uma forma por objeto, dentro do mesmo corpo do chão. A primeira forma do corpo é o chão.
+func _refresh_prop_collision() -> void:
+	for k in range(_body.get_child_count() - 1, 0, -1):
+		var old := _body.get_child(k)
+		_body.remove_child(old)
+		old.free()
+	var colliders := _lods.colliders
+	for kind in _buffers.size():
+		for k in _buffers[kind].size() / 16:
+			var shape := CollisionShape3D.new()
+			shape.shape = colliders.shapes[kind]
+			shape.transform = _instance(kind, k) * colliders.offsets[kind]
+			_body.add_child(shape)
 
 
 func has_collision() -> bool:

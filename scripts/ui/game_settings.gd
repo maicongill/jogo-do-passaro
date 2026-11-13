@@ -21,9 +21,11 @@ const BINDINGS_VERSION := 2
 ## do arquivo de parâmetros do terreno.
 const PARAM_KEYS: Array[String] = ["load_radius", "grass_radius", "fog_on", "camera_mode",
 		"camera_sensitivity"]
-## Esc abre e fecha o menu.
-const RESERVED_KEYS: Array[Key] = [KEY_ESCAPE]
-## Botão direito gira a câmera e a roda faz o zoom (scripts/orbit_camera.gd).
+## Esc abre e fecha o menu, e 1 a 9 escolhem o espaço da hotbar.
+const RESERVED_KEYS: Array[Key] = [KEY_ESCAPE, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7,
+		KEY_8, KEY_9]
+## Botão direito gira a câmera (scripts/orbit_camera.gd) e a roda troca o espaço da hotbar
+## (com a tecla de "zoom_modifier" segura, faz o zoom).
 const RESERVED_BUTTONS: Array[MouseButton] = [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_WHEEL_UP,
 		MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]
 ## [ação, nome no menu, atalho padrão]
@@ -36,10 +38,12 @@ const ACTIONS: Array = [
 	["jump", "Pular / subir / decolar", {"key": KEY_SPACE}],
 	["descend", "Descer no voo / mergulhar", {"key": KEY_CTRL}],
 	["attack", "Golpear (coletar madeira e pedra)", {"mouse": MOUSE_BUTTON_LEFT}],
+	["use_item", "Usar item da hotbar", {"key": KEY_G}],
 	["toggle_fly", "Ligar ou desligar o voo", {"key": KEY_F}],
 	["respawn", "Voltar ao início", {"key": KEY_R}],
 	["mount", "Montar ou descer do quero-quero", {"key": KEY_E}],
 	["glide", "Planar / bater as asas", {"key": KEY_Q}],
+	["zoom_modifier", "Zoom da câmera (segure + roda)", {"key": KEY_ALT}],
 	["inventory", "Abrir o inventário", {"key": KEY_TAB}],
 	["dev_panel", "Esconder o painel do desenvolvedor", {"key": KEY_F1}],
 ]

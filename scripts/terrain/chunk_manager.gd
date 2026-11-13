@@ -47,6 +47,8 @@ var _prop_material := ShaderMaterial.new()
 ## Quantos chunks estão em cada distância, na ordem de PropLods.Tier.
 var tier_counts := PackedInt32Array([0, 0, 0])
 var _lods := PropLods.new()
+## Células (Vector2i) dos objetos quebrados pelo jogador. Um mundo novo começa sem nenhum.
+var broken_props: Dictionary = {}
 var _lod_timer := 0.0
 ## Qual trabalho da passada roda neste frame: 0 distâncias, 1 folhas, 2 grama.
 var _lod_step := 0
@@ -79,6 +81,7 @@ func setup(terrain_params: TerrainParams, target: Node3D) -> void:
 	_prop_material.shader = preload("res://shaders/prop_toon.gdshader")
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	_lods.meshes = PropMeshes.build_all(_prop_material)
+	_lods.colliders = PropColliders.new(_lods.meshes)
 	var baker := ImpostorBaker.new()
 	_lods.baking = DisplayServer.get_name() != "headless"
 	add_child(baker)
@@ -224,6 +227,7 @@ func _rebuild_world() -> void:
 	if world != null:
 		_retired.append(world)
 	world = WorldGen.new(params.values.duplicate(), _version)
+	broken_props.clear()
 	_queue_dirty = true
 	_map_center = Vector2.INF
 	_debug_dirty = true
@@ -424,7 +428,8 @@ func _apply(data: Dictionary) -> void:
 	# O alvo chegou perto enquanto o chunk era gerado: ele volta para a fila com mais detalhe.
 	if data.lod > _wanted_lod(coord):
 		_queue_dirty = true
-	chunk.apply(data, _terrain_material, _water_material, _lods, params.f("prop_distance"))
+	chunk.apply(data, _terrain_material, _water_material, _lods, params.f("prop_distance"),
+			broken_props)
 	chunk.set_collision(maxi(absi(offset.x), absi(offset.y)) <= COLLISION_RADIUS)
 	_debug_dirty = true
 
@@ -478,6 +483,26 @@ func chunk_at(x: float, z: float) -> TerrainChunk:
 func height_at(x: float, z: float) -> float:
 	var chunk := chunk_at(x, z)
 	return chunk.height_at(x, z) if chunk != null else -INF
+
+
+## O objeto (dos tipos em `kinds`) mais perto de `point` cuja borda está a menos de `reach`,
+## só entre os chunks com colisão. Devolve {chunk, kind, index, distance} ou vazio.
+func nearest_prop(point: Vector3, reach: float, kinds: Array) -> Dictionary:
+	var best := {}
+	for chunk: TerrainChunk in _chunks_near(point, reach + world.chunk_size * 0.5):
+		if not chunk.has_collision():
+			continue
+		var found := chunk.nearest_prop(point, reach, kinds)
+		if not found.is_empty() and (best.is_empty() or found.distance < best.distance):
+			found.chunk = chunk
+			best = found
+	return best
+
+
+## Quebra o objeto de vez: ele some e não volta quando o chunk é gerado de novo.
+func break_prop(chunk: TerrainChunk, kind: int, index: int) -> void:
+	broken_props[chunk.prop_cell(kind, index)] = true
+	chunk.remove_prop(kind, index)
 
 
 ## O chão sob este ponto já tem colisão? O jogador espera por isso antes de cair.

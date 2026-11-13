@@ -290,13 +290,16 @@ func _build_keys_tab(list: Control) -> void:
 		button.pressed.connect(func() -> void: _start_rebind(action_name))
 		row.add_child(button)
 		_key_buttons[action_name] = button
-	var fixed := _row(list, "Abrir este menu", "")
-	var esc := Label.new()
-	esc.text = "Esc (fixo)"
-	esc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	esc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	esc.add_theme_color_override("font_color", UiStyle.TEXT_DIM)
-	fixed.add_child(esc)
+	# Atalhos que não se trocam, para o jogador saber que existem.
+	for fixed: Array in [["Abrir este menu", "Esc"], ["Escolher espaço da hotbar", "1 a 9 ou roda"],
+			["Girar a câmera", "Botão direito"]]:
+		var row := _row(list, fixed[0], "")
+		var label := Label.new()
+		label.text = "%s (fixo)" % fixed[1]
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.add_theme_color_override("font_color", UiStyle.TEXT_DIM)
+		row.add_child(label)
 	list.add_child(_spacer(4))
 	var reset := Button.new()
 	reset.text = "Restaurar atalhos padrão"
@@ -331,7 +334,7 @@ func _rebind_input(event: InputEvent) -> void:
 	if binding.get("key") == KEY_ESCAPE:
 		_cancel_rebind()
 	elif not GameSettings.is_allowed(binding):
-		_flash(_settings_feedback, "%s é reservado (câmera, zoom ou menu). Escolha outro." %
+		_flash(_settings_feedback, "%s é fixo (menu, hotbar ou câmera). Escolha outro." %
 				GameSettings.binding_name(binding))
 	else:
 		_finish_rebind(binding)

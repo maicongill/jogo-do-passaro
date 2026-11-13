@@ -173,6 +173,9 @@ static func build(world: WorldGen, coord: Vector2i, lod := 0) -> Dictionary:
 	_add_skirt(n, step, arrays)
 	arrays[Mesh.ARRAY_INDEX] = world.lod_indices[lod]
 
+	# Célula da grade de cada objeto (cx, cz), na mesma ordem das instâncias: é o nome fixo
+	# do objeto no mundo, usado para lembrar o que foi quebrado.
+	var prop_cells: Array[PackedInt32Array] = []
 	var dominant := 0
 	for b in WorldGen.BIOME_COUNT:
 		if biome_totals[b] > biome_totals[dominant]:
@@ -190,7 +193,8 @@ static func build(world: WorldGen, coord: Vector2i, lod := 0) -> Dictionary:
 		"biome": dominant,
 		"ports": ports,
 		"props": _place_props(world, coord, n, g, step, heights, normals, water, river_dist,
-				node_w, nodes, margin, stride),
+				node_w, nodes, margin, stride, prop_cells),
+		"prop_cells": prop_cells,
 	}
 
 
@@ -599,7 +603,7 @@ static func _normals(n: int, g: int, step: float, heights: PackedFloat32Array) -
 static func _place_props(world: WorldGen, coord: Vector2i, n: int, g: int, step: float,
 		heights: PackedFloat32Array, normals: PackedVector3Array, water: PackedFloat32Array,
 		river_dist: PackedFloat32Array, node_w: PackedFloat32Array, nodes: int,
-		margin: int, stride: int) -> Array:
+		margin: int, stride: int, cells: Array[PackedInt32Array]) -> Array:
 	var p := world.p
 	var size := world.chunk_size
 	var spacing := float(p.prop_spacing)
@@ -625,6 +629,7 @@ static func _place_props(world: WorldGen, coord: Vector2i, n: int, g: int, step:
 	var buffers: Array[PackedFloat32Array] = []
 	for k in PROP_COUNT:
 		buffers.append(PackedFloat32Array())
+		cells.append(PackedInt32Array())
 	var node_step := step * stride
 	var chances := PackedFloat32Array()
 	chances.resize(PROP_COUNT)
@@ -686,6 +691,7 @@ static func _place_props(world: WorldGen, coord: Vector2i, n: int, g: int, step:
 				basis.x.z, basis.y.z, basis.z.z, lz,
 				tint, tint, tint, 1.0,
 			]))
+			cells[kind].append_array(PackedInt32Array([cx, cz]))
 	return buffers
 
 

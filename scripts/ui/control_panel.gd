@@ -86,8 +86,10 @@ func refresh_keys_help() -> void:
 		"%s  planar no quero-quero" % GameSettings.key_name("glide"),
 		"%s  golpear árvore ou pedra" % GameSettings.key_name("attack"),
 		"%s  inventário" % GameSettings.key_name("inventory"),
+		"1 a 9 ou roda  espaço da hotbar",
+		"%s  usar item da hotbar" % GameSettings.key_name("use_item"),
 		"Botão direito  girar a câmera",
-		"Roda do mouse  zoom",
+		"%s + roda  zoom" % GameSettings.key_name("zoom_modifier"),
 		"Esc  menu",
 	]
 	if _dev_mode:

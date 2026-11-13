@@ -661,7 +661,8 @@ Arquivos: `scripts/ui/pause_menu.gd` e `scripts/ui/game_settings.gd`. Criado por
   - Câmera e mouse: terceira ou primeira pessoa, sensibilidade do mouse e travar o mouse;
   - Atalhos: clicar na ação e apertar a tecla ou o botão do mouse novo (Esc cancela). Se o
     atalho já era de outra ação, as duas trocam e um aviso diz qual. Tem "Restaurar atalhos
-    padrão". Esc, o botão direito e a roda são reservados (menu, câmera e zoom).
+    padrão". Fixos e mostrados na lista: Esc (menu), 1 a 9 e a roda (hotbar) e o botão direito
+    (câmera).
 - **Travar o mouse:** o cursor some e o mouse gira a câmera sem segurar o botão direito. Com o
   painel do desenvolvedor aberto o mouse fica livre para clicar nele.
 - **Gravação:** tudo vai para `user://configuracoes.cfg` a cada mudança, separado dos parâmetros
@@ -677,8 +678,13 @@ Arquivos: `scripts/ui/pause_menu.gd` e `scripts/ui/game_settings.gd`. Criado por
   comportamento é o mesmo.
 - Um atalho pode ser tecla ou botão do mouse. Por isso as ações são lidas em
   `_unhandled_input`, não em `_unhandled_key_input`.
-- `GameSettings` também registra "Golpear" (botão esquerdo, usado na coleta da Logística) e
-  "Abrir o inventário" (Tab).
+- `GameSettings` também registra as ações de outras partes do jogo:
+  - "Golpear" (`attack`, botão esquerdo), lida pela coleta da Logística;
+  - "Abrir o inventário" (`inventory`, Tab);
+  - "Usar item da hotbar" (`use_item`, G), ainda sem efeito: a Logística lê quando um item
+    tiver uso;
+  - "Zoom da câmera" (`zoom_modifier`, Alt): o zoom é a roda com essa tecla segura, porque a
+    roda sozinha é da hotbar. Não é Ctrl porque Ctrl desce no voo.
 - Os atalhos gravados levam uma versão: quando os padrões mudam de um jeito que bate com o que
   estava gravado, os atalhos voltam ao padrão uma vez.
 - Os avisos do quero-quero e a ajuda das teclas no canto da tela escrevem a tecla que o jogador
@@ -689,10 +695,39 @@ Arquivos: `scripts/ui/pause_menu.gd` e `scripts/ui/game_settings.gd`. Criado por
 - O painel lateral (`scripts/ui/control_panel.gd`) só aparece com o modo desenvolvedor ligado.
   Vem desligado e fica gravado. Ligado, F1 esconde e mostra.
 
-### Estilo das telas
+### Inventário (Tab)
 
-- `scripts/ui/ui_style.gd` guarda as cores e o tema do menu de pausa, para as próximas telas
-  terem a mesma cara.
+Arquivo: `scripts/ui/inventory_screen.gd`. Só desenha o `Inventory` da Logística
+(`scripts/items/inventory.gd`).
+
+- Abre e fecha com Tab; Esc e clicar fora do painel também fecham. O jogo continua, o mouse
+  fica livre (mesmo com "Travar o mouse") e os cliques não chegam ao jogo.
+- Mochila de 24 espaços (8 colunas) com ícone e quantidade, e embaixo a linha dos 9 espaços da
+  hotbar, da mesma largura, com o número de cada um e o escolhido marcado.
+- Passando o mouse: nome, quantidade, descrição, pilha máxima e total no inventário, numa
+  caixa de altura fixa.
+- Arrastar e soltar chama `inventory.move`, também entre mochila e hotbar. O espaço de origem
+  fica apagado e o de destino ganha contorno laranja.
+- Avisos no canto de cima à direita, também com o inventário fechado: "+3 Madeira" quando entra
+  item e "Inventário cheio · sobrou N Pedra" em vermelho. Avisos iguais ainda na tela somam.
+
+### Hotbar
+
+Arquivo: `scripts/ui/hotbar.gd`.
+
+- 9 espaços no pé da tela, o escolhido com contorno laranja. Ao trocar, o nome do item aparece
+  em cima por um instante.
+- Teclas 1 a 9 escolhem direto e a roda passa de um em um (`inventory.select`).
+- Some enquanto o inventário está aberto, que já mostra a linha da hotbar.
+- O aviso de teclas do quero-quero subiu para ficar acima dela.
+
+### Ícones e estilo das telas
+
+- `scripts/ui/item_icons.gd`: ícones provisórios desenhados em código (toras de madeira e
+  pedra; item sem desenho mostra a inicial do nome) e a quantidade, usados no inventário, na
+  hotbar e nos avisos.
+- `scripts/ui/ui_style.gd` guarda as cores e o tema do menu de pausa, usados também no
+  inventário.
 
 ## Registro
 
@@ -703,3 +738,5 @@ Arquivos: `scripts/ui/pause_menu.gd` e `scripts/ui/game_settings.gd`. Criado por
 - Teclas do jogador e do quero-quero passam a ser configuráveis.
 - Atalhos aceitam botão do mouse; Golpear e Abrir o inventário entram no menu de atalhos; o
   painel do desenvolvedor passa para F1.
+- Tela do inventário com arrastar e soltar e avisos de item, hotbar de 9 espaços (1 a 9 e
+  roda), ícones provisórios, Usar item (G) no menu de atalhos e zoom da câmera em Alt + roda.

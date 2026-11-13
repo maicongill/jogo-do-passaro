@@ -12,6 +12,8 @@ var meshes: Array[Mesh] = []
 var quads: Array[Mesh] = []
 var far_materials: Array[Material] = []
 var very_far_materials: Array[Material] = []
+## Colisão de cada tipo, usada só nos chunks perto do jogador.
+var colliders: PropColliders
 ## Falso até os atlas ficarem prontos. Enquanto isso, tudo usa a malha normal.
 var ready := false
 ## Verdadeiro enquanto os atlas são gerados. Sem GPU (headless) eles nunca ficam prontos, e

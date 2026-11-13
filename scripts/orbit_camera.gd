@@ -1,6 +1,7 @@
 class_name OrbitCamera
 extends Node3D
-## Câmera do jogador de teste. Segure o botão direito para girar e use a roda para o zoom.
+## Câmera do jogador de teste. Segure o botão direito para girar e, para o zoom, a roda com a
+## tecla da ação "zoom_modifier" (Alt) segura. A roda sozinha troca o espaço da hotbar.
 ## Fora do arrasto o mouse fica livre para mexer no menu. Com `mouse_locked` o cursor fica
 ## preso e o mouse gira a câmera o tempo todo.
 
@@ -53,10 +54,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		pitch = clampf(pitch - motion.relative.y * speed, MIN_PITCH, MAX_PITCH)
 
 
-## A roda gera um evento ao apertar e outro ao soltar: só o primeiro conta. E com o mouse em
-## cima do menu ou do mapa a roda é deles, não da câmera.
+## A roda gera um evento ao apertar e outro ao soltar: só o primeiro conta. Só com a tecla do
+## zoom segura, porque a roda sozinha é da hotbar. E com o mouse em cima do menu ou do mapa a
+## roda é deles.
 func _wheel_is_mine(button: InputEventMouseButton) -> bool:
-	return button.pressed and get_viewport().gui_get_hovered_control() == null
+	return button.pressed and Input.is_action_pressed("zoom_modifier") \
+			and get_viewport().gui_get_hovered_control() == null
 
 
 func _zoom(factor: float) -> void:

@@ -18,6 +18,11 @@ var settings := GameSettings.new()
 @onready var _environment: WorldEnvironment = $WorldEnvironment
 @onready var _camera: Camera3D = $CameraRig/Camera3D
 var _pause_menu := PauseMenu.new()
+var _inventory_screen := InventoryScreen.new()
+var _hotbar := Hotbar.new()
+## Inventário do jogador; a interface lê daqui.
+var inventory := Inventory.new()
+var _harvester := Harvester.new()
 var _outline := MeshInstance3D.new()
 var _outline_material := ShaderMaterial.new()
 var _sky_material := ShaderMaterial.new()
@@ -39,6 +44,9 @@ func _ready() -> void:
 	_rig.manager = _manager
 	_rig.target = _player
 	_player.place_at_spawn()
+	_harvester.name = "Harvester"
+	add_child(_harvester)
+	_harvester.setup(_player, _manager, inventory)
 	_rig.snap()
 	_panel.setup(params, _manager, _player)
 	_panel.set_dev_mode(settings.dev_mode)
@@ -47,6 +55,16 @@ func _ready() -> void:
 	_pause_menu.name = "PauseMenu"
 	add_child(_pause_menu)
 	_pause_menu.setup(settings, params)
+	# Depois do menu de pausa: o Esc passa primeiro pelo inventário e fecha ele.
+	_inventory_screen.name = "InventoryScreen"
+	add_child(_inventory_screen)
+	_inventory_screen.setup(inventory)
+	settings.bindings_changed.connect(_inventory_screen.refresh_hint)
+	_hotbar.name = "Hotbar"
+	add_child(_hotbar)
+	_hotbar.setup(inventory)
+	# A tela do inventário já tem a linha da hotbar: a do pé da tela some enquanto ela está aberta.
+	_inventory_screen.toggled.connect(func(open: bool) -> void: _hotbar.visible = not open)
 	_spawn_bird()
 	params.changed.connect(_on_param_changed)
 	_apply_visuals()
@@ -162,8 +180,9 @@ func _apply_clouds() -> void:
 ## A névoa esconde a borda do que foi carregado. Ela é medida a partir da câmera, então a
 ## altitude entra na conta para a vista do alto não ficar toda branca.
 func _process(_delta: float) -> void:
-	# Com o painel do desenvolvedor aberto o mouse precisa ficar livre para clicar nele.
-	_rig.mouse_locked = settings.mouse_lock and not _panel.is_open()
+	# Com o painel do desenvolvedor ou o inventário aberto o mouse fica livre para clicar.
+	_rig.mouse_locked = settings.mouse_lock and not _panel.is_open() \
+			and not _inventory_screen.is_open()
 	var view := _manager.view_distance() + maxf(_camera.global_position.y, 0.0)
 	var environment := _environment.environment
 	environment.fog_depth_begin = view * params.f("fog_start")

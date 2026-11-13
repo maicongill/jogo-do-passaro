@@ -167,8 +167,9 @@ func _build_prompt() -> void:
 	_prompt_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_prompt_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_prompt_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_prompt_box.offset_top = -24
-	_prompt_box.offset_bottom = -24
+	# Acima da hotbar (scripts/ui/hotbar.gd), que ocupa o pé da tela.
+	_prompt_box.offset_top = -120
+	_prompt_box.offset_bottom = -120
 	_prompt.add_theme_font_size_override("font_size", 14)
 	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_prompt_box.add_child(_prompt)
