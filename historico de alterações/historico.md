@@ -531,6 +531,14 @@ e `models/quero_quero_anime.glb`. A descrição completa está no `LEIAME.md` da
   - No voo, a coxa e o joelho ficam dentro do corpo, e só o tarso aparece, reto para trás e rente
     à cauda.
   - O alvo do pé e o polo do joelho seguem a inclinação do corpo.
+- **Asa no voo:** não se move como uma tábua.
+  - A batida é uma curva contínua, sem parar seco nas viradas.
+  - A mão segue o braço com atraso.
+  - As pontas das penas cedem ao ar: para cima na descida e para baixo na subida, as de fora
+    mais que as de dentro.
+  - O corpo, a cauda e a crista respondem à batida com atraso.
+- **Fluidez:** as chaves passam por uma curva cúbica que não para em cada uma. As emendas
+  continuam exatas, e as misturas do jogo foram conferidas sem membros cruzando o corpo.
 - **Esqueleto:** 95 ossos.
 
 ## Registro
@@ -548,6 +556,13 @@ e `models/quero_quero_anime.glb`. A descrição completa está no `LEIAME.md` da
   nela.
 - Primeiro quadro de cada animação corrigido: as animações já gravadas não mexem mais nele. O fim
   da decolagem cai no último quadro.
+
+### 2026-11-13
+
+- Animações retrabalhadas para ficar mais fluidas: asa com atraso da mão e penas que cedem ao ar
+  no voo, na subida, no planeio e no pouso, e curvas contínuas entre as chaves.
+- LEIAME com a seção "Como a asa se move" e a dica de trocar entre `voando` e `subindo` no mesmo
+  ponto da batida.
 
 # Sessão Mob Passivo
 

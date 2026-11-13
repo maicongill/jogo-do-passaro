@@ -85,6 +85,11 @@ verdade; a referência quadro a quadro está em `referencias/animacao_quero_quer
   - `subindo` tem uma batida no mesmo ritmo do `voando`, com a asa no alto no começo. A batida
     casa em qualquer ponto, mas o corpo e as patas mudam bastante: use uma transição de uns 0,3 s.
   - `pousando` começa no começo de `voando` e termina exatamente no começo de `parado`.
+- **Trocar entre `voando` e `subindo` no mesmo ponto da batida:** as duas têm a mesma batida
+  (0,4 s, asa no alto no começo). A mistura de 0,3 s da Godot começa a animação nova do zero,
+  enquanto a anterior está num ponto qualquer da batida, e a asa amolece por um instante. Para
+  ficar liso, comece a nova no mesmo ponto: guarde `current_animation_position` antes de
+  `play(nova, 0.3)` e chame `seek()` com essa posição logo depois.
 - **Ossos úteis para o jogo:**
   - `raiz` (no chão, na origem) é o pai de tudo.
   - `corpo` é o tronco.
@@ -115,6 +120,22 @@ verdade; a referência quadro a quadro está em `referencias/animacao_quero_quer
   sem torcer.
 - **AO:** foi calculado na pose do modelo, com as asas erguidas. Com a asa fechada, o
   escurecimento da junta não acompanha a asa.
+
+## Como a asa se move
+
+A batida não é uma tábua: cada parte segue a anterior com atraso, como numa asa de verdade.
+- **Curvas contínuas:** a batida é um cosseno sobre a fase, e a descida ocupa 55% dela. A asa
+  desacelera nas viradas sem parar seco. As chaves das outras animações passam por uma curva
+  cúbica que não para em cada chave (`ease` em `quero_quero_anim.py`).
+- **Mão atrasada:** a mão segue o braço com atraso (`HAND_LAG`). Na descida a ponta fica para
+  trás e para cima, e embaixo ela ainda termina de descer.
+- **Penas que cedem ao ar:** as pontas das primárias dobram para cima na descida e para baixo
+  na subida (`FLEX`). As de fora dobram mais, e as secundárias dobram um pouco depois.
+  - Na `subindo` as pontas dobram mais, porque a batida é mais forte.
+  - Na `planando` as pontas ondulam devagar e tremem de leve.
+  - Na `pousando` as pontas cedem para cima enquanto ele freia.
+- **Cotovelo:** na subida da asa o cotovelo e a mão dobram para trás e o leque fecha um pouco.
+- **Corpo:** responde à batida um pouco depois da asa. A cauda e a crista seguem ainda depois.
 
 ## Shader toon (como ficou no Blender)
 

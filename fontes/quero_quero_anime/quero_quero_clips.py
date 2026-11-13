@@ -83,8 +83,8 @@ def foot_cycle(phase, rest):
     lift = 0.075 * math.sin(math.pi * min(1.0, s * 1.15)) ** 0.8
     x = rest.x * (1 - 0.12 * math.sin(math.pi * s))   # o pé passa rente ao outro
     # dedos: saem fechados e apontando para baixo, abrem pouco antes de pisar
-    pitch = ease([(0, -25), (0.3, -60), (0.65, -35), (0.88, 8), (1.0, 0)], s)
-    curl = ease([(0, 10), (0.3, 45), (0.65, 35), (0.88, -5), (1.0, 0)], s)
+    pitch = ease([(0, -25), (0.4, -60), (0.68, -35), (0.88, 8), (1.0, 0)], s)
+    curl = ease([(0, 10), (0.4, 45), (0.68, 35), (0.88, -5), (1.0, 0)], s)
     return Vector((x, y, rest.z + max(0.0, lift))), pitch, curl
 
 def andando(t):
@@ -108,18 +108,39 @@ def andando(t):
 FLAP_T = 0.4           # 2,5 batidas por segundo, fundas, como no vídeo de decolagem
 DOWN = 0.55            # a descida da asa ocupa 55% do ciclo
 
-def flap(p):
-    """Parâmetros da asa numa fase p (0 = asa no alto, começo da descida)."""
+FLAP_TOP, FLAP_BOTTOM = 55.0, -40.0
+HAND_LAG = 0.06        # a mão chega atrasada em relação ao braço (fração da batida)
+FLEX = 14.0            # quanto as pontas das primárias dobram com a pressão do ar (graus)
+
+def flap_angle(p):
+    """Ângulo da batida (0 = asa no alto, pi = embaixo). A descida ocupa DOWN do ciclo e a
+    velocidade é contínua em toda a volta: a asa desacelera nas viradas sem parar seco."""
     p %= 1.0
     if p < DOWN:
-        k = smooth(p / DOWN)
-        e = lerp(55, -40, k)
-        return dict(open=1.0, e=e, s=lerp(2, -6, k), tw=lerp(4, 8, k), hs=0.0,
-                    he=lerp(12, -6, smooth(p / DOWN * 1.3)), fan=0.0)
-    k = smooth((p - DOWN) / (1 - DOWN))
-    bend = math.sin(math.pi * k)                    # na subida a mão dobra para trás
-    return dict(open=1.0, e=lerp(-40, 55, k), s=lerp(-6, 2, k) + 14 * bend, tw=lerp(8, 4, k) - 12 * bend,
-                hs=38 * bend, he=lerp(-6, 12, k) - 18 * bend, fan=0.45 * bend)
+        return math.pi * p / DOWN
+    return math.pi + math.pi * (p - DOWN) / (1 - DOWN)
+
+def flap_e(p):
+    mid, amp = (FLAP_TOP + FLAP_BOTTOM) / 2, (FLAP_TOP - FLAP_BOTTOM) / 2
+    return mid + amp * math.cos(flap_angle(p))
+
+def flap(p):
+    """Parâmetros da asa numa fase p (0 = asa no alto, começo da descida). A asa não se move
+    como uma tábua:
+    - a mão segue o braço com atraso (HAND_LAG): na descida a ponta fica para trás e para cima,
+      e embaixo ela ainda termina de descer;
+    - as pontas das penas dobram com o ar: para cima na descida, para baixo na subida, e as de
+      dentro um pouco depois das de fora;
+    - na subida o cotovelo e a mão dobram para trás e o leque fecha um pouco."""
+    p %= 1.0
+    th = flap_angle(p)
+    e = flap_e(p)
+    up = math.sin(math.pi * (p - DOWN) / (1 - DOWN)) ** 2 if p >= DOWN else 0.0   # zero e parado nas pontas
+    he = 0.75 * (flap_e(p - HAND_LAG) - e)
+    return dict(open=1.0, e=e, s=-1 + 3 * math.cos(th) + 12 * up, es=10 * up,
+                tw=6 + 3 * math.sin(th) - 12 * up, hs=36 * up, he=he - 10 * up, fan=0.45 * up,
+                flex=FLEX * math.sin(flap_angle(p - 0.03)),
+                flex_in=0.5 * FLEX * math.sin(flap_angle(p - 0.06)))
 
 FLY_BODY = dict(pitch=-24.0, neck=[-4.0, -4.0, 24.0])   # pescoço erguido; a junta da cabeça gira pouco
 
@@ -144,12 +165,15 @@ def trailing_feet(P, k=1.0, foot=FLY_FOOT):
         f["curl"] = lerp(f["curl"], 35, k)
 
 def fly_body(P, p):
-    P["root"] = Vector((0, 0, A.FLY_H + 0.014 * math.sin(2 * math.pi * p)))   # sobe na descida
-    P["pitch"] = FLY_BODY["pitch"] + 2.5 * math.cos(2 * math.pi * p)
+    """O corpo responde à batida: sobe na descida da asa (empurrão) e cai de leve na subida,
+    um pouco depois dela. A cabeça fica estável, e a cauda e a crista seguem com atraso."""
+    th = flap_angle(p - 0.12)
+    P["root"] = Vector((0, 0, A.FLY_H + 0.014 * math.sin(th)))
+    P["pitch"] = FLY_BODY["pitch"] + 2.5 * math.cos(th)
     n1, n2, h = FLY_BODY["neck"]
-    P["neck"] = [n1, n2, h - 2.5 * math.cos(2 * math.pi * p)]   # a cabeça fica estável
-    P["crest"] = -14 + 3 * math.sin(2 * math.pi * p + 1.2)
-    P["tail"] = 4.0
+    P["neck"] = [n1, n2, h - 2.5 * math.cos(th)]   # a cabeça compensa o corpo
+    P["crest"] = -14 + 3 * math.sin(flap_angle(p - 0.3))
+    P["tail"] = 4.0 + 3 * math.sin(flap_angle(p - 0.22))
 
 def voando(t):
     P = new()
@@ -173,14 +197,14 @@ def subindo(t):
     na subida. Laço de uma batida."""
     P = new()
     p = (t / CLIMB_T) % 1.0
-    w = 2 * math.pi * p
-    P["root"] = Vector((0, 0, A.FLY_H + 0.022 * math.sin(w)))   # a descida empurra mais
-    P["pitch"] = CLIMB_PITCH + 3.0 * math.cos(w)
+    th = flap_angle(p - 0.12)     # o corpo responde à batida um pouco depois da asa
+    P["root"] = Vector((0, 0, A.FLY_H + 0.022 * math.sin(th)))   # a descida empurra mais
+    P["pitch"] = CLIMB_PITCH + 3.0 * math.cos(th)
     # pescoço reto e cabeça alinhada com ele: só a base gira, desfazendo a inclinação do corpo,
     # então o pescoço fica em pé como no chão e o bico na horizontal
     P["neck"] = [-P["pitch"], 0.0, 0.0]
-    P["crest"] = -12 + 3 * math.sin(w + 1.2)
-    P["tail"] = -18.0 + 3 * math.sin(w)          # a cauda pende e acompanha a batida
+    P["crest"] = -12 + 3 * math.sin(flap_angle(p - 0.3))
+    P["tail"] = -18.0 + 4 * math.sin(flap_angle(p - 0.22))   # a cauda pende e segue a batida
     climb_feet(P)
     for s in (".R", ".L"):
         P["wings"][s].update(climb_wing(p))
@@ -202,6 +226,9 @@ def climb_wing(p):
     wing = flap(p)
     wing["e"] = lerp(-45, 78, (wing["e"] + 40) / 95)   # de -40..55 para -45..78
     wing["hs"] *= 1.2
+    wing["he"] *= 1.25
+    wing["flex"] *= 1.25       # batida mais forte, as pontas cedem mais
+    wing["flex_in"] *= 1.25
     wing["s"] -= 4
     return wing
 
@@ -218,8 +245,11 @@ def planando(t):
     trailing_feet(P, foot=GLIDE_FOOT)
     for s, sgn in ((".R", 1), (".L", -1)):
         # asas um pouco curvadas para baixo nas pontas, ajustando com o balanço do corpo
+        # as pontas cedem ao ar sem parar: uma ondulação lenta e um tremor fino nas primárias
         P["wings"][s].update(open=1.0, e=4 + 2.5 * sgn * math.sin(w), s=8, tw=6 + 2 * math.sin(w * 2),
-                             hs=4, he=-10 - 2 * sgn * math.sin(w), fan=0.0)
+                             hs=4, he=-10 - 2 * sgn * math.sin(w), fan=0.0, es=0.0,
+                             flex=5 + 2.5 * math.sin(w * 2 + sgn) + 1.2 * math.sin(w * 9 + sgn * 2),
+                             flex_in=3 + 1.5 * math.sin(w * 2 + sgn - 0.6))
     return P
 
 # ---------- decolando: do parado até a subida, termina no começo do subindo ----------
@@ -251,9 +281,18 @@ def decolando(t):
     # asas: soltam, sobem para trás e para cima e seguram; depois batem no ritmo da subida
     for s in (".R", ".L"):
         if t < LIFT:
-            P["wings"][s].update(open=smooth((t - 0.08) / 0.32), e=ease([(0.1, 20), (0.42, 78)], t),
-                                 s=ease([(0.1, 30), (0.42, 22)], t), tw=-10, hs=ease([(0.1, 30), (0.42, 8)], t),
-                                 he=8, fan=ease([(0.1, 1.0), (0.4, 0.0)], t))
+            # chega à primeira batida exatamente com os valores dela, sem salto
+            cw = climb_wing(0.0)
+            P["wings"][s].update(open=smooth((t - 0.08) / 0.32),
+                                 e=ease([(0.1, 20), (0.42, 74), (LIFT, cw["e"])], t),
+                                 s=ease([(0.1, 30), (0.42, 20), (LIFT, cw["s"])], t),
+                                 tw=ease([(0.1, -10), (0.42, -8), (LIFT, cw["tw"])], t),
+                                 hs=ease([(0.1, 30), (0.42, 8), (LIFT, cw["hs"])], t),
+                                 he=ease([(0.1, 8), (0.42, 8), (LIFT, cw["he"])], t),
+                                 es=ease([(0.42, 0), (LIFT, cw["es"])], t),
+                                 flex=ease([(0.42, 0), (LIFT, cw["flex"])], t),
+                                 flex_in=ease([(0.42, 0), (LIFT, cw["flex_in"])], t),
+                                 fan=ease([(0.1, 1.0), (0.4, 0.0), (LIFT, cw["fan"])], t))
         else:
             P["wings"][s].update(climb_wing((t - LIFT) / FLAP_T))
     return P
@@ -290,21 +329,24 @@ def pousando(t):
         P["feet"][s]["pos"] = pos
         P["feet"][s]["pitch"] = ease([(0.0, -150), (0.45, 15), (TOUCH, 5), (0.75, 0)], t)
         P["feet"][s]["curl"] = ease([(0.0, 35), (0.4, -10), (TOUCH, 0)], t)
-    # asas: abertas para frente freando, uma batida curta, erguidas ao pisar e depois fecham
+    # asas: abertas para frente freando, uma batida curta, erguidas ao pisar e depois fecham.
+    # Cada parâmetro segue uma curva só, do começo do voando até a asa fechada, sem saltos.
+    f = flap(0.0)
+    beat = 0.435
+    keys = {
+        "e": [(0, f["e"]), (0.3, 18), (beat, 60), (TOUCH, -10), (0.8, 72), (0.95, 70), (1.2, 25)],
+        "s": [(0, f["s"]), (0.3, -10), (beat, -4), (TOUCH, -8), (0.8, 22), (1.2, 30)],
+        "tw": [(0, f["tw"]), (0.3, 22), (beat, 8), (TOUCH, 18), (0.8, -10)],
+        "hs": [(0, f["hs"]), (0.3, 0), (beat, 18), (TOUCH, 2), (0.8, 8), (1.2, 30)],
+        "he": [(0, f["he"]), (0.3, 8), (beat, -4), (TOUCH, 4), (0.75, 8)],
+        "es": [(0, f["es"]), (0.3, 0), (beat, 8), (TOUCH, 0)],
+        "fan": [(0, f["fan"]), (0.3, 0), (beat, 0.3), (TOUCH, 0), (0.85, 0), (1.15, 1)],
+        # freando, as pontas cedem para cima com o ar; no chão param de dobrar
+        "flex": [(0, f["flex"]), (0.3, 16), (beat, -6), (TOUCH, 12), (0.75, 0)],
+        "flex_in": [(0, f["flex_in"]), (0.3, 8), (beat, -3), (TOUCH, 6), (0.75, 0)],
+    }
     for s in (".R", ".L"):
         w = P["wings"][s]
-        if t < 0.3:
-            k = smooth(t / 0.3)
-            f = flap(0.0)
-            w.update(open=1, e=lerp(f["e"], 18, k), s=lerp(f["s"], -10, k), tw=lerp(f["tw"], 22, k),
-                     hs=0, he=lerp(f["he"], 8, k), fan=0)
-        elif t < TOUCH:
-            p = clamp01((t - 0.3) / (TOUCH - 0.3))
-            w.update(open=1, e=ease([(0, 18), (0.45, 60), (1.0, -10)], p), s=-12 + 10 * math.sin(math.pi * p),
-                     tw=ease([(0, 22), (0.45, 5), (1.0, 25)], p), hs=20 * math.sin(math.pi * p), he=0,
-                     fan=0.3 * math.sin(math.pi * p))
-        else:
-            w.update(open=1 - smooth((t - 0.88) / 0.35), e=ease([(TOUCH, -10), (0.75, 72), (0.9, 70), (1.2, 25)], t),
-                     s=ease([(TOUCH, -4), (0.75, 22), (1.2, 30)], t), tw=-10, hs=ease([(0.8, 8), (1.2, 30)], t),
-                     he=8, fan=ease([(0.85, 0), (1.15, 1)], t))
+        w.update({k: ease(v, t) for k, v in keys.items()})
+        w["open"] = 1 - smooth((t - 0.88) / 0.35)
     return P
