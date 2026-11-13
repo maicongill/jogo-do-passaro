@@ -6,6 +6,9 @@ var coord: Vector2i
 var version := -1
 ## Nível de detalhe da malha (ChunkBuilder.LOD_COUNT): 0 é o completo.
 var lod := -1
+## Meio do chunk na altura do chão, no espaço do mundo: é dele que o ChunkManager mede a
+## distância dos objetos.
+var center := Vector3.ZERO
 ## Bioma dominante e portas de rio, consultados pelos chunks ao lado e pelo menu.
 var biome := 0
 var ports: Array[Dictionary] = []
@@ -52,6 +55,9 @@ func apply(data: Dictionary, terrain_material: Material, water_material: Materia
 	_normals = data.arrays[Mesh.ARRAY_NORMAL]
 	_res = data.res
 	_step = data.step
+	var half := _res * _step * 0.5
+	center = position + Vector3(half, 0.0, half)
+	center.y = height_at(center.x, center.z)
 
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data.arrays)

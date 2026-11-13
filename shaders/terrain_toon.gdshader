@@ -16,6 +16,9 @@ shader_type spatial;
 #include "res://shaders/terrain_color.gdshaderinc"
 
 uniform bool contours_on = false;
+// Onde o chão fica com cores lisas (terrain_ground_color_lod): o desenho fino some aos poucos
+// de 70% desta distância até ela. O ChunkManager passa a distância do chão mais simples.
+uniform float flat_distance = 800.0;
 uniform float contour_interval = 10.0;
 
 varying vec3 world_position;
@@ -32,8 +35,10 @@ void fragment() {
 	float grass;
 	// UV: quanto o chão é floresta ou vale, e quanto é fundo de vale; UV2.x: peso de grama
 	// (ChunkBuilder).
-	vec3 color = terrain_ground_color(COLOR.rgb, COLOR.a, UV.x, UV.y, UV2.x, true,
-			world_position, 1.0 - world_normal.y, grass);
+	float far = smoothstep(flat_distance * 0.7, flat_distance,
+			length(world_position.xz - CAMERA_POSITION_WORLD.xz));
+	vec3 color = terrain_ground_color_lod(COLOR.rgb, COLOR.a, UV.x, UV.y, UV2.x, true,
+			world_position, 1.0 - world_normal.y, far, grass);
 
 	// Linhas de topografia: uma a cada intervalo de altura, e a cada cinco uma mais grossa.
 	// A largura em pixels vem da variação da altura na tela, então a linha não engrossa na

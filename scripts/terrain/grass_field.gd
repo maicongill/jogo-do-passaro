@@ -138,8 +138,10 @@ func configure(params: TerrainParams, seed_value: int) -> void:
 
 
 ## O rastro anda todo frame: a pisada atual acompanha os pés, e as antigas perdem força até
-## a grama ficar de pé de novo.
+## a grama ficar de pé de novo. Os blocos prontos também entram a cada frame, assim que a
+## thread termina, em vez de todos juntos no frame do `update`.
 func _process(delta: float) -> void:
+	_collect()
 	if _player == null or not _enabled:
 		return
 	for k in _trail.size():
@@ -188,7 +190,6 @@ func clear() -> void:
 
 ## Chamado poucas vezes por segundo pelo ChunkManager.
 func update(manager: ChunkManager, eye: Vector3) -> void:
-	_collect()
 	if not _enabled:
 		return
 	var reach := _radius + BLOCK

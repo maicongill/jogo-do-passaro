@@ -449,6 +449,34 @@ Arquivos: `scripts/terrain/chunk_manager.gd`, `scripts/terrain/terrain_chunk.gd`
   2 chunks por frame, do mais perto para o mais longe. Perder detalhe continua imediato.
 - Enquanto os atlas dos impostores são gerados, na abertura do jogo, os objetos ficam escondidos.
 
+### Chão distante com cores lisas
+
+Arquivos: `shaders/terrain_color.gdshaderinc`, `shaders/terrain_toon.gdshader` e
+`scripts/terrain/chunk_manager.gd`.
+
+- Longe, as manchas do gramado e a textura de terra viram as suas cores médias. As clareiras
+  continuam, só sem a borda torta de pincelada.
+- As médias saem dos próprios parâmetros do menu. A parte de cada mancha foi medida numa cópia do
+  ruído em 200 mil pontos, e a terra usa o último mipmap da textura.
+- O chão liso começa junto com o chão mais simples, em "Detalhe médio do chão até". A passagem é
+  gradual, de 70% dessa distância até ela.
+- A grama continua com o desenho completo.
+- Resultado no teste, numa vista alta: tempo de GPU 14% menor (309 → 265 ms no llvmpipe).
+
+### Passada de distâncias sem picos
+
+Arquivos: `scripts/terrain/chunk_manager.gd`, `scripts/terrain/terrain_chunk.gd` e
+`scripts/terrain/grass_field.gd`.
+
+- Cada chunk guarda o meio na altura do chão quando carrega, e a passada não precisa mais
+  calcular a altura a cada vez.
+- As folhas caindo recebem só os chunks perto do jogador, não o mundo inteiro.
+- A grama recebe os blocos prontos a cada frame, assim que a thread termina, em vez de todos
+  juntos a cada 0,2 s.
+- As distâncias, as folhas e a grama rodam em frames seguidos, e não mais no mesmo frame.
+- Resultado com 1793 chunks: a passada caiu de cerca de 7,6 ms num frame só para no máximo
+  cerca de 2 ms por frame. O p99 do frame andando caiu de 10 para 8 ms.
+
 ## Registro
 
 ### 2026-11-10
@@ -458,6 +486,11 @@ Arquivos: `scripts/terrain/chunk_manager.gd`, `scripts/terrain/terrain_chunk.gd`
 ### 2026-11-11
 
 - Terreno com detalhe por distância e objetos nascendo como impostor (aprovados pelo usuário).
+
+### 2026-11-12
+
+- Chão distante com cores lisas (aprovado pelo usuário).
+- Passada de distâncias sem picos (aprovada pelo usuário).
 
 ---
 

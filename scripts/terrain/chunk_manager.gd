@@ -48,6 +48,8 @@ var _prop_material := ShaderMaterial.new()
 var tier_counts := PackedInt32Array([0, 0, 0])
 var _lods := PropLods.new()
 var _lod_timer := 0.0
+## Qual trabalho da passada roda neste frame: 0 distâncias, 1 folhas, 2 grama.
+var _lod_step := 0
 ## Chunks esperando para subir de distância, do mais perto para o mais longe: [chunk, tier].
 var _upgrades: Array = []
 var _leaves := FallingLeaves.new()
@@ -92,6 +94,8 @@ func setup(terrain_params: TerrainParams, target: Node3D) -> void:
 	plane.material = _water_material
 	_sea.mesh = plane
 	_sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# O mar segue o jogador em `_process`, fora dos passos da física.
+	_sea.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(_sea)
 
 	_debug_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -114,6 +118,7 @@ func _on_impostors_ready(baker: ImpostorBaker) -> void:
 		chunk.set_tier(start)
 		chunk.refresh_props()
 	_lod_timer = 0.0
+	_lod_step = 0
 
 
 ## Distância com que os objetos de um chunk novo nascem: a mais simples que existe agora.
@@ -123,26 +128,38 @@ func _first_tier() -> int:
 	return PropLods.Tier.NEAR
 
 
-## Decide a distância de cada chunk. Roda poucas vezes por segundo: chunk é grande e a
-## câmera leva um tempo para cruzar um limite.
+## Decide a distância de cada chunk e atualiza folhas e grama. Roda poucas vezes por segundo:
+## chunk é grande e a câmera leva um tempo para cruzar um limite. Os três trabalhos vão em
+## frames seguidos, para nenhum frame pagar todos.
 func _update_tiers(delta: float) -> void:
 	_lod_timer -= delta
 	var camera := get_viewport().get_camera_3d()
 	if _lod_timer > 0.0 or camera == null:
 		return
-	_lod_timer = LOD_INTERVAL
+	var eye := camera.global_position
+	match _lod_step:
+		0:
+			_refresh_tiers(eye)
+		1:
+			var reach := FallingLeaves.RADIUS + world.chunk_size
+			_leaves.update(_chunks_near(eye, reach), eye, world.chunk_size)
+		2:
+			_grass.update(self, eye)
+	_lod_step += 1
+	if _lod_step == 3:
+		_lod_step = 0
+		_lod_timer = LOD_INTERVAL
+
+
+func _refresh_tiers(eye: Vector3) -> void:
 	var use_impostors := params.b("impostors_on")
 	var near := params.f("lod_near")
 	var far := params.f("lod_far")
-	var eye := camera.global_position
-	var half := world.chunk_size * 0.5
 	var gradual := use_impostors and _lods.ready
 	var waiting: Array = []
 	tier_counts.fill(0)
 	for chunk: TerrainChunk in chunks.values():
-		var center := chunk.position + Vector3(half, 0.0, half)
-		center.y = chunk.height_at(center.x, center.z)
-		var distance := eye.distance_to(center)
+		var distance := eye.distance_to(chunk.center)
 		var tier := PropLods.Tier.NEAR
 		if use_impostors and distance > far:
 			tier = PropLods.Tier.VERY_FAR
@@ -156,8 +173,19 @@ func _update_tiers(delta: float) -> void:
 		tier_counts[tier] += 1
 	waiting.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	_upgrades = waiting.map(func(entry: Array) -> Array: return [entry[1], entry[2]])
-	_leaves.update(chunks.values(), eye, world.chunk_size)
-	_grass.update(self, eye)
+
+
+## Os chunks carregados no quadrado de lado 2 * `reach` em volta do ponto.
+func _chunks_near(point: Vector3, reach: float) -> Array:
+	var near: Array = []
+	var steps := ceili(reach / world.chunk_size)
+	var middle := world.chunk_of(point.x, point.z)
+	for dz in range(-steps, steps + 1):
+		for dx in range(-steps, steps + 1):
+			var chunk: TerrainChunk = chunks.get(middle + Vector2i(dx, dz))
+			if chunk != null:
+				near.append(chunk)
+	return near
 
 
 func _apply_upgrades() -> void:
@@ -223,6 +251,7 @@ func apply_visuals() -> void:
 	for name in ["dirt_plains", "dirt_forest", "dirt_edge", "dirt_softness", "dirt_size",
 			"dirt_mix", "dirt_brightness", "dirt_tone", "dirt_tone_size"]:
 		_terrain_material.set_shader_parameter(name, params.f(name))
+	_terrain_material.set_shader_parameter("flat_distance", _low_lod_distance())
 	_terrain_material.set_shader_parameter("contours_on", params.b("debug_contours"))
 	_terrain_material.set_shader_parameter("contour_interval", params.f("contour_interval"))
 	_sea.position.y = sea_level
@@ -243,6 +272,7 @@ func apply_visuals() -> void:
 ## O raio ou a margem mudou: recalcula o que carregar e o que descartar.
 func refresh_streaming() -> void:
 	_queue_dirty = true
+	_terrain_material.set_shader_parameter("flat_distance", _low_lod_distance())
 
 
 func view_distance() -> float:
@@ -293,12 +323,21 @@ func _clear_chunks() -> void:
 func _wanted_lod(coord: Vector2i, slack := 0.0) -> int:
 	var size := world.chunk_size
 	var distance := (Vector2(coord - _center).length() - slack) * size
-	var full := maxf(params.f("terrain_lod_mid"), params.f("grass_radius") + size * 1.5)
-	if distance <= full:
+	if distance <= _full_lod_distance():
 		return 0
-	if distance <= maxf(params.f("terrain_lod_low"), full):
+	if distance <= _low_lod_distance():
 		return 1
 	return ChunkBuilder.LOD_COUNT - 1
+
+
+## Até onde o chão tem detalhe total: nunca menos que a grama, que só nasce nesses chunks.
+func _full_lod_distance() -> float:
+	return maxf(params.f("terrain_lod_mid"), params.f("grass_radius") + world.chunk_size * 1.5)
+
+
+## De onde o chão usa a malha mais simples. A cor lisa do shader chega junto.
+func _low_lod_distance() -> float:
+	return maxf(params.f("terrain_lod_low"), _full_lod_distance())
 
 
 ## Lista o que falta dentro do raio, por distância, e descarta o que ficou longe demais.

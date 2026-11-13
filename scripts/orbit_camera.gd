@@ -22,6 +22,12 @@ var _was_locked := false
 @onready var _camera: Camera3D = $Camera3D
 
 
+## A câmera anda em `_process`, a cada frame desenhado, e não nos passos da física: a
+## interpolação da física (project.godot) fica desligada nela.
+func _ready() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+
+
 func snap() -> void:
 	_pivot = _target_point()
 
@@ -57,8 +63,11 @@ func _zoom(factor: float) -> void:
 	params.set_value("camera_distance", clampf(params.f("camera_distance") * factor, 2.0, 400.0))
 
 
+## O jogador anda nos passos da física; a posição interpolada é onde ele está desenhado
+## neste frame. Seguir a posição da física fazia a câmera andar aos trancos com o FPS acima
+## de 60.
 func _target_point() -> Vector3:
-	return target.global_position + Vector3.UP * params.f("camera_height")
+	return target.get_global_transform_interpolated().origin + Vector3.UP * params.f("camera_height")
 
 
 ## Recaptura a cada frame porque o menu de pausa solta o cursor ao abrir. Ao destravar,

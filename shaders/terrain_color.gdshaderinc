@@ -117,6 +117,15 @@ vec3 terrain_brush(vec2 p, float size, float strength) {
 	return mix(vec3(1.0), dark * light, strength);
 }
 
+// Média das manchas, para o chão longe (terrain_ground_color_lod): o fbm cai no lado escuro
+// em 22,1% do chão e no claro em 22% (medido numa cópia do ruído em 200 mil pontos). Os dois
+// lados nunca se somam no mesmo ponto, então a média do produto é a soma das duas médias.
+vec3 terrain_brush_average(float strength) {
+	vec3 average = 1.0 + (detail_dark - 1.0) * 0.221
+			+ (detail_light * detail_light_boost - 1.0) * 0.22;
+	return mix(vec3(1.0), average, strength);
+}
+
 // As manchas de cada bioma. Na faixa de transição as duas são calculadas e misturadas, para o
 // tamanho não esticar o desenho.
 vec3 terrain_brush_mix(vec2 p, float forest) {
@@ -137,8 +146,9 @@ float terrain_clearing_noise(vec2 p, float size) {
 }
 
 // Quanto o ponto é terra sem grama, de 0 a 1. `meadow` é o peso de grama do chão (0 fora
-// da planície, floresta e vales, e na água).
-float terrain_bare(vec2 p, float forest, float meadow) {
+// da planície, floresta e vales, e na água). Com `smooth_edge` a borda sai sem os ruídos
+// Perlin que a entortam: fica a forma grande da clareira, para o chão longe.
+float terrain_bare(vec2 p, float forest, float meadow, bool smooth_edge) {
 	float strength = mix(dirt_plains, dirt_forest, forest) * step(0.5, meadow);
 	if (strength <= 0.0) {
 		return 0.0;
@@ -149,9 +159,13 @@ float terrain_bare(vec2 p, float forest, float meadow) {
 	}
 	float amount = smoothstep(mix(clearing_plains, clearing_forest, forest),
 			mix(full_plains, full_forest, forest), n);
+	float soft = max(dirt_softness, 0.02);
+	if (smooth_edge) {
+		return (1.0 - smoothstep(dirt_edge * (1.0 - soft * 0.8), dirt_edge * (1.0 + soft * 1.5),
+				amount)) * strength;
+	}
 	// Borda torta, como pincelada.
 	amount += (terrain_perlin(p * 0.35) - 0.5) * 0.12;
-	float soft = max(dirt_softness, 0.02);
 	float bare = 1.0 - smoothstep(dirt_edge * (1.0 - soft * 0.8), dirt_edge * (1.0 + soft * 1.5),
 			amount);
 	// Na faixa de passagem a terra entra em manchas, não num degradê liso.
@@ -174,24 +188,54 @@ vec3 terrain_dirt(vec2 p) {
 	return dirt * mix(vec3(1.0), shade, dirt_tone) * dirt_brightness;
 }
 
+// Cor média da terra, para o chão longe: o último mipmap é a média da textura, e as manchas
+// úmidas e secas ocupam metade do chão cada (medido como em terrain_brush_average).
+vec3 terrain_dirt_average() {
+	vec3 dirt = textureLod(dirt_tex, vec2(0.5), 16.0).rgb;
+	vec3 shade = mix(vec3(0.78, 0.8, 0.84), vec3(1.15, 1.08, 1.0), 0.5);
+	return dirt * mix(vec3(1.0), shade, dirt_tone) * dirt_brightness;
+}
+
 // `biome` é a cor do bioma em sRGB, como vem da malha; `river` é o COLOR.a da malha, que zera
 // perto dos rios. `forest` vai de 0 na planície a 1 na floresta e nos vales da montanha;
 // `valley` é o fundo do vale, que fica gramado mesmo acima da linha da neve; `meadow` é o
 // peso de grama. Com `dirt_color` falso a terra não pinta, só tira a grama (para os tufos,
 // que leem a cor no vertex e não podem ler a textura).
 // `grass` sai 1 onde o chão é gramado (nem areia, rocha, neve ou fundo d'água).
-vec3 terrain_ground_color(vec3 biome, float river, float forest, float valley, float meadow,
-		bool dirt_color, vec3 position, float slope, out float grass) {
+// `far` vai de 0 a 1 com a distância: em 1 as manchas e a textura de terra viram as suas
+// cores médias, e só a forma grande das clareiras continua. Longe o desenho fino já não se
+// lê (e cintila), e é a parte mais cara do chão.
+vec3 terrain_ground_color_lod(vec3 biome, float river, float forest, float valley,
+		float meadow, bool dirt_color, vec3 position, float slope, float far, out float grass) {
 	vec2 p = position.xz;
 	float large = terrain_large(p);
 	float small = terrain_noise(p * 0.3);
 	float height = position.y;
 
+	vec3 brush = vec3(1.0);
+	float bare = 0.0;
+	vec3 dirt = vec3(0.0);
+	if (far < 1.0) {
+		brush = terrain_brush_mix(p, forest);
+		bare = terrain_bare(p, forest, meadow, false);
+		if (dirt_color && bare > 0.0) {
+			dirt = terrain_dirt(p);
+		}
+	}
+	if (far > 0.0) {
+		brush = mix(brush, mix(terrain_brush_average(detail_plains),
+				terrain_brush_average(detail_forest), forest), far);
+		float far_bare = terrain_bare(p, forest, meadow, true);
+		if (dirt_color && max(bare, far_bare) > 0.0) {
+			dirt = mix(dirt, terrain_dirt_average(), far);
+		}
+		bare = mix(bare, far_bare, far);
+	}
+
 	// A cor da malha é sRGB; o shader trabalha em espaço linear.
-	vec3 color = pow(biome, vec3(2.2)) * terrain_brush_mix(p, forest);
-	float bare = terrain_bare(p, forest, meadow);
-	if (dirt_color && bare > 0.0) {
-		color = mix(color, terrain_dirt(p), bare);
+	vec3 color = pow(biome, vec3(2.2)) * brush;
+	if (dirt_color) {
+		color = mix(color, dirt, bare);
 	}
 
 	float sand = step(height, sea_level + sand_height + (large - 0.5) * 2.0);
@@ -211,4 +255,10 @@ vec3 terrain_ground_color(vec3 biome, float river, float forest, float valley, f
 
 	grass = (1.0 - max(max(max(sand, rock), snow), bare)) * step(sea_level, height);
 	return color;
+}
+
+vec3 terrain_ground_color(vec3 biome, float river, float forest, float valley, float meadow,
+		bool dirt_color, vec3 position, float slope, out float grass) {
+	return terrain_ground_color_lod(biome, river, forest, valley, meadow, dirt_color, position,
+			slope, 0.0, grass);
 }
