@@ -60,6 +60,7 @@ func _ready() -> void:
 	add_child(_inventory_screen)
 	_inventory_screen.setup(inventory)
 	settings.bindings_changed.connect(_inventory_screen.refresh_hint)
+	settings.creative_changed.connect(func(_on: bool) -> void: _inventory_screen.refresh_crafting())
 	_hotbar.name = "Hotbar"
 	add_child(_hotbar)
 	_hotbar.setup(inventory)

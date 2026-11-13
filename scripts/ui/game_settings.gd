@@ -12,6 +12,7 @@ extends RefCounted
 
 signal bindings_changed
 signal dev_mode_changed(on: bool)
+signal creative_changed(on: bool)
 
 const PATH := "user://configuracoes.cfg"
 ## Sobe quando as teclas padrão mudam de um jeito que bate com atalhos já gravados: aí os
@@ -62,6 +63,8 @@ var vsync := false
 var dev_mode := false
 ## Cursor preso e escondido: o mouse gira a câmera sem segurar o botão direito.
 var mouse_lock := false
+## Modo criativo: fabricar não pede nem gasta materiais (aplicado em Crafting.creative).
+var creative := false
 
 
 ## Registra as ações com as teclas padrão, lê o arquivo (se houver) e aplica tudo. Chamar
@@ -81,11 +84,13 @@ func load_and_apply(terrain_params: TerrainParams) -> void:
 		vsync = config.get_value("graficos", "vsync", vsync)
 		dev_mode = config.get_value("jogo", "dev_mode", dev_mode)
 		mouse_lock = config.get_value("controles", "mouse_lock", mouse_lock)
+		creative = config.get_value("jogo", "creative", creative)
 		for key: String in PARAM_KEYS:
 			params.values[key] = config.get_value("parametros", key, params.values[key])
 	elif error != ERR_FILE_NOT_FOUND:
 		push_error("Não foi possível ler %s (erro %d)" % [PATH, error])
 	_apply_vsync()
+	Crafting.creative = creative
 
 
 func save() -> void:
@@ -95,6 +100,7 @@ func save() -> void:
 	config.set_value("atalhos", "versao", BINDINGS_VERSION)
 	config.set_value("graficos", "vsync", vsync)
 	config.set_value("jogo", "dev_mode", dev_mode)
+	config.set_value("jogo", "creative", creative)
 	config.set_value("controles", "mouse_lock", mouse_lock)
 	for key: String in PARAM_KEYS:
 		config.set_value("parametros", key, params.values[key])
@@ -118,6 +124,13 @@ func set_vsync(on: bool) -> void:
 func set_mouse_lock(on: bool) -> void:
 	mouse_lock = on
 	save()
+
+
+func set_creative(on: bool) -> void:
+	creative = on
+	Crafting.creative = on
+	save()
+	creative_changed.emit(on)
 
 
 func set_dev_mode(on: bool) -> void:

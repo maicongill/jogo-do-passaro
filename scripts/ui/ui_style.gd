@@ -34,6 +34,8 @@ static func make_theme() -> Theme:
 	theme.set_stylebox("pressed", "Button", box(ACCENT.darkened(0.35), 8))
 	theme.set_stylebox("hover_pressed", "Button", box(ACCENT.darkened(0.25), 8))
 	theme.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	theme.set_stylebox("disabled", "Button", box(BUTTON.darkened(0.25), 8))
+	theme.set_color("font_disabled_color", "Button", TEXT_DIM.darkened(0.15))
 	theme.set_color("font_pressed_color", "Button", Color.WHITE)
 	theme.set_color("font_hover_pressed_color", "Button", Color.WHITE)
 	# Interruptor solto nas linhas de configuração; quem quiser caixa põe por cima.

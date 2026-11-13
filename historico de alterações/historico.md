@@ -655,6 +655,8 @@ Arquivos: `scripts/ui/pause_menu.gd` e `scripts/ui/game_settings.gd`. Criado por
   - Salvar o jogo: grava a seed e os parâmetros (o mesmo Salvar do painel) e avisa
     "✓ Jogo salvo";
   - Modo desenvolvedor: interruptor que mostra o painel lateral com os parâmetros;
+  - Modo criativo: interruptor que liga `Crafting.creative` da Logística (fabricar não pede
+    nem gasta materiais). Fica gravado em `GameSettings.creative`;
   - Sair do jogo: pede confirmação, com Salvar e sair, Sair sem salvar e Cancelar.
 - **Configurações**, em três abas:
   - Gráficos: distância de visão (em metros), distância da grama, névoa e V-Sync;
@@ -704,12 +706,29 @@ Arquivo: `scripts/ui/inventory_screen.gd`. Só desenha o `Inventory` da Logísti
   fica livre (mesmo com "Travar o mouse") e os cliques não chegam ao jogo.
 - Mochila de 24 espaços (8 colunas) com ícone e quantidade, e embaixo a linha dos 9 espaços da
   hotbar, da mesma largura, com o número de cada um e o escolhido marcado.
-- Passando o mouse: nome, quantidade, descrição, pilha máxima e total no inventário, numa
-  caixa de altura fixa.
+- Passando o mouse num espaço ou numa receita: nome, quantidade e descrição, numa caixa de altura
+  fixa. Nos materiais, a pilha máxima e o total no inventário; nas ferramentas, os golpes com
+  ela na hotbar contra os golpes na mão em cada objeto que ela quebra (mesma conta do
+  `Harvester`: cada golpe tira o "power" dos "hits").
 - Arrastar e soltar chama `inventory.move`, também entre mochila e hotbar. O espaço de origem
   fica apagado e o de destino ganha contorno laranja.
-- Avisos no canto de cima à direita, também com o inventário fechado: "+3 Madeira" quando entra
-  item e "Inventário cheio · sobrou N Pedra" em vermelho. Avisos iguais ainda na tela somam.
+- Avisos no canto de cima à direita: "+3 Madeira" quando entra item e "Inventário cheio · sobrou
+  N Pedra" em vermelho. Avisos iguais ainda na tela somam. Ficam numa camada abaixo da tela,
+  então com o inventário aberto os painéis ficam por cima deles.
+
+### Fabricar
+
+Arquivo: `scripts/ui/crafting_panel.gd`, à direita do inventário, na mesma tela do Tab. Só
+desenha as receitas de `Crafting` (`scripts/items/crafting.gd`, da Logística) e chama
+`Crafting.craft`.
+
+- Receitas por grupo (Ferramentas e Materiais), cada uma com o ícone e o nome do resultado e os
+  ingredientes com ícone e "tem/precisa", em vermelho o que falta.
+- Botão Fabricar em laranja quando dá para fazer. Quando não dá, a receita fica apagada e o
+  botão desativado mostra o motivo ("Falta material" ou "Inventário cheio").
+- O aviso "+1 Machado de pedra" vem do inventário, como na coleta.
+- No modo criativo, o painel avisa "Modo criativo: fabricar não gasta materiais" e os
+  ingredientes ficam apagados.
 
 ### Hotbar
 
@@ -723,11 +742,14 @@ Arquivo: `scripts/ui/hotbar.gd`.
 
 ### Ícones e estilo das telas
 
-- `scripts/ui/item_icons.gd`: ícones provisórios desenhados em código (toras de madeira e
-  pedra; item sem desenho mostra a inicial do nome) e a quantidade, usados no inventário, na
-  hotbar e nos avisos.
+- Os ícones dos 13 itens vêm da folha `fontes/icones/Ícones de Mineração e Recursos.png`,
+  recortada por `fontes/icones/recortar_folha.gd` em `textures/itens/<id>.png` (128×128, fundo
+  transparente). Cada desenho é copiado só com os próprios pixels, porque as caixas das
+  ferramentas se sobrepõem. O LEIAME de lá explica como pôr um item novo.
+- `scripts/ui/item_icons.gd` desenha o ícone e a quantidade no inventário, na hotbar, no craft e
+  nos avisos. Item sem imagem mostra a inicial do nome num círculo.
 - `scripts/ui/ui_style.gd` guarda as cores e o tema do menu de pausa, usados também no
-  inventário.
+  inventário e no craft (com o estilo do botão desativado).
 
 ## Registro
 
@@ -740,3 +762,5 @@ Arquivo: `scripts/ui/hotbar.gd`.
   painel do desenvolvedor passa para F1.
 - Tela do inventário com arrastar e soltar e avisos de item, hotbar de 9 espaços (1 a 9 e
   roda), ícones provisórios, Usar item (G) no menu de atalhos e zoom da câmera em Alt + roda.
+- Painel Fabricar ao lado do inventário, modo criativo no menu de pausa, golpes das ferramentas
+  na caixa de detalhes e ícones de todos os itens recortados da folha de ícones.

@@ -7,18 +7,22 @@ extends Node3D
 const SWING_TIME := 0.4
 ## Distância máxima da borda do objeto até o jogador, em metros.
 const REACH := 1.4
-## Tipo de objeto -> golpes para quebrar e o que solta. O cacto só tem colisão.
+## Tipo de objeto -> golpes para quebrar com a mão, a ferramenta que ajuda (Items "tool") e o
+## que solta. O cacto só tem colisão.
 const BREAKABLE := {
-	ChunkBuilder.Prop.TREE: {"hits": 4, "item": "wood", "count": 3, "chips": Color(0.66, 0.5, 0.36)},
-	ChunkBuilder.Prop.PINE: {"hits": 5, "item": "wood", "count": 4, "chips": Color(0.48, 0.34, 0.24)},
-	ChunkBuilder.Prop.ROCK: {"hits": 6, "item": "stone", "count": 3, "chips": Color(0.62, 0.64, 0.7)},
+	ChunkBuilder.Prop.TREE: {"hits": 4, "tool": "axe", "item": "wood", "count": 3,
+			"chips": Color(0.66, 0.5, 0.36)},
+	ChunkBuilder.Prop.PINE: {"hits": 5, "tool": "axe", "item": "wood", "count": 4,
+			"chips": Color(0.48, 0.34, 0.24)},
+	ChunkBuilder.Prop.ROCK: {"hits": 6, "tool": "pickaxe", "item": "stone", "count": 3,
+			"chips": Color(0.62, 0.64, 0.7)},
 }
 
 var player: TestPlayer
 var manager: ChunkManager
 var inventory: Inventory
 
-## Golpes já dados em cada objeto, pela célula dele.
+## Dano já dado em cada objeto, pela célula dele. Um golpe com a mão dá 1.
 var _hits: Dictionary = {}
 var _holding := false
 var _cooldown := 0.0
@@ -62,12 +66,12 @@ func _swing() -> void:
 	player.rotation.y = atan2(-toward.x, -toward.z)
 
 	var cell := chunk.prop_cell(kind, index)
-	_hits[cell] = int(_hits.get(cell, 0)) + 1
+	_hits[cell] = float(_hits.get(cell, 0.0)) + _power(spec.tool)
 	var flat := (toward * Vector3(1.0, 0.0, 1.0)).normalized()
 	var contact := place.origin - flat * PropColliders.RADIUS[kind] * place.basis.x.length()
 	contact.y = player.global_position.y + 0.3
 	_spawn_chips(contact, spec.chips, 8)
-	if _hits[cell] < spec.hits:
+	if _hits[cell] < spec.hits - 0.01:
 		chunk.shake_prop(kind, index, player.global_position)
 		return
 	_hits.erase(cell)
@@ -75,6 +79,16 @@ func _swing() -> void:
 	manager.break_prop(chunk, kind, index)
 	_spawn_chips(contact, spec.chips, 20)
 	inventory.add(spec.item, spec.count)
+
+
+## Dano do golpe: o "power" da ferramenta escolhida na hotbar, se ela servir para este
+## objeto, ou 1 (a mão).
+func _power(tool: String) -> float:
+	var held := inventory.selected_item()
+	if held.is_empty():
+		return 1.0
+	var info := Items.info(held.id)
+	return info.power if info.get("tool") == tool else 1.0
 
 
 ## Uma cópia do objeto que cai (árvore) ou se desfaz (pedra) e depois some. `away` é a

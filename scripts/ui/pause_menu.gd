@@ -1,7 +1,7 @@
 class_name PauseMenu
 extends CanvasLayer
 ## Menu do Esc. Pausa o jogo e mostra duas páginas: a principal (continuar, configurações,
-## salvar, modo desenvolvedor, sair) e a de configurações, com as abas Gráficos, Câmera e
+## salvar, modo desenvolvedor, modo criativo, sair) e a de configurações, com as abas Gráficos, Câmera e
 ## Atalhos. Esc volta uma página; na principal, fecha o menu.
 
 const PANEL_WIDTH := 560.0
@@ -20,6 +20,7 @@ var _settings_page := VBoxContainer.new()
 var _feedback := Label.new()
 var _settings_feedback := Label.new()
 var _dev_check := CheckButton.new()
+var _creative_check := CheckButton.new()
 var _view_slider := HSlider.new()
 var _view_value := Label.new()
 var _grass_slider := HSlider.new()
@@ -121,18 +122,10 @@ func _build_main_page(parent: Control) -> void:
 	_main_buttons.add_child(_menu_button("Continuar", close))
 	_main_buttons.add_child(_menu_button("Configurações", _show_settings))
 	_main_buttons.add_child(_menu_button("Salvar o jogo", _save_game))
-	# O interruptor ocupa a linha inteira, com a mesma altura dos botões.
-	_dev_check.text = "Modo desenvolvedor"
-	_dev_check.custom_minimum_size.y = BUTTON_HEIGHT
-	_dev_check.focus_mode = Control.FOCUS_NONE
-	_dev_check.tooltip_text = "Mostra o painel lateral com os parâmetros do mundo"
-	# O interruptor do modo desenvolvedor ganha a caixa dos botões.
-	for state: String in ["normal", "pressed"]:
-		_dev_check.add_theme_stylebox_override(state, UiStyle.box(UiStyle.BUTTON, 8))
-	for state: String in ["hover", "hover_pressed"]:
-		_dev_check.add_theme_stylebox_override(state, UiStyle.box(UiStyle.HOVER, 8))
-	_dev_check.toggled.connect(settings.set_dev_mode)
-	_main_buttons.add_child(_dev_check)
+	_main_buttons.add_child(_menu_switch(_dev_check, "Modo desenvolvedor",
+			"Mostra o painel lateral com os parâmetros do mundo", settings.set_dev_mode))
+	_main_buttons.add_child(_menu_switch(_creative_check, "Modo criativo",
+			"Fabricar não pede nem gasta materiais", settings.set_creative))
 	var quit := _menu_button("Sair do jogo", _ask_quit)
 	quit.add_theme_stylebox_override("hover", UiStyle.box(UiStyle.DANGER, 8))
 	_main_buttons.add_child(quit)
@@ -390,6 +383,7 @@ func _show_settings() -> void:
 ## Os valores podem ter mudado pelo painel do desenvolvedor enquanto o menu estava fechado.
 func _refresh() -> void:
 	_dev_check.set_pressed_no_signal(settings.dev_mode)
+	_creative_check.set_pressed_no_signal(settings.creative)
 	_view_slider.set_value_no_signal(params.f("load_radius"))
 	_grass_slider.set_value_no_signal(params.f("grass_radius"))
 	_sensitivity_slider.set_value_no_signal(params.f("camera_sensitivity"))
@@ -492,6 +486,21 @@ func _update_slider_labels() -> void:
 	for slider: HSlider in _slider_formats:
 		var pair: Array = _slider_formats[slider]
 		(pair[0] as Label).text = (pair[1] as Callable).call(slider.value)
+
+
+## Interruptor da tela principal: ocupa a linha inteira, com a altura e a caixa dos botões.
+func _menu_switch(check: CheckButton, text: String, tooltip: String, on_toggled: Callable) \
+		-> CheckButton:
+	check.text = text
+	check.custom_minimum_size.y = BUTTON_HEIGHT
+	check.focus_mode = Control.FOCUS_NONE
+	check.tooltip_text = tooltip
+	for state: String in ["normal", "pressed"]:
+		check.add_theme_stylebox_override(state, UiStyle.box(UiStyle.BUTTON, 8))
+	for state: String in ["hover", "hover_pressed"]:
+		check.add_theme_stylebox_override(state, UiStyle.box(UiStyle.HOVER, 8))
+	check.toggled.connect(on_toggled)
+	return check
 
 
 func _menu_button(text: String, action: Callable) -> Button:

@@ -89,6 +89,18 @@ func remove(id: String, count: int) -> bool:
 	return true
 
 
+## Quantos deste item ainda cabem, somando pilhas incompletas e espaços vazios.
+func room_for(id: String) -> int:
+	var stack: int = Items.info(id).stack
+	var room := 0
+	for slot in slots:
+		if slot.is_empty():
+			room += stack
+		elif slot.id == id:
+			room += stack - slot.count
+	return room
+
+
 func count_of(id: String) -> int:
 	var total := 0
 	for slot in slots:

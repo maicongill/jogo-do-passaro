@@ -16,7 +16,13 @@ const SLOT_GAP := 6
 ## A linha da hotbar (9 espaços) tem a mesma largura da mochila (8 colunas).
 const HOTBAR_SLOT_SIZE := (COLUMNS * SLOT_SIZE + (COLUMNS - Inventory.HOTBAR_SIZE) * SLOT_GAP) \
 		/ Inventory.HOTBAR_SIZE
-const INFO_HEIGHT := 78.0
+const INFO_HEIGHT := 104.0
+## Nome de cada objeto do mundo na dica das ferramentas.
+const PROP_NAMES := {
+	ChunkBuilder.Prop.TREE: "árvore",
+	ChunkBuilder.Prop.PINE: "pinheiro",
+	ChunkBuilder.Prop.ROCK: "pedra",
+}
 ## Aviso de item: quanto fica na tela e quanto leva para sumir, em segundos.
 const TOAST_TIME := 2.6
 const TOAST_FADE := 0.5
@@ -30,6 +36,9 @@ var inventory: Inventory
 
 var _catcher := Control.new()
 var _panel := PanelContainer.new()
+var _crafting := CraftingPanel.new()
+## Item da receita com o mouse em cima, no painel Fabricar ("" se nenhum).
+var _hovered_recipe := ""
 var _used_label := Label.new()
 var _close_hint := Label.new()
 var _slots: Array[Control] = []
@@ -57,6 +66,11 @@ func setup(target_inventory: Inventory) -> void:
 	_catcher.visible = false
 
 
+## Redesenha o painel Fabricar quando o modo criativo muda.
+func refresh_crafting() -> void:
+	_crafting.refresh()
+
+
 func is_open() -> bool:
 	return _catcher.visible
 
@@ -65,6 +79,7 @@ func set_open(open: bool) -> void:
 	_catcher.visible = open
 	toggled.emit(open)
 	_hovered = -1
+	_hovered_recipe = ""
 	_update_info()
 	refresh_hint()
 	if open:
@@ -121,8 +136,18 @@ func _build() -> void:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_catcher.add_child(center)
+	# Inventário à esquerda e Fabricar à direita, da mesma altura.
+	var panels := HBoxContainer.new()
+	panels.add_theme_constant_override("separation", 12)
+	panels.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(panels)
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	center.add_child(_panel)
+	panels.add_child(_panel)
+	panels.add_child(_crafting)
+	_crafting.setup(inventory)
+	_crafting.item_hovered.connect(func(id: String) -> void:
+		_hovered_recipe = id
+		_update_info())
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)
 	_panel.add_child(column)
@@ -179,7 +204,11 @@ func _build() -> void:
 	# O painel tem a largura da grade; sem isso a descrição longa esticaria o painel.
 	_info_text.custom_minimum_size.x = COLUMNS * SLOT_SIZE + (COLUMNS - 1) * SLOT_GAP - 24
 
-	# Avisos no canto de cima à direita, fora do painel: aparecem com o inventário fechado.
+	# Avisos no canto de cima à direita, numa camada abaixo da tela: com o inventário fechado
+	# aparecem; aberto, os painéis ficam por cima (os itens já estão à vista).
+	var toast_layer := CanvasLayer.new()
+	toast_layer.layer = layer - 1
+	add_child(toast_layer)
 	_toasts.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_toasts.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_toasts.offset_left = -16
@@ -188,7 +217,7 @@ func _build() -> void:
 	_toasts.add_theme_constant_override("separation", 6)
 	_toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toasts.theme = theme
-	add_child(_toasts)
+	toast_layer.add_child(_toasts)
 
 
 func _make_slot(index: int, size: float) -> Control:
@@ -286,15 +315,32 @@ func _redraw_slots() -> void:
 
 func _update_info() -> void:
 	var content: Dictionary = inventory.slots[_hovered] if _hovered >= 0 else {}
+	if content.is_empty() and not _hovered_recipe.is_empty():
+		content = {"id": _hovered_recipe, "count": 0}
 	if content.is_empty():
 		_info_name.text = "Passe o mouse num item"
 		_info_text.text = "Arraste um item para outro espaço para trocar de lugar ou juntar pilhas."
 		return
 	var info := Items.info(content.id)
-	_info_name.text = "%s  ×%d" % [info.name, content.count]
-	var total := inventory.count_of(content.id)
-	_info_text.text = "%s\nPilha de até %d. Total no inventário: %d." % [
-			info.description, info.stack, total]
+	_info_name.text = info.name if content.count <= 1 else "%s  ×%d" % [info.name, content.count]
+	var details := "Pilha de até %d. Total no inventário: %d." % [
+			info.stack, inventory.count_of(content.id)]
+	if info.has("tool"):
+		details = _tool_hits(info)
+	_info_text.text = "%s\n%s" % [info.description, details]
+
+
+## Golpes com a ferramenta escolhida na hotbar, contra os golpes na mão, em cada objeto que ela
+## quebra. Mesma conta do Harvester: cada golpe tira "power" de "hits".
+func _tool_hits(info: Dictionary) -> String:
+	var parts: Array[String] = []
+	for kind: int in Harvester.BREAKABLE:
+		var spec: Dictionary = Harvester.BREAKABLE[kind]
+		if spec.tool == info.tool:
+			var swings := ceili((spec.hits - 0.01) / info.power)
+			parts.append("%s em %d (mão: %d)" % [PROP_NAMES[kind], swings, spec.hits])
+	assert(not parts.is_empty(), "Ferramenta %s não quebra nada" % info.name)
+	return "Na hotbar, golpes: " + ", ".join(parts) + "."
 
 
 func _on_item_added(id: String, count: int) -> void:
