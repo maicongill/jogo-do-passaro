@@ -180,24 +180,23 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if not key.pressed or key.echo:
 		return
-	match key.physical_keycode:
-		KEY_E:
-			if _rider != null:
-				_dismount()
-			elif _can_mount():
-				_mount()
-			else:
-				return
-		KEY_SPACE:
-			if _rider == null or state not in [State.IDLE, State.WALK]:
-				return
-			_set_state(State.TAKE_OFF)
-		KEY_Q:
-			if _rider == null or state not in [State.FLY, State.CLIMB, State.GLIDE]:
-				return
-			_set_gliding(not _gliding)
-		_:
+	if key.is_action("mount"):
+		if _rider != null:
+			_dismount()
+		elif _can_mount():
+			_mount()
+		else:
 			return
+	elif key.is_action("jump"):
+		if _rider == null or state not in [State.IDLE, State.WALK]:
+			return
+		_set_state(State.TAKE_OFF)
+	elif key.is_action("glide"):
+		if _rider == null or state not in [State.FLY, State.CLIMB, State.GLIDE]:
+			return
+		_set_gliding(not _gliding)
+	else:
+		return
 	get_viewport().set_input_as_handled()
 
 
@@ -257,15 +256,14 @@ func _physics_process(delta: float) -> void:
 ## Direção do WASD no plano, girada pela câmera, como no TestPlayer.
 func _ride_direction() -> Vector3:
 	var input := Vector2(
-		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
-		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
+		Input.get_axis("move_left", "move_right"), Input.get_axis("move_forward", "move_back"))
 	return Vector3(input.x, 0.0, input.y).limit_length().rotated(Vector3.UP, rig.yaw)
 
 
 func _walk(delta: float) -> void:
 	var wanted := Vector3.ZERO
 	if _rider != null:
-		var speed := _value("qq_run") if Input.is_physical_key_pressed(KEY_SHIFT) else _value("qq_walk")
+		var speed := _value("qq_run") if Input.is_action_pressed("sprint") else _value("qq_walk")
 		wanted = _ride_direction() * speed
 	else:
 		wanted = _wander(delta)
@@ -319,8 +317,8 @@ func _fly(delta: float) -> void:
 	var floor_height := sea + SEA_CLEARANCE if over_sea else ground
 	_climb_time -= delta
 	var next_state := State.GLIDE
-	var climbing := _climb_time > 0.0 or Input.is_physical_key_pressed(KEY_SPACE)
-	var diving := Input.is_physical_key_pressed(KEY_CTRL)
+	var climbing := _climb_time > 0.0 or Input.is_action_pressed("jump")
+	var diving := Input.is_action_pressed("descend")
 	if _rider != null:
 		next_state = _glide(delta) if _gliding else _flap(delta, climbing, diving)
 	else:
@@ -361,7 +359,7 @@ func _flap(delta: float, climbing: bool, diving: bool) -> State:
 	var turning := asked != Vector3.ZERO and (-global_basis.z).angle_to(asked) > _angle("qq_turn_angle")
 	var target := 0.0
 	if asked != Vector3.ZERO:
-		target = _value("qq_fly_fast") if Input.is_physical_key_pressed(KEY_SHIFT) else _value("qq_fly")
+		target = _value("qq_fly_fast") if Input.is_action_pressed("sprint") else _value("qq_fly")
 	var turn_rate := _angle("qq_air_turn")
 	if turning and climbing:
 		turn_rate = _angle("qq_climb_turn")
@@ -392,9 +390,9 @@ func _glide(delta: float) -> State:
 	var pitch_target := _angle("qq_glide_trim")
 	if _stalled():
 		pitch_target = _angle("qq_stall_pitch")
-	elif Input.is_physical_key_pressed(KEY_SPACE):
+	elif Input.is_action_pressed("jump"):
 		pitch_target = _angle("qq_glide_up")
-	elif Input.is_physical_key_pressed(KEY_CTRL):
+	elif Input.is_action_pressed("descend"):
 		pitch_target = _angle("qq_glide_down")
 	_glide_pitch = move_toward(_glide_pitch, pitch_target, _angle("qq_glide_pitch_rate") * delta)
 	var along := -_value("qq_gravity") * sin(_glide_pitch) - _value("qq_drag") * _air_speed * _air_speed
@@ -479,21 +477,30 @@ func _update_prompt() -> void:
 	if _rider != null:
 		match state:
 			State.IDLE, State.WALK:
-				text = "Espaço  decolar      Shift  correr      E  descer"
+				text = "%s  decolar      %s  correr      %s  descer" % [
+						_key("jump"), _key("sprint"), _key("mount")]
 			State.FLY, State.CLIMB, State.GLIDE:
 				if _gliding:
-					text = "WASD  virar      Espaço  empinar      Ctrl  mergulhar      Q  bater as asas      E  saltar"
+					text = "%s  virar      %s  empinar      %s  mergulhar      %s  bater as asas      %s  saltar" % [
+							GameSettings.move_keys_name(), _key("jump"), _key("descend"), _key("glide"),
+							_key("mount")]
 				else:
-					text = "Espaço  subir      Ctrl  descer      Shift  voar rápido      Q  planar      E  saltar"
+					text = "%s  subir      %s  descer      %s  voar rápido      %s  planar      %s  saltar" % [
+							_key("jump"), _key("descend"), _key("sprint"), _key("glide"), _key("mount")]
 				text += "\n%d km/h   %+.1f m/s na vertical" % [roundi(_velocity.length() * 3.6), _velocity.y]
 				if _stalled():
 					text += "   SEM SUSTENTAÇÃO: o bico cai até ganhar velocidade"
 			State.TAKE_OFF, State.LAND:
-				text = "E  descer"
+				text = "%s  descer" % _key("mount")
 	elif _can_mount():
-		text = "E  montar no quero-quero"
+		text = "%s  montar no quero-quero" % _key("mount")
 	_prompt.text = text
 	# Sem sustentação o aviso fica laranja, para chamar atenção.
 	_prompt.add_theme_color_override("font_color",
 			Color(1.0, 0.68, 0.35) if _stalled() else Color(1.0, 1.0, 1.0))
 	_prompt_box.visible = not text.is_empty()
+
+
+## Nome da tecla da ação, que o jogador pode ter trocado no menu de pausa.
+func _key(action: String) -> String:
+	return GameSettings.key_name(action)

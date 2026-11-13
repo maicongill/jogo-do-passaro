@@ -8,6 +8,7 @@ const OUTLINE_PRIORITY := -1
 ## O quero-quero nasce a esta distância do jogador.
 const BIRD_SPAWN_DISTANCE := 12.0
 var params := TerrainParams.new()
+var settings := GameSettings.new()
 
 @onready var _manager: ChunkManager = $ChunkManager
 @onready var _player: TestPlayer = $Player
@@ -16,6 +17,7 @@ var params := TerrainParams.new()
 @onready var _sun: DirectionalLight3D = $Sun
 @onready var _environment: WorldEnvironment = $WorldEnvironment
 @onready var _camera: Camera3D = $CameraRig/Camera3D
+var _pause_menu := PauseMenu.new()
 var _outline := MeshInstance3D.new()
 var _outline_material := ShaderMaterial.new()
 var _sky_material := ShaderMaterial.new()
@@ -24,6 +26,9 @@ var _sky_material := ShaderMaterial.new()
 func _ready() -> void:
 	# Sem arquivo salvo, continua com os valores padrão.
 	params.load_from_disk()
+	# Depois dos parâmetros, porque as configurações do jogador valem por cima deles, e antes
+	# de tudo que lê teclas.
+	settings.load_and_apply(params)
 	_build_environment()
 	_build_outline()
 	_manager.setup(params, _player)
@@ -36,6 +41,12 @@ func _ready() -> void:
 	_player.place_at_spawn()
 	_rig.snap()
 	_panel.setup(params, _manager, _player)
+	_panel.set_dev_mode(settings.dev_mode)
+	settings.dev_mode_changed.connect(_panel.set_dev_mode)
+	settings.bindings_changed.connect(_panel.refresh_keys_help)
+	_pause_menu.name = "PauseMenu"
+	add_child(_pause_menu)
+	_pause_menu.setup(settings, params)
 	_spawn_bird()
 	params.changed.connect(_on_param_changed)
 	_apply_visuals()
@@ -151,6 +162,8 @@ func _apply_clouds() -> void:
 ## A névoa esconde a borda do que foi carregado. Ela é medida a partir da câmera, então a
 ## altitude entra na conta para a vista do alto não ficar toda branca.
 func _process(_delta: float) -> void:
+	# Com o painel do desenvolvedor aberto o mouse precisa ficar livre para clicar nele.
+	_rig.mouse_locked = settings.mouse_lock and not _panel.is_open()
 	var view := _manager.view_distance() + maxf(_camera.global_position.y, 0.0)
 	var environment := _environment.environment
 	environment.fog_depth_begin = view * params.f("fog_start")

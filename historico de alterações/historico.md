@@ -601,3 +601,58 @@ Arquivos: `scripts/mobs/quero_quero.gd` e `shaders/quero_quero.gdshader`. Um só
   mergulhar e perder a sustentação.
 - Subindo rápido ele usa o `voando`; o `subindo` fica para quando está devagar.
 - Aba Quero-quero no menu com todos os parâmetros do pássaro.
+
+---
+
+# Sessão UI
+
+Interface do jogo: menus, telas e painéis. Esta sessão não cria mecânica nova sem perguntar.
+
+## Recursos atuais
+
+### Menu de pausa (Esc)
+
+Arquivos: `scripts/ui/pause_menu.gd` e `scripts/ui/game_settings.gd`. Criado por
+`scripts/terrain_demo.gd`.
+
+- Esc abre o menu e pausa o jogo. Esc volta uma tela e, na tela principal, fecha o menu.
+- **Tela principal:**
+  - Continuar;
+  - Configurações;
+  - Salvar o jogo: grava a seed e os parâmetros (o mesmo Salvar do painel) e avisa
+    "✓ Jogo salvo";
+  - Modo desenvolvedor: interruptor que mostra o painel lateral com os parâmetros;
+  - Sair do jogo: pede confirmação, com Salvar e sair, Sair sem salvar e Cancelar.
+- **Configurações**, em três abas:
+  - Gráficos: distância de visão (em metros), distância da grama, névoa e V-Sync;
+  - Câmera e mouse: terceira ou primeira pessoa, sensibilidade do mouse e travar o mouse;
+  - Atalhos: clicar na ação e apertar a tecla nova (Esc cancela). Se a tecla já era de outra
+    ação, as duas trocam e um aviso diz qual. Tem "Restaurar atalhos padrão".
+- **Travar o mouse:** o cursor some e o mouse gira a câmera sem segurar o botão direito. Com o
+  painel do desenvolvedor aberto o mouse fica livre para clicar nele.
+- **Gravação:** tudo vai para `user://configuracoes.cfg` a cada mudança, separado dos parâmetros
+  do terreno. Distância de visão, grama, névoa, câmera e sensibilidade gravadas ali valem por
+  cima do arquivo de parâmetros.
+- **Visual:** painel escuro centralizado sobre a tela escurecida, botões arredondados, aba e
+  valor marcados em laranja e uma dica curta embaixo de cada opção.
+
+### Teclas configuráveis
+
+- As teclas fixas do jogador (`scripts/test_player.gd`) e do quero-quero
+  (`scripts/mobs/quero_quero.gd`) viraram ações do InputMap, registradas por `GameSettings`. O
+  comportamento é o mesmo.
+- Os avisos do quero-quero e a ajuda das teclas no canto da tela escrevem a tecla que o jogador
+  escolheu.
+
+### Painel do desenvolvedor
+
+- O painel lateral (`scripts/ui/control_panel.gd`) só aparece com o modo desenvolvedor ligado.
+  Vem desligado e fica gravado. Ligado, Tab esconde e mostra.
+
+## Registro
+
+### 2026-11-13
+
+- Menu de pausa no Esc com configurações de gráficos, câmera e mouse, atalhos, salvar, modo
+  desenvolvedor e sair.
+- Teclas do jogador e do quero-quero passam a ser configuráveis.

@@ -1,7 +1,8 @@
 class_name OrbitCamera
 extends Node3D
 ## Câmera do jogador de teste. Segure o botão direito para girar e use a roda para o zoom.
-## Fora do arrasto o mouse fica livre para mexer no menu.
+## Fora do arrasto o mouse fica livre para mexer no menu. Com `mouse_locked` o cursor fica
+## preso e o mouse gira a câmera o tempo todo.
 
 enum Mode { THIRD_PERSON, FIRST_PERSON, TOP_DOWN }
 
@@ -14,8 +15,10 @@ var manager: ChunkManager
 var target: Node3D
 var yaw := 0.0
 var pitch := -0.35
+var mouse_locked := false
 
 var _pivot := Vector3.ZERO
+var _was_locked := false
 @onready var _camera: Camera3D = $Camera3D
 
 
@@ -27,7 +30,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	var button := event as InputEventMouseButton
 	if button != null:
 		match button.button_index:
-			MOUSE_BUTTON_RIGHT:
+			MOUSE_BUTTON_RIGHT when not mouse_locked:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if button.pressed \
 						else Input.MOUSE_MODE_VISIBLE
 			MOUSE_BUTTON_WHEEL_UP:
@@ -58,9 +61,20 @@ func _target_point() -> Vector3:
 	return target.global_position + Vector3.UP * params.f("camera_height")
 
 
+## Recaptura a cada frame porque o menu de pausa solta o cursor ao abrir. Ao destravar,
+## devolve o cursor uma vez só, sem atrapalhar o arrasto com o botão direito.
+func _apply_mouse_lock() -> void:
+	if mouse_locked and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif not mouse_locked and _was_locked:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_was_locked = mouse_locked
+
+
 func _process(delta: float) -> void:
 	if target == null:
 		return
+	_apply_mouse_lock()
 	_camera.fov = params.f("camera_fov")
 	_camera.far = params.f("camera_far")
 	_pivot = _pivot.lerp(_target_point(), minf(params.f("camera_smooth") * delta, 1.0))

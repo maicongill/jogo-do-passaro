@@ -1,24 +1,14 @@
 class_name ControlPanel
 extends CanvasLayer
-## Menu lateral. Os controles são montados a partir de TerrainParams.schema(), em três abas:
-## terreno, vegetação e quero-quero. Tab esconde o menu.
+## Painel do desenvolvedor. Os controles são montados a partir de TerrainParams.schema(), em
+## três abas: terreno, vegetação e quero-quero. Só aparece com o modo desenvolvedor ligado no
+## menu de pausa, e aí a tecla da ação "dev_panel" (Tab) esconde e mostra.
 
 const WIDTH := 372.0
 const FONT_SIZE := 13
 const NEIGHBOR_NAMES: Dictionary = {
 	Vector2i(0, -1): "N", Vector2i(1, 0): "L", Vector2i(0, 1): "S", Vector2i(-1, 0): "O",
 }
-const KEYS_HELP := """WASD  andar
-Shift  correr
-Espaço  pular / subir no voo
-Ctrl  descer no voo
-F  ligar ou desligar o voo
-R  voltar ao início
-E  montar ou descer do quero-quero
-Q  planar no quero-quero
-Botão direito  girar a câmera
-Roda do mouse  zoom
-Tab  esconder o menu"""
 const BIG_MAP_ZOOM := 1.4
 const BIG_MAP_MIN_UNITS := 6.0
 const BIG_MAP_MAX_UNITS := 96.0
@@ -51,6 +41,8 @@ var _value_labels: Dictionary = {}
 var _checks: Dictionary = {}
 var _options: Dictionary = {}
 var _colors: Dictionary = {}
+var _keys_help := Label.new()
+var _dev_mode := false
 
 
 func setup(terrain_params: TerrainParams, chunk_manager: ChunkManager, test_player: TestPlayer) -> void:
@@ -65,8 +57,41 @@ func setup(terrain_params: TerrainParams, chunk_manager: ChunkManager, test_play
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
-	if key.pressed and not key.echo and key.physical_keycode == KEY_TAB:
+	if _dev_mode and key.pressed and not key.echo and key.is_action("dev_panel"):
 		_root.visible = not _root.visible
+
+
+func is_open() -> bool:
+	return _root.visible
+
+
+## Liga o painel junto com o modo desenvolvedor. Desligado, só a ajuda das teclas fica.
+func set_dev_mode(on: bool) -> void:
+	_dev_mode = on
+	_root.visible = on
+	if not on:
+		_set_big_map_open(false)
+	refresh_keys_help()
+
+
+## A ajuda mostra as teclas atuais, que o jogador pode trocar no menu de pausa.
+func refresh_keys_help() -> void:
+	var lines: Array[String] = [
+		"%s  andar" % GameSettings.move_keys_name(),
+		"%s  correr" % GameSettings.key_name("sprint"),
+		"%s  pular / subir no voo" % GameSettings.key_name("jump"),
+		"%s  descer no voo" % GameSettings.key_name("descend"),
+		"%s  ligar ou desligar o voo" % GameSettings.key_name("toggle_fly"),
+		"%s  voltar ao início" % GameSettings.key_name("respawn"),
+		"%s  montar ou descer do quero-quero" % GameSettings.key_name("mount"),
+		"%s  planar no quero-quero" % GameSettings.key_name("glide"),
+		"Botão direito  girar a câmera",
+		"Roda do mouse  zoom",
+		"Esc  menu",
+	]
+	if _dev_mode:
+		lines.append("%s  esconder o painel" % GameSettings.key_name("dev_panel"))
+	_keys_help.text = "\n".join(lines)
 
 
 func _build() -> void:
@@ -257,10 +282,8 @@ func _build_keys_help() -> void:
 	box.offset_right = -12
 	box.offset_top = -12
 	box.offset_bottom = -12
-	var label := Label.new()
-	label.text = KEYS_HELP
-	label.add_theme_font_size_override("font_size", FONT_SIZE - 1)
-	box.add_child(label)
+	_keys_help.add_theme_font_size_override("font_size", FONT_SIZE - 1)
+	box.add_child(_keys_help)
 	add_child(box)
 
 

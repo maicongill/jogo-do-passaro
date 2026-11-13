@@ -1,7 +1,7 @@
 class_name TestPlayer
 extends CharacterBody3D
-## Jogador de teste para andar pelo terreno. WASD anda, Shift corre, Espaço pula,
-## F liga o voo (sem colisão) e, no voo, Espaço sobe e Ctrl desce. R volta ao início.
+## Jogador de teste para andar pelo terreno. As teclas são ações do InputMap (GameSettings):
+## andar, correr, pular, ligar o voo (sem colisão), no voo subir e descer, e voltar ao início.
 ## Montado (ride), quem move o jogador é a montaria, e as teclas dele ficam paradas.
 
 signal teleported
@@ -53,24 +53,22 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if not key.pressed or key.echo or mount != null:
 		return
-	match key.physical_keycode:
-		KEY_F:
-			flying = not flying
-			velocity = Vector3.ZERO
-		KEY_R:
-			global_position = _spawn + Vector3.UP * 60.0
-			velocity = Vector3.ZERO
-			_waiting_ground = true
+	if key.is_action("toggle_fly"):
+		flying = not flying
+		velocity = Vector3.ZERO
+	elif key.is_action("respawn"):
+		global_position = _spawn + Vector3.UP * 60.0
+		velocity = Vector3.ZERO
+		_waiting_ground = true
 
 
 func _physics_process(delta: float) -> void:
 	if mount != null:
 		return
 	var input := Vector2(
-		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
-		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
+		Input.get_axis("move_left", "move_right"), Input.get_axis("move_forward", "move_back"))
 	var direction := Vector3(input.x, 0.0, input.y).limit_length().rotated(Vector3.UP, rig.yaw)
-	var sprint := params.f("sprint_mult") if Input.is_physical_key_pressed(KEY_SHIFT) else 1.0
+	var sprint := params.f("sprint_mult") if Input.is_action_pressed("sprint") else 1.0
 	collision_mask = 0 if flying else 1
 	if flying:
 		_fly(direction, sprint)
@@ -81,8 +79,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _fly(direction: Vector3, sprint: float) -> void:
-	var climb := float(Input.is_physical_key_pressed(KEY_SPACE)) \
-			- float(Input.is_physical_key_pressed(KEY_CTRL))
+	var climb := Input.get_axis("descend", "jump")
 	velocity = (direction + Vector3.UP * climb) * params.f("fly_speed") * sprint
 	move_and_slide()
 
@@ -109,7 +106,7 @@ func _walk(direction: Vector3, sprint: float, delta: float) -> void:
 		# Boia no mar.
 		velocity.y = move_toward(velocity.y, 3.0, params.f("gravity") * delta)
 	elif is_on_floor():
-		velocity.y = params.f("jump_force") if Input.is_physical_key_pressed(KEY_SPACE) else 0.0
+		velocity.y = params.f("jump_force") if Input.is_action_pressed("jump") else 0.0
 	else:
 		velocity.y -= params.f("gravity") * delta
 	move_and_slide()
