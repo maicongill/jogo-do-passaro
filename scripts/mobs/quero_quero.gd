@@ -3,11 +3,14 @@ extends Node3D
 ## Quero-quero montável. Solto, ele passeia em volta de casa e para quando o jogador chega
 ## perto. Com E o jogador monta: WASD anda (direção da câmera), Shift corre e Espaço decola.
 ## No ar ele bate as asas: WASD voa, Espaço sobe, Ctrl desce e sem nada ele fica parado no ar.
+## A velocidade cresce e cai aos poucos, até um máximo.
 ## Subindo e parado no ar, também descendo sem sair do lugar, ele usa a animação `subindo`.
 ## As curvas são arcos: ele gira aos poucos e voa para onde está virado. Virando sem subir ele
 ## plana na curva; virando e subindo, a curva fica mais fechada e mais lenta.
-## Q liga o modo planar: ele segue em frente descendo devagar, WASD vira, Espaço bate as asas
-## para subir e Ctrl mergulha. No voo ele inclina o corpo para a subida, a descida e as curvas.
+## Q liga o modo planar, com sustentação simulada: sem bater as asas, a velocidade vira altura e
+## a altura vira velocidade. Espaço empina (sobe e perde velocidade), Ctrl abaixa o bico (desce e
+## ganha velocidade) e WASD vira. Lento demais ele perde a sustentação e o bico cai até ganhar
+## velocidade de novo. No voo ele inclina o corpo para a subida, a descida e as curvas.
 ## Ao tocar o chão ele pousa. E de novo desce do pássaro, também no ar.
 ## O nó não usa física: o chão vem do ChunkManager.height_at, como o jogador.
 
@@ -35,58 +38,26 @@ const RAMPS := {
 	"QueroQuero_Pupila": 7,
 }
 
-## O modelo tem 1 m de altura; montável ele precisa ser bem maior que o jogador.
-const MODEL_SCALE := 6.0
+## Os números ajustáveis ficam no menu, na aba Quero-quero (TerrainParams, chaves "qq_*"), e
+## são lidos a cada frame. Aqui ficam só os que vêm do modelo e das animações.
 ## `andando` avança 0,30 m/s na escala 1 (LEIAME). A animação acelera junto com o passo.
 const ANIM_WALK_SPEED := 0.30
-## Solto ele anda no ritmo da animação (1,8 m/s = 1×); montado, 2× andando e 4,4× correndo.
-const WILD_WALK_SPEED := 1.8
-const RIDE_WALK_SPEED := 3.6
-const RIDE_RUN_SPEED := 8.0
-const FLY_SPEED := 14.0
-const FLY_FAST_SPEED := 26.0
-const CLIMB_SPEED := 6.0
-const DIVE_SPEED := 10.0
-const GLIDE_SPEED := 18.0
-const GLIDE_SINK := 1.5
-## Subida automática logo depois de decolar, para ele não pousar de novo na hora.
-const TAKE_OFF_CLIMB_TIME := 1.0
-const GROUND_ACCEL := 8.0
-## Freio ao decolar e pousar: chegando planando ele para em menos de um segundo.
-const LAND_BRAKE := 30.0
+## No voo o corpo fica 0,35 m acima da origem, na escala 1 (FLY_H do LEIAME): a inclinação gira
+## em volta dele.
+const FLY_H := 0.35
+## Solto ele volta para terra com esta aceleração (vezes a velocidade de voo).
 const AIR_ACCEL := 3.0
-const TURN_RATE := 6.0
-## Giro máximo no ar, em rad/s: aberto planando, fechado batendo as asas para subir.
-const AIR_TURN_RATE := 0.9
-const CLIMB_TURN_RATE := 1.8
-## Na curva fechada ele perde velocidade.
-const CLIMB_TURN_SLOW := 0.5
-## Diferença entre a direção pedida e a do bico a partir da qual ele está virando.
-const TURN_ANGLE := deg_to_rad(20.0)
 ## Altura acima do chão em que ele começa a pousar.
 const LAND_HEIGHT := 0.4
 ## No mar ele não pousa: fica no mínimo esta altura acima da água.
 const SEA_CLEARANCE := 1.0
-const MOUNT_DISTANCE := 7.0
-## Solto, ele para de passear quando o jogador está a esta distância.
-const CALM_DISTANCE := 12.0
-const WANDER_RADIUS := 20.0
-## Onde o jogador senta: acima do osso `corpo`.
-const RIDER_LIFT := 2.0
-const DISMOUNT_SIDE := 4.5
-## No voo o corpo fica 0,35 m acima da origem (FLY_H do LEIAME): a inclinação gira em volta dele.
-const BODY_HEIGHT := 0.35 * MODEL_SCALE
-const MAX_PITCH := deg_to_rad(25.0)
-const MAX_BANK := deg_to_rad(35.0)
-## Inclinação lateral por velocidade de giro (rad por rad/s).
-const BANK_PER_TURN := 0.5
 ## Abaixo desta velocidade no plano a subida e a descida não empinam tanto o corpo.
 const PITCH_MIN_SPEED := 6.0
-const TILT_SMOOTH := 3.0
 
 var manager: ChunkManager
 var player: TestPlayer
 var rig: OrbitCamera
+var params: TerrainParams
 var state := State.IDLE
 
 var _velocity := Vector3.ZERO
@@ -96,29 +67,46 @@ var _wander_target := Vector3.ZERO
 var _wander_wait := 2.0
 var _climb_time := 0.0
 var _gliding := false
+## Velocidade de voo para a frente, ao longo do bico.
+var _air_speed := 0.0
+## Batendo as asas: velocidade vertical. Planando: ângulo da trajetória.
+var _vertical_speed := 0.0
+var _glide_pitch := 0.0
 var _tilt := Node3D.new()
 var _last_yaw := 0.0
 var _rng := RandomNumberGenerator.new()
 var _animation: AnimationPlayer
+var _model: Node3D
 var _seat: BoneAttachment3D
 var _prompt_box := PanelContainer.new()
 var _prompt := Label.new()
 
 
-func setup(chunk_manager: ChunkManager, test_player: TestPlayer, camera_rig: OrbitCamera) -> void:
+func setup(chunk_manager: ChunkManager, test_player: TestPlayer, camera_rig: OrbitCamera,
+		terrain_params: TerrainParams) -> void:
 	manager = chunk_manager
 	player = test_player
 	rig = camera_rig
+	params = terrain_params
 	player.teleported.connect(_on_player_teleported)
+	params.changed.connect(_on_param_changed)
+
+
+func _value(key: String) -> float:
+	return params.f(key)
+
+
+## Ângulos e giros ficam em graus no menu.
+func _angle(key: String) -> float:
+	return deg_to_rad(params.f(key))
 
 
 func _ready() -> void:
 	var model: Node3D = MODEL.instantiate()
-	model.scale = Vector3.ONE * MODEL_SCALE
-	model.position.y = -BODY_HEIGHT
-	_tilt.position.y = BODY_HEIGHT
+	_model = model
 	add_child(_tilt)
 	_tilt.add_child(model)
+	_apply_scale()
 	_animation = model.find_child("AnimationPlayer") as AnimationPlayer
 	assert(_animation != null, "quero_quero_anime.glb sem AnimationPlayer")
 	for animation_name: String in ANIMATIONS.values():
@@ -136,6 +124,19 @@ func _ready() -> void:
 	_build_prompt()
 	_home = global_position
 	_wander_target = global_position
+
+
+## O tamanho muda na hora pelo menu: o modelo cresce e o eixo da inclinação acompanha o corpo.
+func _apply_scale() -> void:
+	var size := _value("qq_scale")
+	_model.scale = Vector3.ONE * size
+	_model.position.y = -FLY_H * size
+	_tilt.position.y = FLY_H * size
+
+
+func _on_param_changed(key: String, _scope: int) -> void:
+	if key == "qq_scale":
+		_apply_scale()
 
 
 func _apply_materials(model: Node) -> void:
@@ -194,14 +195,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_Q:
 			if _rider == null or state not in [State.FLY, State.CLIMB, State.GLIDE]:
 				return
-			_gliding = not _gliding
+			_set_gliding(not _gliding)
 		_:
 			return
 	get_viewport().set_input_as_handled()
 
 
 func _can_mount() -> bool:
-	return player.global_position.distance_to(_seat.global_position) < MOUNT_DISTANCE
+	return player.global_position.distance_to(_seat.global_position) < _value("qq_mount_distance")
 
 
 func _mount() -> void:
@@ -210,7 +211,7 @@ func _mount() -> void:
 
 
 func _dismount() -> void:
-	var side := global_basis.x * DISMOUNT_SIDE
+	var side := global_basis.x * _value("qq_dismount_side")
 	_rider.global_position = _seat.global_position + side
 	_rider.rotation = Vector3(0.0, rotation.y, 0.0)
 	_rider.ride(null)
@@ -228,6 +229,9 @@ func _on_player_teleported() -> void:
 	global_position = player.global_position
 	reset_physics_interpolation()
 	_velocity = Vector3.ZERO
+	_air_speed = 0.0
+	_vertical_speed = 0.0
+	_gliding = false
 	_set_state(State.IDLE)
 
 
@@ -238,7 +242,7 @@ func _physics_process(delta: float) -> void:
 		State.IDLE, State.WALK:
 			_walk(delta)
 		State.TAKE_OFF, State.LAND:
-			_velocity = _velocity.move_toward(Vector3.ZERO, LAND_BRAKE * delta)
+			_velocity = _velocity.move_toward(Vector3.ZERO, _value("qq_land_brake") * delta)
 			_move_on_ground(delta)
 		State.FLY, State.CLIMB, State.GLIDE:
 			_fly(delta)
@@ -246,7 +250,7 @@ func _physics_process(delta: float) -> void:
 	if _rider != null:
 		# O jogador inclina junto com o pássaro.
 		_rider.global_basis = _tilt.global_basis
-		_rider.global_position = _seat.global_position + _tilt.global_basis.y * RIDER_LIFT
+		_rider.global_position = _seat.global_position + _tilt.global_basis.y * _value("qq_rider_lift")
 	_update_prompt()
 
 
@@ -261,17 +265,17 @@ func _ride_direction() -> Vector3:
 func _walk(delta: float) -> void:
 	var wanted := Vector3.ZERO
 	if _rider != null:
-		var speed := RIDE_RUN_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else RIDE_WALK_SPEED
+		var speed := _value("qq_run") if Input.is_physical_key_pressed(KEY_SHIFT) else _value("qq_walk")
 		wanted = _ride_direction() * speed
 	else:
 		wanted = _wander(delta)
-	_velocity = _velocity.move_toward(wanted, GROUND_ACCEL * delta)
+	_velocity = _velocity.move_toward(wanted, _value("qq_ground_accel") * delta)
 	_move_on_ground(delta)
 	var speed := Vector2(_velocity.x, _velocity.z).length()
 	if speed > 0.1:
-		_face(_velocity, TURN_RATE * delta)
+		_face(_velocity, _value("qq_ground_turn") * delta)
 		_set_state(State.WALK)
-		_animation.speed_scale = speed / (ANIM_WALK_SPEED * MODEL_SCALE)
+		_animation.speed_scale = speed / (ANIM_WALK_SPEED * _value("qq_scale"))
 	else:
 		_set_state(State.IDLE)
 
@@ -291,17 +295,17 @@ func _move_on_ground(delta: float) -> void:
 ## Passeio do pássaro solto: espera um pouco, anda até um ponto perto de casa e repete.
 ## Com o jogador perto ele fica parado, para dar tempo de montar.
 func _wander(delta: float) -> Vector3:
-	if player.global_position.distance_to(global_position) < CALM_DISTANCE:
+	if player.global_position.distance_to(global_position) < _value("qq_calm_distance"):
 		return Vector3.ZERO
 	var to_target := _wander_target - global_position
 	to_target.y = 0.0
 	if to_target.length() > 0.5:
-		return to_target.normalized() * WILD_WALK_SPEED
+		return to_target.normalized() * _value("qq_wild_walk")
 	_wander_wait -= delta
 	if _wander_wait <= 0.0:
 		_wander_wait = _rng.randf_range(2.0, 6.0)
 		var angle := _rng.randf() * TAU
-		var point := _home + Vector3(cos(angle), 0.0, sin(angle)) * _rng.randf_range(2.0, WANDER_RADIUS)
+		var point := _home + Vector3(cos(angle), 0.0, sin(angle)) * _rng.randf_range(2.0, _value("qq_wander_radius"))
 		if manager.ground_ready(point.x, point.z) \
 				and manager.height_at(point.x, point.z) > manager.world.sea_level:
 			_wander_target = point
@@ -314,61 +318,108 @@ func _fly(delta: float) -> void:
 	var over_sea := ground < sea
 	var floor_height := sea + SEA_CLEARANCE if over_sea else ground
 	_climb_time -= delta
-	var wanted := Vector3.ZERO
 	var next_state := State.GLIDE
 	var climbing := _climb_time > 0.0 or Input.is_physical_key_pressed(KEY_SPACE)
 	var diving := Input.is_physical_key_pressed(KEY_CTRL)
 	if _rider != null:
-		var asked := _ride_direction()
-		var forward := -global_basis.z
-		var turning := asked != Vector3.ZERO and forward.angle_to(asked) > TURN_ANGLE
-		var speed := 0.0
-		if _gliding:
-			# Planando ele nunca para: sem tecla segue para onde está virado.
-			speed = GLIDE_SPEED
-		elif asked != Vector3.ZERO:
-			speed = FLY_FAST_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else FLY_SPEED
-		var turn_rate := AIR_TURN_RATE
-		if turning and climbing:
-			turn_rate = CLIMB_TURN_RATE
-			speed *= CLIMB_TURN_SLOW
-		if asked != Vector3.ZERO:
-			_turn_toward(asked, turn_rate * delta)
-		wanted = -global_basis.z * speed
-		if climbing:
-			wanted.y = CLIMB_SPEED
-		elif diving:
-			wanted.y = -DIVE_SPEED
-		elif _gliding or turning:
-			wanted.y = -GLIDE_SINK
-		# Subindo e parado no ar (sem WASD, mesmo descendo com Ctrl) ele usa a batida forte.
-		var hovering := not _gliding and asked == Vector3.ZERO
-		if climbing or hovering:
-			next_state = State.CLIMB
-		elif not (_gliding or turning):
-			next_state = State.FLY
-	elif over_sea:
-		# Solto em cima do mar: volta batendo as asas para casa, que fica em terra.
-		var to_home := _home - global_position
-		to_home.y = 0.0
-		wanted = to_home.normalized() * FLY_SPEED
-		next_state = State.FLY
+		next_state = _glide(delta) if _gliding else _flap(delta, climbing, diving)
 	else:
-		wanted.y = -DIVE_SPEED * 0.5
-	_velocity = _velocity.move_toward(wanted, AIR_ACCEL * FLY_SPEED * delta)
+		var wanted := Vector3.ZERO
+		if over_sea:
+			# Solto em cima do mar: volta batendo as asas para casa, que fica em terra.
+			var to_home := _home - global_position
+			to_home.y = 0.0
+			wanted = to_home.normalized() * _value("qq_fly")
+			next_state = State.FLY
+		else:
+			wanted.y = -_value("qq_dive") * 0.5
+		_velocity = _velocity.move_toward(wanted, AIR_ACCEL * _value("qq_fly") * delta)
 	var next := global_position + _velocity * delta
+	if next.y < floor_height and _gliding:
+		# Rente ao mar o planeio não desce mais: sem isso ele ganharia velocidade sem fim.
+		_glide_pitch = maxf(_glide_pitch, 0.0)
 	next.y = maxf(next.y, floor_height)
 	global_position = next
 	var flat := Vector3(_velocity.x, 0.0, _velocity.z)
 	if _rider == null and flat.length() > 1.0:
-		_turn_toward(flat, AIR_TURN_RATE * delta)
+		_turn_toward(flat, _angle("qq_air_turn") * delta)
 	if not over_sea and _velocity.y <= 0.0 and global_position.y - ground < LAND_HEIGHT:
 		global_position.y = ground
 		_velocity.y = 0.0
 		_gliding = false
+		_air_speed = 0.0
+		_vertical_speed = 0.0
 		_set_state(State.LAND)
 	else:
 		_set_state(next_state)
+
+
+## Voo batendo as asas: a velocidade para a frente e a vertical mudam aos poucos. Devolve o
+## estado da animação.
+func _flap(delta: float, climbing: bool, diving: bool) -> State:
+	var asked := _ride_direction()
+	var turning := asked != Vector3.ZERO and (-global_basis.z).angle_to(asked) > _angle("qq_turn_angle")
+	var target := 0.0
+	if asked != Vector3.ZERO:
+		target = _value("qq_fly_fast") if Input.is_physical_key_pressed(KEY_SHIFT) else _value("qq_fly")
+	var turn_rate := _angle("qq_air_turn")
+	if turning and climbing:
+		turn_rate = _angle("qq_climb_turn")
+		target *= _value("qq_climb_turn_slow")
+	if asked != Vector3.ZERO:
+		_turn_toward(asked, turn_rate * delta)
+	var accel := _value("qq_flap_accel") if target > _air_speed else _value("qq_flap_brake")
+	_air_speed = minf(move_toward(_air_speed, target, accel * delta), _value("qq_max_speed"))
+	var vertical_target := 0.0
+	if climbing:
+		vertical_target = _value("qq_climb")
+	elif diving:
+		vertical_target = -_value("qq_dive")
+	elif turning:
+		vertical_target = -_value("qq_turn_sink")
+	_vertical_speed = move_toward(_vertical_speed, vertical_target, _value("qq_vertical_accel") * delta)
+	_velocity = -global_basis.z * _air_speed + Vector3.UP * _vertical_speed
+	# Devagar, subindo ou parado no ar (sem WASD, mesmo descendo com Ctrl), ele usa a batida
+	# forte. Rápido ele sobe batendo as asas normalmente.
+	if (climbing or asked == Vector3.ZERO) and _air_speed < _value("qq_climb_anim_speed"):
+		return State.CLIMB
+	return State.GLIDE if turning else State.FLY
+
+
+## Planeio com sustentação: o bico define o ângulo da trajetória e a gravidade troca altura por
+## velocidade ao longo dela, com arrasto. Lento demais, o bico cai sozinho (estol).
+func _glide(delta: float) -> State:
+	var pitch_target := _angle("qq_glide_trim")
+	if _stalled():
+		pitch_target = _angle("qq_stall_pitch")
+	elif Input.is_physical_key_pressed(KEY_SPACE):
+		pitch_target = _angle("qq_glide_up")
+	elif Input.is_physical_key_pressed(KEY_CTRL):
+		pitch_target = _angle("qq_glide_down")
+	_glide_pitch = move_toward(_glide_pitch, pitch_target, _angle("qq_glide_pitch_rate") * delta)
+	var along := -_value("qq_gravity") * sin(_glide_pitch) - _value("qq_drag") * _air_speed * _air_speed
+	_air_speed = clampf(_air_speed + along * delta, 0.0, _value("qq_max_speed"))
+	var asked := _ride_direction()
+	if asked != Vector3.ZERO:
+		_turn_toward(asked, _angle("qq_air_turn") * delta)
+	_velocity = (-global_basis.z * cos(_glide_pitch) + Vector3.UP * sin(_glide_pitch)) * _air_speed
+	return State.GLIDE
+
+
+func _stalled() -> bool:
+	return _gliding and _air_speed < _value("qq_stall_speed")
+
+
+## Troca entre bater as asas e planar mantendo o movimento que ele já tem.
+func _set_gliding(on: bool) -> void:
+	_gliding = on
+	var flat_speed := Vector2(_velocity.x, _velocity.z).length()
+	if on:
+		_air_speed = _velocity.length()
+		_glide_pitch = atan2(_velocity.y, flat_speed)
+	else:
+		_air_speed = flat_speed
+		_vertical_speed = _velocity.y
 
 
 ## No ar o corpo empina na subida, abaixa na descida e deita para dentro da curva. No chão,
@@ -380,11 +431,11 @@ func _update_tilt(delta: float) -> void:
 	if state in [State.FLY, State.CLIMB, State.GLIDE]:
 		if state != State.CLIMB:
 			var flat_speed := Vector2(_velocity.x, _velocity.z).length()
-			pitch = clampf(atan2(_velocity.y, maxf(flat_speed, PITCH_MIN_SPEED)), -MAX_PITCH, MAX_PITCH)
+			pitch = clampf(atan2(_velocity.y, maxf(flat_speed, PITCH_MIN_SPEED)), -_angle("qq_max_pitch"), _angle("qq_max_pitch"))
 		var turn_rate := angle_difference(_last_yaw, rotation.y) / delta
-		bank = clampf(turn_rate * BANK_PER_TURN, -MAX_BANK, MAX_BANK)
+		bank = clampf(turn_rate * _value("qq_bank_per_turn"), -_angle("qq_max_bank"), _angle("qq_max_bank"))
 	_last_yaw = rotation.y
-	var weight := minf(TILT_SMOOTH * delta, 1.0)
+	var weight := minf(_value("qq_tilt_smooth") * delta, 1.0)
 	_tilt.rotation.x = lerpf(_tilt.rotation.x, pitch, weight)
 	_tilt.rotation.z = lerpf(_tilt.rotation.z, bank, weight)
 
@@ -414,8 +465,10 @@ func _set_state(next: State) -> void:
 func _on_animation_finished(animation_name: StringName) -> void:
 	match animation_name:
 		ANIMATIONS[State.TAKE_OFF]:
-			_climb_time = TAKE_OFF_CLIMB_TIME
-			_velocity.y = CLIMB_SPEED
+			_climb_time = _value("qq_takeoff_climb")
+			_velocity.y = _value("qq_climb")
+			_air_speed = 0.0
+			_vertical_speed = _value("qq_climb")
 			_set_state(State.CLIMB)
 		ANIMATIONS[State.LAND]:
 			_set_state(State.IDLE)
@@ -429,12 +482,18 @@ func _update_prompt() -> void:
 				text = "Espaço  decolar      Shift  correr      E  descer"
 			State.FLY, State.CLIMB, State.GLIDE:
 				if _gliding:
-					text = "WASD  virar      Espaço  bater as asas      Ctrl  mergulhar      Q  parar de planar      E  saltar"
+					text = "WASD  virar      Espaço  empinar      Ctrl  mergulhar      Q  bater as asas      E  saltar"
 				else:
 					text = "Espaço  subir      Ctrl  descer      Shift  voar rápido      Q  planar      E  saltar"
+				text += "\n%d km/h   %+.1f m/s na vertical" % [roundi(_velocity.length() * 3.6), _velocity.y]
+				if _stalled():
+					text += "   SEM SUSTENTAÇÃO: o bico cai até ganhar velocidade"
 			State.TAKE_OFF, State.LAND:
 				text = "E  descer"
 	elif _can_mount():
 		text = "E  montar no quero-quero"
 	_prompt.text = text
+	# Sem sustentação o aviso fica laranja, para chamar atenção.
+	_prompt.add_theme_color_override("font_color",
+			Color(1.0, 0.68, 0.35) if _stalled() else Color(1.0, 1.0, 1.0))
 	_prompt_box.visible = not text.is_empty()

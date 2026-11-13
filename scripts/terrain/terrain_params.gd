@@ -437,6 +437,67 @@ static func schema() -> Array[Dictionary]:
 		_num(g, "camera_smooth", "Suavização", 12, 1, 30, 1, l),
 		_num(g, "camera_far", "Alcance de desenho", 3000, 500, 8000, 100, l),
 	])
+	# Aba Quero-quero do menu (scripts/mobs/quero_quero.gd lê a cada frame). Ângulos em graus.
+	g = "Quero-quero/Tamanho e montaria"
+	list.append_array([
+		_num(g, "qq_scale", "Tamanho (escala)", 6, 1, 15, 0.5, l),
+		_num(g, "qq_rider_lift", "Altura do assento", 2, 0, 6, 0.1, l),
+		_num(g, "qq_mount_distance", "Distância para montar", 7, 2, 25, 0.5, l),
+		_num(g, "qq_dismount_side", "Distância ao descer", 4.5, 1, 15, 0.5, l),
+	])
+	g = "Quero-quero/Solto"
+	list.append_array([
+		_num(g, "qq_wild_walk", "Velocidade do passeio", 1.8, 0.5, 8, 0.1, l),
+		_num(g, "qq_calm_distance", "Para com o jogador a", 12, 0, 50, 1, l),
+		_num(g, "qq_wander_radius", "Raio do passeio", 20, 2, 100, 1, l),
+	])
+	g = "Quero-quero/No chão"
+	list.append_array([
+		_num(g, "qq_walk", "Velocidade andando", 3.6, 0.5, 20, 0.1, l),
+		_num(g, "qq_run", "Correndo (Shift)", 8, 1, 40, 0.5, l),
+		_num(g, "qq_ground_accel", "Aceleração", 8, 1, 50, 1, l),
+		_num(g, "qq_ground_turn", "Rapidez da virada", 6, 1, 20, 0.5, l),
+		_num(g, "qq_land_brake", "Freio no pouso", 30, 5, 100, 1, l),
+	])
+	g = "Quero-quero/Voo batendo as asas"
+	list.append_array([
+		_num(g, "qq_fly", "Velocidade", 14, 2, 80, 1, l),
+		_num(g, "qq_fly_fast", "Rápida (Shift)", 45, 5, 150, 1, l),
+		_num(g, "qq_max_speed", "Máxima no ar", 60, 10, 200, 1, l),
+		_num(g, "qq_flap_accel", "Aceleração", 6, 0.5, 40, 0.5, l),
+		_num(g, "qq_flap_brake", "Freio", 7, 0.5, 40, 0.5, l),
+		_num(g, "qq_climb", "Subida", 6, 1, 40, 0.5, l),
+		_num(g, "qq_dive", "Descida", 10, 1, 60, 0.5, l),
+		_num(g, "qq_vertical_accel", "Aceleração vertical", 12, 1, 80, 1, l),
+		_num(g, "qq_takeoff_climb", "Subida após decolar (s)", 1, 0, 5, 0.1, l),
+		_num(g, "qq_climb_anim_speed", "Anim. subindo até (m/s)", 10, 0, 80, 1, l),
+	])
+	g = "Quero-quero/Curvas"
+	list.append_array([
+		_num(g, "qq_air_turn", "Giro sem subir (°/s)", 50, 5, 360, 5, l),
+		_num(g, "qq_climb_turn", "Giro subindo (°/s)", 100, 5, 360, 5, l),
+		_num(g, "qq_climb_turn_slow", "Fração da velocidade", 0.5, 0.1, 1, 0.05, l),
+		_num(g, "qq_turn_sink", "Descida na curva", 1.5, 0, 15, 0.5, l),
+		_num(g, "qq_turn_angle", "Ângulo que vira curva (°)", 20, 1, 90, 1, l),
+	])
+	g = "Quero-quero/Planeio"
+	list.append_array([
+		_num(g, "qq_gravity", "Gravidade", 9.8, 1, 30, 0.1, l),
+		_num(g, "qq_drag", "Arrasto do ar", 0.0016, 0.0002, 0.01, 0.0001, l),
+		_num(g, "qq_glide_trim", "Bico sem tecla (°)", -5, -30, 10, 1, l),
+		_num(g, "qq_glide_up", "Bico empinando (°)", 25, 0, 70, 1, l),
+		_num(g, "qq_glide_down", "Bico mergulhando (°)", -35, -80, 0, 1, l),
+		_num(g, "qq_glide_pitch_rate", "Giro do bico (°/s)", 45, 5, 180, 5, l),
+		_num(g, "qq_stall_speed", "Velocidade de estol", 7, 0, 40, 0.5, l),
+		_num(g, "qq_stall_pitch", "Bico no estol (°)", -30, -80, 0, 1, l),
+	])
+	g = "Quero-quero/Inclinação do corpo"
+	list.append_array([
+		_num(g, "qq_max_pitch", "Máxima de frente (°)", 35, 0, 80, 1, l),
+		_num(g, "qq_max_bank", "Máxima na curva (°)", 35, 0, 80, 1, l),
+		_num(g, "qq_bank_per_turn", "Inclinação por giro", 0.5, 0, 2, 0.05, l),
+		_num(g, "qq_tilt_smooth", "Suavidade", 3, 0.5, 20, 0.5, l),
+	])
 	g = "Depuração"
 	list.append_array([
 		_flag(g, "debug_chunks", "Contorno dos chunks", false, v),

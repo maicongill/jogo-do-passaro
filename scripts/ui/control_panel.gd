@@ -1,7 +1,7 @@
 class_name ControlPanel
 extends CanvasLayer
-## Menu lateral. Os controles são montados a partir de TerrainParams.schema(), em duas abas:
-## terreno e vegetação. Tab esconde o menu.
+## Menu lateral. Os controles são montados a partir de TerrainParams.schema(), em três abas:
+## terreno, vegetação e quero-quero. Tab esconde o menu.
 
 const WIDTH := 372.0
 const FONT_SIZE := 13
@@ -25,6 +25,8 @@ const BIG_MAP_MAX_UNITS := 96.0
 const ARROW_SHAPE := [Vector2(0, -8), Vector2(6, 7), Vector2(0, 3), Vector2(-6, 7)]
 ## Grupo do schema que vai para a aba Vegetação, com os submenus virando seções.
 const VEGETATION_GROUP := "Vegetação e rochas"
+## Grupo do schema que vai para a aba Quero-quero.
+const BIRD_GROUP := "Quero-quero"
 
 var params: TerrainParams
 var manager: ChunkManager
@@ -124,6 +126,7 @@ func _build() -> void:
 	var tab_group := ButtonGroup.new()
 	var terrain_list := _add_tab(column, tabs, tab_group, "Terreno")
 	var vegetation_list := _add_tab(column, tabs, tab_group, "Vegetação")
+	var bird_list := _add_tab(column, tabs, tab_group, "Quero-quero")
 	tabs.get_child(0).button_pressed = true
 
 	for entry: Dictionary in TerrainParams.schema():
@@ -132,6 +135,9 @@ func _build() -> void:
 		if group.begins_with(VEGETATION_GROUP + "/"):
 			list = vegetation_list
 			group = group.trim_prefix(VEGETATION_GROUP + "/")
+		elif group.begins_with(BIRD_GROUP + "/"):
+			list = bird_list
+			group = group.trim_prefix(BIRD_GROUP + "/")
 		var section := _section_for(list, group)
 		if entry.has("options"):
 			_add_option(section, entry)

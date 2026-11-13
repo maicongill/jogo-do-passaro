@@ -45,7 +45,7 @@ func _ready() -> void:
 func _spawn_bird() -> void:
 	var bird := QueroQuero.new()
 	bird.name = "QueroQuero"
-	bird.setup(_manager, _player, _rig)
+	bird.setup(_manager, _player, _rig, params)
 	var world := _manager.world
 	var spawn := world.find_spawn()
 	var point := Vector2.INF

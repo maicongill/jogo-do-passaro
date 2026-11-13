@@ -529,7 +529,7 @@ Arquivos: `scripts/mobs/quero_quero.gd` e `shaders/quero_quero.gdshader`. Um só
 `scripts/terrain_demo.gd` em terra firme a 12 m do início do jogador.
 
 - **Tamanho:** o modelo (`models/quero_quero_anime.glb`) entra 6 vezes maior, com uns 6 m de
-  altura, para o jogador caber nas costas.
+  altura, para o jogador caber nas costas. O tamanho muda na hora pelo menu.
 - **Sem física:** o chão vem de `ChunkManager.height_at`. Ele não entra no mar nem passa para um
   chunk que ainda não carregou.
 - **Solto:**
@@ -544,11 +544,19 @@ Arquivos: `scripts/mobs/quero_quero.gd` e `shaders/quero_quero.gdshader`. Um só
 - **No chão:** WASD anda na direção da câmera a 3,6 m/s, Shift corre a 8 m/s e Espaço decola.
   A velocidade da animação de andar acompanha a do movimento, para o pé não escorregar.
 - **No ar, batendo as asas:**
-  - WASD voa a 14 m/s e Shift a 26 m/s;
+  - WASD voa a 14 m/s e Shift a 45 m/s, e nada passa de 60 m/s;
+  - a velocidade cresce e cai aos poucos, e a subida e a descida também;
   - Espaço sobe e Ctrl desce;
-  - sem tecla ele fica parado no ar.
-- **Modo planar (Q):** ele segue sempre em frente a 18 m/s, descendo devagar. WASD vira, Espaço
-  bate as asas para subir e Ctrl mergulha. O modo desliga ao pousar e ao descer do pássaro.
+  - sem tecla ele freia até ficar parado no ar.
+- **Modo planar (Q), com sustentação simulada:**
+  - o bico define o ângulo da trajetória, e a gravidade troca altura por velocidade ao longo
+    dela, com arrasto que cresce com o quadrado da velocidade;
+  - sem tecla o bico fica 5° para baixo e ele plana a uns 23 m/s;
+  - Espaço empina (até 25°): sobe perdendo velocidade; Ctrl mergulha (até -35°): desce ganhando;
+  - abaixo de 7 m/s ele perde a sustentação e o bico cai sozinho até ganhar velocidade;
+  - ao entrar e sair do planeio ele mantém a velocidade e o ângulo que tinha;
+  - rente ao mar ele não mergulha mais;
+  - o modo desliga ao pousar e ao descer do pássaro.
 - **Curvas:**
   - são arcos: o giro tem limite por segundo e ele voa para onde o bico aponta;
   - virando sem subir, ele plana na curva (cerca de 50°/s);
@@ -558,19 +566,26 @@ Arquivos: `scripts/mobs/quero_quero.gd` e `shaders/quero_quero.gdshader`. Um só
 - **Animações:**
   - `parado` e `andando` no chão; `decolando` e `pousando` nas passagens;
   - `voando` para a frente;
-  - `subindo` ao subir, parado no ar e descendo sem sair do lugar;
+  - `subindo` ao subir, parado no ar e descendo sem sair do lugar, só devagar (até 10 m/s);
+    rápido ele sobe e freia com o `voando`;
   - `planando` no modo planar e nas curvas sem subir;
   - as de laço são ligadas por código;
   - as transições seguem o LEIAME: 0 saindo de `decolando` (que emenda direto em `subindo`) e
     de `pousando`, e 0,3 s entre as animações do voo.
 - **Inclinação no voo:** só o modelo gira, em volta da altura do corpo.
-  - Empina até 25° na subida e abaixa na descida (fora do `subindo`, que já empina).
+  - Empina até 35° na subida e abaixa na descida (fora do `subindo`, que já empina).
   - Deita até 35° para dentro da curva.
   - Volta reto no chão, ao decolar e ao pousar.
 - **Visual:** shader toon com a rampa de cada cor do Blender, AO da cor por vértice e a sombra
   das nuvens. Tem contorno, como personagem.
 - **Teclas na tela:** um aviso no pé da tela mostra as teclas de cada momento; a legenda do menu
-  ganhou E e Q, e as informações mostram "montado".
+  ganhou E e Q, e as informações mostram "montado". No ar o aviso mostra a velocidade em km/h e a
+  vertical, e sem sustentação ele avisa em laranja.
+- **Menu:** aba Quero-quero, com 39 parâmetros em sete seções (tamanho e montaria, solto, no chão,
+  voo batendo as asas, curvas, planeio e inclinação do corpo). Ficam em
+  `scripts/terrain/terrain_params.gd` com chaves `qq_*`, são lidos a cada frame e entram em
+  Padrões, Salvar e Carregar. Ângulos e giros em graus. No script ficam só os valores que vêm do
+  modelo e das animações.
 
 ## Registro
 
@@ -579,3 +594,10 @@ Arquivos: `scripts/mobs/quero_quero.gd` e `shaders/quero_quero.gdshader`. Um só
 - Quero-quero montável com as sete animações: passeio solto, montar e descer, andar, decolar,
   voar, subir, pairar, planar (Q), curvas em arco, inclinação do corpo e do jogador, e pouso.
 - A decolagem passa direto para `subindo`, sem o salto de antes pelo `voando`.
+
+### 2026-11-13
+
+- Voo com aceleração gradual e velocidade máxima (60 m/s), e planeio com sustentação: empinar,
+  mergulhar e perder a sustentação.
+- Subindo rápido ele usa o `voando`; o `subindo` fica para quando está devagar.
+- Aba Quero-quero no menu com todos os parâmetros do pássaro.
