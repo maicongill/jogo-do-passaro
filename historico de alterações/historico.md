@@ -541,6 +541,25 @@ e `models/quero_quero_anime.glb`. A descrição completa está no `LEIAME.md` da
   continuam exatas, e as misturas do jogo foram conferidas sem membros cruzando o corpo.
 - **Esqueleto:** 95 ossos.
 
+### Lobo-guará: esqueleto e quatro animações
+
+Arquivos: `fontes/lobo_guara_anime/` (scripts `lobo_guara_rig.py`, `lobo_guara_anim.py`,
+`lobo_guara_clips.py`, `lobo_guara_animar.py` e `lobo_guara_export.py`) e
+`models/lobo_guara_anime.glb`. A descrição completa está no `LEIAME.md` da pasta. O modelo
+(`lobo_guara_anime.py`) é da sessão Design e ainda não tinha sido exportado.
+
+- **Referências:** o vídeo do canal Animal TV (youtube `9chRMO_JcXU`) e, para o galope, um ciclo de
+  corrida de cachorro (youtube `xNdxbfbl4RA`), analisados em `referencias/animacao_lobo_guara.md`.
+- **Animações:** `parado`, `andando` (andadura, com as patas do mesmo lado juntas), `correndo`
+  (galope, com a coluna esticando e juntando) e `pulando` (bote, que começa e termina no
+  `parado`). Todas a 30 qps e sem deslocamento.
+- **Esqueleto:** 30 ossos.
+  - Coluna em quatro ossos ao longo do dorso, para as costas dobrarem sem pico nem vale.
+  - Pernas de canídeo com IK, com o cotovelo dobrando para trás e o joelho para a frente.
+  - O alvo de cada perna nunca passa de 97% do comprimento, para a junta não virar.
+- **12 princípios:** todas as animações foram revisadas por eles: antecipação, peso e impacto,
+  continuidade, ação secundária, arcos e silhuetas pela câmera do jogo.
+
 ## Registro
 
 ### 2026-11-11
@@ -563,6 +582,13 @@ e `models/quero_quero_anime.glb`. A descrição completa está no `LEIAME.md` da
   no voo, na subida, no planeio e no pouso, e curvas contínuas entre as chaves.
 - LEIAME com a seção "Como a asa se move" e a dica de trocar entre `voando` e `subindo` no mesmo
   ponto da batida.
+
+### 2026-11-17
+
+- Lobo-guará com esqueleto e as animações parado, andando, correndo e pulando, exportado para
+  `models/lobo_guara_anime.glb`.
+- Revisão pelos 12 princípios da animação no lobo-guará e no quero-quero. O quero-quero agacha
+  mais fundo e segura antes de decolar, e afunda e assenta ao pousar.
 
 # Sessão Mob Passivo
 

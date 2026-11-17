@@ -95,7 +95,7 @@ def andando(t):
         pos, pitch, curl = foot_cycle((ph + off) % 1.0, rest)
         P["feet"][s].update(pos=pos, pitch=pitch, curl=curl)
     w = 2 * math.pi * ph
-    P["root"] = Vector((0.006 * math.sin(w), 0, -WALK_CROUCH + 0.007 * math.cos(2 * w)))
+    P["root"] = Vector((0.006 * math.sin(w), 0, -WALK_CROUCH + 0.01 * math.cos(2 * w)))   # peso no apoio
     P["pitch"] = -4 + 1.2 * math.cos(2 * w)
     P["roll"] = 1.5 * math.sin(w)
     # cabeça quase parada: o pescoço compensa o sobe e desce do corpo
@@ -261,10 +261,11 @@ def decolando(t):
     # corpo: agacha, empurra para a frente e, já no ar, empina até a pose da subida
     stand_root_z = P["root"].z
     end = subindo(0.0)
-    z = ease([(0.0, stand_root_z), (0.15, 0.0), (0.45, -0.075), (0.55, -0.08), (0.72, 0.03),
+    # antecipação: agacha mais fundo e segura um instante com as asas no alto antes do empurrão
+    z = ease([(0.0, stand_root_z), (0.15, 0.0), (0.42, -0.105), (0.55, -0.115), (0.72, 0.03),
               (0.95, 0.20), (TAKEOFF_T, end["root"].z)], t)
     P["root"] = Vector((0, 0, z))
-    P["pitch"] = ease([(0, P["pitch"]), (0.15, 0), (0.45, -16), (0.7, -22), (1.0, 8), (TAKEOFF_T, end["pitch"])], t)
+    P["pitch"] = ease([(0, P["pitch"]), (0.15, 0), (0.45, -20), (0.7, -24), (1.0, 8), (TAKEOFF_T, end["pitch"])], t)
     # pescoço: do parado até reto e em pé como na subida (a base desfaz a inclinação do corpo)
     k = smooth((t - 0.2) / 0.9)
     P["neck"] = [lerp(P["neck"][0], -P["pitch"], k), lerp(P["neck"][1], 0.0, k), lerp(P["neck"][2], 0.0, k)]
@@ -305,10 +306,11 @@ def pousando(t):
     P = voando(0.0)
     start = voando(0.0)
     stand = parado(0.0)
-    z = ease([(0.0, start["root"].z), (0.3, 0.16), (TOUCH, 0.0), (0.72, -0.05), (1.0, 0.0),
-              (LAND_T, stand["root"].z)], t)
+    # impacto: afunda ao pisar, passa um pouco do ponto ao se erguer e assenta
+    z = ease([(0.0, start["root"].z), (0.3, 0.16), (TOUCH, 0.0), (0.72, -0.09), (0.92, 0.012),
+              (1.08, -0.004), (LAND_T, stand["root"].z)], t)
     P["root"] = Vector((0, 0, z))
-    P["pitch"] = ease([(0.0, start["pitch"]), (0.4, 8), (TOUCH, 4), (0.75, -8), (LAND_T, stand["pitch"])], t)
+    P["pitch"] = ease([(0.0, start["pitch"]), (0.4, 8), (TOUCH, 4), (0.74, -12), (0.95, 2), (LAND_T, stand["pitch"])], t)
     k = smooth((t - 0.25) / 0.6)
     P["neck"] = [lerp(a, b, k) for a, b in zip(start["neck"], stand["neck"])]
     P["crest"] = ease([(0, start["crest"]), (0.6, -6), (0.75, 6), (0.9, -2), (LAND_T, 0)], t)

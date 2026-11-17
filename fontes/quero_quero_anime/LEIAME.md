@@ -61,11 +61,11 @@ verdade; a referência quadro a quadro está em `referencias/animacao_quero_quer
 |---|---|---|---|
 | `parado` | 4,0 s | sim | Respira, vira a cabeça em sacadas (vira rápido e segura), inclina a cabeça para olhar de lado; a crista atrasa quando a cabeça mexe. |
 | `andando` | 1,0 s | sim | Dois passos lentos e firmes. O pé sai com os dedos fechados e para trás, a junta dobra para trás e os dedos só abrem antes de pisar. A cabeça fica quase parada. |
-| `decolando` | 1,33 s | não | Agacha, solta as asas e ergue as duas bem alto mostrando o branco de baixo, bate forte enquanto as pernas empurram e sobe. Já no ar, empina o corpo, endireita o pescoço e encolhe as patas embaixo da barriga: termina na pose do `subindo`. |
+| `decolando` | 1,33 s | não | Agacha fundo e segura um instante com as asas erguidas bem alto, mostrando o branco de baixo (antecipação). Bate forte enquanto as pernas empurram e sobe. Já no ar, empina o corpo, endireita o pescoço e encolhe as patas embaixo da barriga: termina na pose do `subindo`. |
 | `voando` | 0,4 s | sim | Uma batida funda (2,5 por segundo). Na descida a asa vai esticada; na subida a mão dobra para trás e as penas fecham um pouco. Pernas no voo (veja abaixo), cabeça estável. |
 | `subindo` | 0,4 s | sim | Ganha altitude como um pássaro subindo: corpo bem inclinado para cima, cauda pendurada, pescoço reto e em pé com a cabeça alinhada (bico na horizontal), patas encolhidas embaixo da parte de trás da barriga com os dedos fechados. As batidas são fortes como no fim da decolagem: a asa sobe bem alto e desce mais que no `voando`, e a mão dobra mais na subida. |
 | `planando` | 2,0 s | sim | Asas abertas com as pontas um pouco caídas, balançando devagar; a cabeça segura o horizonte. Pernas no voo, um pouco mais rentes à cauda. |
-| `pousando` | 1,3 s | não | Empina o corpo, abre as asas para a frente para frear, dá uma batida curta, estica as pernas para a frente, pisa, ergue as asas um instante (como o quero-quero faz) e fecha. |
+| `pousando` | 1,3 s | não | Empina o corpo, abre as asas para a frente para frear, dá uma batida curta e estica as pernas para a frente. Pisa e afunda com o impacto, passa um pouco do ponto ao se erguer e assenta. Ergue as asas um instante (como o quero-quero faz) e fecha. |
 
 - **Laço:** os nomes não terminam em `loop`, então a Godot importa todas sem laço. Ligue
   `loop_mode = Animation.LOOP_LINEAR` em `parado`, `andando`, `voando`, `subindo` e `planando`, nas opções
