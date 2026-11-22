@@ -477,6 +477,28 @@ Arquivos: `scripts/terrain/chunk_manager.gd`, `scripts/terrain/terrain_chunk.gd`
 - Resultado com 1793 chunks: a passada caiu de cerca de 7,6 ms num frame só para no máximo
   cerca de 2 ms por frame. O p99 do frame andando caiu de 10 para 8 ms.
 
+### Borda de chunk sem pico
+
+Arquivo: `scripts/terrain/chunk_manager.gd`.
+
+- Ao cruzar a borda de um chunk, a lista do que carregar lê do menu as distâncias do detalhe do
+  chão uma vez só, não mais uma vez para cada chunk do raio.
+- O ChunkManager guarda quais chunks têm colisão (até 3x3 em volta do jogador) e liga ou desliga
+  só esses, sem passar por todos os chunks carregados.
+- Resultado com 1793 chunks, andando: a lista caiu de 15,6 para 5 ms, e o pior frame, de 23
+  para 9,6 ms.
+
+### Primeira torre sem pico
+
+Arquivo: `scripts/structures/structure_manager.gd`.
+
+- A física monta a busca da colisão por malha da torre (cerca de 19 mil triângulos) na primeira
+  vez que a forma entra num corpo da cena. Antes isso caía no frame em que a primeira torre
+  aparecia.
+- Agora um corpo de passagem com a forma entra e sai da cena logo que a torre é montada, no começo
+  do mundo, enquanto os chunks ainda carregam.
+- Resultado: a primeira torre entra em 0,02 ms em vez de 23 ms.
+
 ## Registro
 
 ### 2026-11-10
@@ -491,6 +513,11 @@ Arquivos: `scripts/terrain/chunk_manager.gd`, `scripts/terrain/terrain_chunk.gd`
 
 - Chão distante com cores lisas (aprovado pelo usuário).
 - Passada de distâncias sem picos (aprovada pelo usuário).
+
+### 2026-11-17
+
+- Borda de chunk sem pico (aprovada pelo usuário).
+- Primeira torre sem pico (aprovada pelo usuário).
 
 ---
 

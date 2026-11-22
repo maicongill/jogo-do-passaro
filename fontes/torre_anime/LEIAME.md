@@ -22,9 +22,11 @@ Total: 18 932 triângulos. Todos os nós já estão posicionados; instancie a ce
   torre não flutuar em terreno inclinado.
 - **Interior:** é oco e dá para entrar pela porta. O chão de dentro fica na altura da soleira.
 - **Normais:** são planas, uma por face. O shader não deve suavizar.
-- **`COLOR`:** é o AO por face multiplicado por um tom leve por bloco (de 0,86 a 1,04). Assim,
-  blocos vizinhos na mesma parede não ficam iguais. As faces de dentro da torre recebem ×0,55,
-  para a porta e o desabamento lerem como um vão escuro. O shader toon deve multiplicar a cor por
+- **`COLOR`:** é o AO por face, esticado de 0,5 a 1, multiplicado por um tom leve por bloco
+  (de 0,86 a 1,04). O AO da torre sai bem mais forte que o das pedras, por causa dos blocos
+  encostados, e o esticamento evita que ela fique mais escura que o resto do mundo. O tom faz
+  blocos vizinhos na mesma parede não ficarem iguais. Depois disso, as faces de dentro da torre
+  recebem ×0,4, para a porta e o desabamento lerem como um vão escuro. O shader toon deve multiplicar a cor por
   ela.
 - **Sem UV e sem textura.** A cor vem toda do material.
 - **Materiais de importação:** `Pedra` (cinza quente) e `Musgo` (verde). O musgo fica nas faces de
@@ -72,6 +74,8 @@ blender -b torre_anime.blend --python torre_export.py
 
 ## No jogo
 
+- **Escala:** no jogo a torre fica `tower_scale` vezes maior que no Blender (padrão 2, ou seja,
+  20 m de altura). Os raios abaixo são da escala 1 e crescem junto.
 - **Onde nasce:** `scripts/structures/structure_sites.gd` sorteia uma torre por região de
   `tower_spacing` metros, com chance `tower_chance`. O lugar precisa ser terra firme, longe de rio
   e lago (30 m) e quase plano, com desnível de até `tower_max_drop` num raio de 13 m. Os
@@ -80,7 +84,6 @@ blender -b torre_anime.blend --python torre_export.py
   suave ao relevo em mais 10 m. Ele também não põe árvore nem pedra num raio de 14 m e tira a
   grama de dentro da torre.
 - **Desenho:** `scripts/structures/structure_manager.gd` junta Torre, Muralha e Escombros numa
-  malha só. A cor do material vai na cor por vértice, vezes o AO esticado de 0,5 a 1 (o AO da
-  torre é mais forte que o das pedras). Usa o `prop_toon` com `silhouette_only`, que faz o
+  malha só. A cor do material vai na cor por vértice, vezes a `COLOR`. Usa o `prop_toon` com `silhouette_only`, que faz o
   contorno desenhar só a silhueta, sem uma linha em cada bloco. A colisão é a própria malha,
   então dá para subir a escada e entrar.

@@ -219,6 +219,28 @@ func _dismount() -> void:
 	_wander_wait = 3.0
 
 
+## Para o save do mundo (WorldSession). Voando, o pássaro volta pousado no chão embaixo de onde
+## estava.
+func save_state() -> Dictionary:
+	return {"position": global_position, "yaw": rotation.y, "ridden": _rider != null}
+
+
+## Chamar depois de entrar na árvore (o assento vem do `_ready`).
+func load_state(data: Dictionary) -> void:
+	global_position = data.position
+	rotation.y = data.yaw
+	_velocity = Vector3.ZERO
+	_air_speed = 0.0
+	_vertical_speed = 0.0
+	_gliding = false
+	_set_state(State.IDLE)
+	_home = global_position
+	_wander_target = global_position
+	reset_physics_interpolation()
+	if data.ridden:
+		_mount()
+
+
 ## O menu teleporta o jogador: montado, o pássaro vai junto.
 func _on_player_teleported() -> void:
 	if _rider == null:

@@ -1,16 +1,22 @@
 class_name PauseMenu
 extends CanvasLayer
 ## Menu do Esc. Pausa o jogo e mostra duas páginas: a principal (continuar, configurações,
-## salvar, modo desenvolvedor, modo criativo, sair) e a de configurações, com as abas Gráficos, Câmera e
-## Atalhos. Esc volta uma página; na principal, fecha o menu.
+## salvar o mundo, voltar aos mundos, modo desenvolvedor, modo criativo, sair) e a de
+## configurações, com as abas Gráficos, Câmera e Atalhos. Esc volta uma página; na principal,
+## fecha o menu. Também mostra o aviso discreto "Mundo salvo", inclusive no salvamento automático.
 
 const PANEL_WIDTH := 560.0
 const PAGE_HEIGHT := 400.0
 const BUTTON_HEIGHT := 46.0
 const ROW_LABEL_WIDTH := 220.0
+const WORLD_MENU := "res://world_menu.tscn"
+## Aviso "Mundo salvo": quanto fica e quanto leva para sumir, em segundos.
+const SAVED_TIME := 1.6
+const SAVED_FADE := 0.6
 
 var settings: GameSettings
 var params: TerrainParams
+var world: WorldSession
 
 var _overlay := ColorRect.new()
 var _main_page := VBoxContainer.new()
@@ -18,6 +24,8 @@ var _main_buttons := VBoxContainer.new()
 var _quit_confirm := VBoxContainer.new()
 var _settings_page := VBoxContainer.new()
 var _feedback := Label.new()
+var _saved_notice := Label.new()
+var _saved_tween: Tween
 var _settings_feedback := Label.new()
 var _dev_check := CheckButton.new()
 var _creative_check := CheckButton.new()
@@ -40,13 +48,28 @@ var _slider_formats: Dictionary = {}
 var _flash_tweens: Dictionary = {}
 
 
-func setup(game_settings: GameSettings, terrain_params: TerrainParams) -> void:
+func setup(game_settings: GameSettings, terrain_params: TerrainParams,
+		world_session: WorldSession) -> void:
 	settings = game_settings
 	params = terrain_params
+	world = world_session
 	layer = 10
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build()
 	_overlay.visible = false
+	_saved_notice.text = "✓  Mundo salvo"
+	_saved_notice.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_saved_notice.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_saved_notice.offset_left = 16
+	_saved_notice.offset_top = -16
+	_saved_notice.offset_bottom = -16
+	_saved_notice.add_theme_color_override("font_color", UiStyle.ACCENT)
+	_saved_notice.add_theme_constant_override("outline_size", 6)
+	_saved_notice.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+	_saved_notice.add_theme_font_size_override("font_size", UiStyle.FONT_SIZE)
+	_saved_notice.modulate.a = 0.0
+	add_child(_saved_notice)
+	world.saved.connect(_on_world_saved)
 
 
 func is_open() -> bool:
@@ -114,14 +137,16 @@ func _build_main_page(parent: Control) -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 30)
 	_main_page.add_child(title)
-	_main_page.add_child(_dim_label("Esc volta ao jogo", HORIZONTAL_ALIGNMENT_CENTER))
+	_main_page.add_child(_dim_label("%s  ·  Esc volta ao jogo" % world.world_name,
+			HORIZONTAL_ALIGNMENT_CENTER))
 	_main_page.add_child(_spacer(6))
 
 	_main_buttons.add_theme_constant_override("separation", 8)
 	_main_page.add_child(_main_buttons)
 	_main_buttons.add_child(_menu_button("Continuar", close))
 	_main_buttons.add_child(_menu_button("Configurações", _show_settings))
-	_main_buttons.add_child(_menu_button("Salvar o jogo", _save_game))
+	_main_buttons.add_child(_menu_button("Salvar o mundo", _save_world))
+	_main_buttons.add_child(_menu_button("Voltar aos mundos", _back_to_worlds))
 	_main_buttons.add_child(_menu_switch(_dev_check, "Modo desenvolvedor",
 			"Mostra o painel lateral com os parâmetros do mundo", settings.set_dev_mode))
 	_main_buttons.add_child(_menu_switch(_creative_check, "Modo criativo",
@@ -138,10 +163,10 @@ func _build_main_page(parent: Control) -> void:
 	question.add_theme_font_size_override("font_size", 20)
 	_quit_confirm.add_child(question)
 	_quit_confirm.add_child(_dim_label(
-			"As configurações já estão gravadas. O mundo só é salvo se você escolher salvar.",
-			HORIZONTAL_ALIGNMENT_CENTER))
+			"O mundo salva sozinho a cada 2 minutos. Sem salvar, perde o que foi feito desde o "
+			+ "último salvamento.", HORIZONTAL_ALIGNMENT_CENTER))
 	_quit_confirm.add_child(_menu_button("Salvar e sair", func() -> void:
-		params.save_to_disk()
+		world.save()
 		get_tree().quit()))
 	var leave := _menu_button("Sair sem salvar", get_tree().quit)
 	leave.add_theme_stylebox_override("hover", UiStyle.box(UiStyle.DANGER, 8))
@@ -355,9 +380,31 @@ func _cancel_rebind() -> void:
 	_refresh_keys()
 
 
-func _save_game() -> void:
-	params.save_to_disk()
-	_flash(_feedback, "✓  Jogo salvo")
+func _save_world() -> void:
+	world.save()
+	_flash(_feedback, "✓  Mundo salvo")
+
+
+## Salva e volta para a tela de mundos. A pausa sai antes, porque ela vale para a árvore toda e
+## a tela de mundos não a desliga.
+func _back_to_worlds() -> void:
+	world.save()
+	get_tree().paused = false
+	var error := get_tree().change_scene_to_file(WORLD_MENU)
+	assert(error == OK, "Não abriu %s (erro %d)" % [WORLD_MENU, error])
+
+
+## Aviso discreto no canto de baixo à esquerda, por cima do jogo, a cada salvamento. Com o menu
+## aberto o aviso já aparece dentro dele.
+func _on_world_saved() -> void:
+	if is_open():
+		return
+	_saved_notice.modulate.a = 1.0
+	if _saved_tween != null:
+		_saved_tween.kill()
+	_saved_tween = create_tween()
+	_saved_tween.tween_interval(SAVED_TIME)
+	_saved_tween.tween_property(_saved_notice, "modulate:a", 0.0, SAVED_FADE)
 
 
 func _ask_quit() -> void:

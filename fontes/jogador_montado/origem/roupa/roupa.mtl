@@ -1,0 +1,19 @@
+# File produced by Tripo
+
+newmtl tripo_mat_b8232880
+Kd 0.80000001 0.80000001 0.80000001
+Ka 0.00000000 0.00000000 0.00000000
+Ks 0.80000001 0.80000001 0.80000001
+Ke 0.00000000 0.00000000 0.00000000
+Tf 0.00000000 0.00000000 0.00000000
+d 1.00000000
+Ns 25.00000000
+illum 2
+map_Kd roupa_basecolor.jpg
+map_Kn roupa_normal.png
+norm roupa_normal.png
+map_Bump -bm 1.000000 roupa_normal.png
+bump -bm 1.000000 roupa_normal.png
+map_Pr roupa_roughness.jpg
+map_Pm roupa_metallic.jpg
+

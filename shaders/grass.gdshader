@@ -25,7 +25,7 @@ uniform sampler2D cards : filter_linear_mipmap, repeat_disable;
 uniform int variants = 4;
 uniform float alpha_cut : hint_range(0.0, 1.0) = 0.45;
 // A grama encolhe até sumir nos últimos 25% do raio, para a borda não aparecer.
-uniform float grass_radius = 40.0;
+uniform float grass_radius = 60.0;
 // Degradê da folha, como nas referências: base escura e ponta clara puxada para o amarelo.
 // É o contraste que destaca a grama do chão, que tem a mesma cor da raiz. Um par por bioma.
 uniform float base_shade_plains : hint_range(0.0, 1.0) = 0.68;

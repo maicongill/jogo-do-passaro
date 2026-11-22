@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="jogo do passaro"
-run/main_scene="res://terrain_demo.tscn"
+run/main_scene="res://world_menu.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.svg"
 

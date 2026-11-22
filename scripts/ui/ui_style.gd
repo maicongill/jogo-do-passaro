@@ -41,6 +41,15 @@ static func make_theme() -> Theme:
 	# Interruptor solto nas linhas de configuração; quem quiser caixa põe por cima.
 	for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 		theme.set_stylebox(state, "CheckButton", StyleBoxEmpty.new())
+	var field := box(Color(0.08, 0.1, 0.13), 8, Color(1, 1, 1, 0.12))
+	field.set_border_width_all(1)
+	field.content_margin_left = 12
+	theme.set_stylebox("normal", "LineEdit", field)
+	var field_focus := box(Color(0.08, 0.1, 0.13), 8, ACCENT)
+	field_focus.content_margin_left = 12
+	theme.set_stylebox("focus", "LineEdit", field_focus)
+	theme.set_color("caret_color", "LineEdit", ACCENT)
+	theme.set_color("selection_color", "LineEdit", Color(ACCENT, 0.35))
 	var track := box(Color(0.22, 0.25, 0.3), 3)
 	track.set_content_margin_all(3)
 	theme.set_stylebox("slider", "HSlider", track)

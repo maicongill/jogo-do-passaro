@@ -307,6 +307,7 @@ static func schema() -> Array[Dictionary]:
 		_num(g, "pines_mountain", "Pinheiros na montanha", 0.1, 0.0, 0.6, 0.01, w),
 		_num(g, "cactus_desert", "Cactos no deserto", 0.03, 0.0, 0.3, 0.005, w),
 		_num(g, "rocks", "Rochas", 0.03, 0.0, 0.3, 0.005, w),
+		_num(g, "ores", "Minério de ferro", 0.01, 0.0, 0.3, 0.002, w),
 	])
 	g = "Vegetação e rochas/Aparência"
 	list.append_array([
@@ -316,7 +317,7 @@ static func schema() -> Array[Dictionary]:
 	# Variedade: quanto o tamanho de cada objeto pode fugir da escala, para mais ou para menos.
 	g = "Vegetação e rochas/Tamanho de cada objeto"
 	for prop: Array in [["tree", "da árvore"], ["pine", "do pinheiro"], ["cactus", "do cacto"],
-			["rock", "da rocha"]]:
+			["rock", "da rocha"], ["ore", "do minério"]]:
 		list.append_array([
 			_num(g, prop[0] + "_scale", "Escala " + prop[1], 1.0, 0.2, 3.0, 0.05, w),
 			_num(g, prop[0] + "_variety", "Variedade " + prop[1], 0.33, 0.0, 0.9, 0.01, w),
@@ -325,6 +326,9 @@ static func schema() -> Array[Dictionary]:
 	list.append_array([
 		_num(g, "wind_strength", "Força do movimento", 1.0, 0.0, 3.0, 0.05, v),
 		_num(g, "wind_speed", "Velocidade do vento", 1.0, 0.1, 3.0, 0.05, v),
+		# Em fração da altura da árvore: quanto o topo do tronco e a ponta dos galhos andam.
+		_num(g, "trunk_bend", "Balanço do tronco", 0.025, 0.0, 0.1, 0.005, v),
+		_num(g, "branch_sway", "Balanço dos galhos", 0.035, 0.0, 0.15, 0.005, v),
 	])
 	g = "Vegetação e rochas/Distâncias"
 	list.append_array([
@@ -336,7 +340,7 @@ static func schema() -> Array[Dictionary]:
 	g = "Vegetação e rochas/Grama"
 	list.append_array([
 		_flag(g, "grass_on", "Grama", true, v),
-		_num(g, "grass_radius", "Raio em volta do jogador", 40, 15, 90, 5, v),
+		_num(g, "grass_radius", "Raio em volta do jogador", 60, 15, 200, 5, v),
 		_flag(g, "grass_trample_on", "Jogador amassa a grama", true, v),
 		_num(g, "grass_trample_flatten", "Quanto a grama deita", 0.7, 0.0, 1.0, 0.05, v),
 		_num(g, "grass_trample_time", "Segundos para levantar", 3.0, 0.5, 10.0, 0.1, v),
@@ -362,7 +366,8 @@ static func schema() -> Array[Dictionary]:
 	g = "Vegetação e rochas/Folhas caindo"
 	list.append_array([
 		_flag(g, "leaves_on", "Folhas caindo", true, v),
-		_num(g, "leaves_amount", "Folhas por árvore", 8, 1, 30, 1, v),
+		_num(g, "leaves_amount", "Folhas por árvore", 80, 1, 300, 1, v),
+		_num(g, "leaves_distance", "Quanto a folha se afasta da árvore (m)", 3, 0, 30, 0.5, v),
 	])
 	g = "Visual/Cores do terreno"
 	list.append_array([
@@ -506,6 +511,7 @@ static func schema() -> Array[Dictionary]:
 	list.append(_flag(g, "structures_on", "Gerar estruturas", true, w))
 	g = "Estruturas/Torre abandonada"
 	list.append_array([
+		_num(g, "tower_scale", "Escala (1 = 9,9 m de altura)", 2.0, 0.5, 4.0, 0.1, w),
 		_num(g, "tower_spacing", "Tamanho da região (m)", 700, 200, 3000, 50, w),
 		_num(g, "tower_chance", "Chance por região", 0.6, 0.0, 1.0, 0.05, w),
 		_num(g, "tower_max_drop", "Desnível máximo do chão (m)", 5, 0.5, 20, 0.5, w),

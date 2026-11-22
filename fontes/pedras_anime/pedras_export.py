@@ -1,8 +1,10 @@
-## Exporta o monte de pedras para a Godot pronto para usar: três nós, faces planas, AO em
-## COLOR_0 e um material simples (o glTF não leva o shader toon do Blender).
+## Exporta o monte de pedras aberto para a Godot pronto para usar: um nó por pedra, faces planas,
+## AO em COLOR_0 e um material simples (o glTF não leva o shader toon do Blender). O glb tem o
+## nome do .blend (pedras_anime_2.blend vira models/pedras_anime_2.glb).
 import bpy
-OUT = "/var/mnt/HD/Godot/jogo do passaro/models/pedras_anime.glb"
-NAMES = ("Pedra_Grande", "Pedra_Media", "Pedra_Pequena")
+OUT = ("/var/mnt/HD/Godot/jogo do passaro/models/"
+       + bpy.path.basename(bpy.data.filepath).replace(".blend", ".glb"))
+NAMES = tuple(o.name for o in bpy.data.objects if o.type == 'MESH' and o.name.startswith("Pedra"))
 
 def lin(r, g, b):
     f = lambda c: c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4

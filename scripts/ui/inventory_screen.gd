@@ -20,8 +20,18 @@ const INFO_HEIGHT := 104.0
 ## Nome de cada objeto do mundo na dica das ferramentas.
 const PROP_NAMES := {
 	ChunkBuilder.Prop.TREE: "árvore",
+	ChunkBuilder.Prop.TREE_TALL: "árvore",
+	ChunkBuilder.Prop.TREE_WIDE: "árvore",
+	ChunkBuilder.Prop.TREE_BENT: "árvore",
 	ChunkBuilder.Prop.PINE: "pinheiro",
 	ChunkBuilder.Prop.ROCK: "pedra",
+	ChunkBuilder.Prop.ROCK_BOULDER: "pedra",
+	ChunkBuilder.Prop.ROCK_GROUP: "pedra",
+	ChunkBuilder.Prop.ROCK_PEBBLES: "pedra",
+	ChunkBuilder.Prop.ORE: "minério de ferro",
+	ChunkBuilder.Prop.ORE_BOULDER: "minério de ferro",
+	ChunkBuilder.Prop.ORE_GROUP: "minério de ferro",
+	ChunkBuilder.Prop.ORE_PEBBLES: "minério de ferro",
 }
 ## Aviso de item: quanto fica na tela e quanto leva para sumir, em segundos.
 const TOAST_TIME := 2.6
@@ -37,6 +47,10 @@ var inventory: Inventory
 var _catcher := Control.new()
 var _panel := PanelContainer.new()
 var _crafting := CraftingPanel.new()
+## Painel de cada estação (Crafting.STATIONS), no lugar de Fabricar quando a tela abre por ela.
+var _station_panels: Dictionary = {}
+## Estação aberta agora ("" com a tela aberta pelo inventário ou fechada).
+var station := ""
 ## Item da receita com o mouse em cima, no painel Fabricar ("" se nenhum).
 var _hovered_recipe := ""
 var _used_label := Label.new()
@@ -49,6 +63,7 @@ var _toasts := VBoxContainer.new()
 ## Avisos ainda na tela, por id do item, para somar quando entra (ou sobra) mais do mesmo.
 var _added_toasts: Dictionary = {}
 var _full_toasts: Dictionary = {}
+var _tool_toasts: Dictionary = {}
 var _hovered := -1
 var _drag_from := -1
 
@@ -69,13 +84,29 @@ func setup(target_inventory: Inventory) -> void:
 ## Redesenha o painel Fabricar quando o modo criativo muda.
 func refresh_crafting() -> void:
 	_crafting.refresh()
+	for panel: CraftingPanel in _station_panels.values():
+		panel.refresh()
 
 
 func is_open() -> bool:
 	return _catcher.visible
 
 
+## Abre a tela com o painel da estação (ex.: a fornalha) no lugar de Fabricar. Quem chama
+## (scripts/ui/station_prompt.gd) só faz isso com a estação perto, e fecha ao se afastar.
+func open_station(id: String) -> void:
+	assert(_station_panels.has(id), "Estação sem painel: %s" % id)
+	set_open(true)
+	station = id
+	_crafting.visible = false
+	_station_panels[id].visible = true
+
+
 func set_open(open: bool) -> void:
+	station = ""
+	_crafting.visible = true
+	for panel: CraftingPanel in _station_panels.values():
+		panel.visible = false
 	_catcher.visible = open
 	toggled.emit(open)
 	_hovered = -1
@@ -145,9 +176,16 @@ func _build() -> void:
 	panels.add_child(_panel)
 	panels.add_child(_crafting)
 	_crafting.setup(inventory)
-	_crafting.item_hovered.connect(func(id: String) -> void:
-		_hovered_recipe = id
-		_update_info())
+	for id: String in Crafting.STATIONS:
+		var panel := CraftingPanel.new()
+		panels.add_child(panel)
+		panel.setup(inventory, id)
+		panel.visible = false
+		_station_panels[id] = panel
+	for panel: CraftingPanel in [_crafting] + _station_panels.values():
+		panel.item_hovered.connect(func(id: String) -> void:
+			_hovered_recipe = id
+			_update_info())
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)
 	_panel.add_child(column)
@@ -331,14 +369,25 @@ func _update_info() -> void:
 
 
 ## Golpes com a ferramenta escolhida na hotbar, contra os golpes na mão, em cada objeto que ela
-## quebra. Mesma conta do Harvester: cada golpe tira "power" de "hits".
+## quebra. Mesma conta do Harvester: cada golpe tira "power" de "hits", e o que pede ferramenta
+## melhor ("needs") não quebra com uma mais fraca nem com a mão.
 func _tool_hits(info: Dictionary) -> String:
 	var parts: Array[String] = []
 	for kind: int in Harvester.BREAKABLE:
 		var spec: Dictionary = Harvester.BREAKABLE[kind]
 		if spec.tool == info.tool:
-			var swings := ceili((spec.hits - 0.01) / info.power)
-			parts.append("%s em %d (mão: %d)" % [PROP_NAMES[kind], swings, spec.hits])
+			var text: String
+			var needs := float(Items.info(spec.needs).power) if spec.has("needs") else 0.0
+			if info.power < needs:
+				text = "%s não quebra (precisa de %s)" % [PROP_NAMES[kind],
+						Items.info(spec.needs).name.to_lower()]
+			else:
+				var swings := ceili((spec.hits - 0.01) / info.power)
+				var hand := "não quebra" if needs > 1.0 else str(spec.hits)
+				text = "%s em %d (mão: %s)" % [PROP_NAMES[kind], swings, hand]
+			# As formas da árvore têm a mesma conta e entram uma vez só.
+			if not parts.has(text):
+				parts.append(text)
 	assert(not parts.is_empty(), "Ferramenta %s não quebra nada" % info.name)
 	return "Na hotbar, golpes: " + ", ".join(parts) + "."
 
@@ -354,6 +403,15 @@ func _on_no_room(id: String, count: int) -> void:
 
 ## Um aviso por item em cada lista: se ainda está na tela, soma a quantidade e recomeça a
 ## contagem para sumir. `format` recebe o total.
+## Aviso de que o objeto golpeado pede a ferramenta `id` ou uma melhor.
+func show_needs_tool(id: String) -> void:
+	var text := "Precisa de %s ou melhor" % Items.info(id).name.to_lower()
+	if _tool_toasts.has(id) and is_instance_valid(_tool_toasts[id]):
+		_restart_toast(_tool_toasts[id], text)
+		return
+	_tool_toasts[id] = _add_toast(id, text, FULL_COLOR)
+
+
 func _show_toast(open: Dictionary, id: String, count: int, format: String, color: Color) -> void:
 	if open.has(id) and is_instance_valid(open[id]):
 		var toast: PanelContainer = open[id]

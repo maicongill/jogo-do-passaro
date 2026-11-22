@@ -167,11 +167,12 @@ func grass_source() -> Dictionary:
 ## Onde ficam as árvores do chunk, no espaço do mundo. Usado pelas folhas caindo.
 func tree_transforms() -> Array[Transform3D]:
 	var trees: Array[Transform3D] = []
-	if _props.size() <= ChunkBuilder.Prop.TREE or _props[ChunkBuilder.Prop.TREE].multimesh == null:
-		return trees
-	var multimesh := _props[ChunkBuilder.Prop.TREE].multimesh
-	for k in multimesh.instance_count:
-		trees.append(global_transform * multimesh.get_instance_transform(k))
+	for kind in ChunkBuilder.TREE_KINDS:
+		if _props.size() <= kind or _props[kind].multimesh == null:
+			continue
+		var multimesh := _props[kind].multimesh
+		for k in multimesh.instance_count:
+			trees.append(global_transform * multimesh.get_instance_transform(k))
 	return trees
 
 
@@ -222,7 +223,7 @@ func shake_prop(kind: int, index: int, from: Vector3) -> void:
 	var axis := Vector3.UP.cross(push.normalized())
 	if axis.length_squared() < 0.01:
 		axis = Vector3.RIGHT
-	var amount := 0.06 if kind == ChunkBuilder.Prop.ROCK else 0.12
+	var amount := 0.06 if ChunkBuilder.is_rock(kind) else 0.12
 	var tween := create_tween()
 	tween.tween_method(func(t: float) -> void:
 		# A instância pode ter sumido se o chunk foi refeito no meio da balançada.

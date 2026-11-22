@@ -1,11 +1,11 @@
-## AO por face em cor de vértice: raios no hemisfério da normal de cada face, contra as três
-## pedras e o chão. Escurece onde as pedras se encostam e perto da base.
+## AO por face em cor de vértice: raios no hemisfério da normal de cada face, contra as pedras
+## do monte e o chão. Escurece onde as pedras se encostam e perto da base.
 import bpy, random
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-NAMES = ("Pedra_Grande", "Pedra_Media", "Pedra_Pequena")
+NAMES = tuple(o.name for o in bpy.data.objects if o.type == 'MESH' and o.name.startswith("Pedra"))
 dg = bpy.context.evaluated_depsgraph_get()
 def world_bvh(ob):
     me = ob.evaluated_get(dg).to_mesh()

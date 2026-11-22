@@ -6,6 +6,12 @@ extends CharacterBody3D
 
 signal teleported
 
+## Degrau mais alto que o jogador sobe só andando, em metros: pedrinhas, quinas do relevo, a
+## borda de uma fundação baixa. Mais alto que isso é parede, e precisa pular.
+const STEP_HEIGHT := 0.5
+## Até onde à frente o degrau é procurado, para não parar nem um quadro antes de subir.
+const STEP_PROBE := 0.1
+
 var params: TerrainParams
 var manager: ChunkManager
 var rig: OrbitCamera
@@ -34,6 +40,21 @@ func teleport_to(point: Vector2) -> void:
 	reset_physics_interpolation()
 	rig.snap()
 	teleported.emit()
+
+
+func save_state() -> Dictionary:
+	return {"position": global_position, "yaw": rotation.y, "flying": flying}
+
+
+## Volta para onde estava. Chamar depois de `place_at_spawn`, que define o ponto de início.
+func load_state(data: Dictionary) -> void:
+	global_position = data.position
+	rotation.y = data.yaw
+	flying = data.flying
+	velocity = Vector3.ZERO
+	# Fica na altura salva (pode ser em cima de uma construção) até o chão carregar.
+	_waiting_ground = false
+	reset_physics_interpolation()
 
 
 ## Sobe na montaria, ou desce com null. Montado ele não colide: segue a montaria.
@@ -106,6 +127,27 @@ func _walk(direction: Vector3, sprint: float, delta: float) -> void:
 		velocity.y = move_toward(velocity.y, 3.0, params.f("gravity") * delta)
 	elif is_on_floor():
 		velocity.y = params.f("jump_force") if Input.is_action_pressed("jump") else 0.0
+		if velocity.y == 0.0:
+			step_up(Vector3(velocity.x, 0.0, velocity.z) * delta)
 	else:
 		velocity.y -= params.f("gravity") * delta
 	move_and_slide()
+
+
+## Se o passo no plano (`motion`) bate numa quina baixa, ergue o jogador por cima dela antes do
+## move_and_slide, e o encaixe no chão (floor_snap_length) desce ele em cima do degrau. Sozinho
+## o CharacterBody3D para em qualquer quina mais inclinada que floor_max_angle, por menor que
+## seja: na cápsula, uma borda de 40 cm já bate como parede.
+func step_up(motion: Vector3) -> void:
+	if not is_on_floor() or motion.length_squared() < 0.000001:
+		return
+	var probe := motion.normalized() * maxf(motion.length(), STEP_PROBE)
+	var hit := KinematicCollision3D.new()
+	if not test_move(global_transform, probe, hit) \
+			or hit.get_normal().angle_to(Vector3.UP) <= floor_max_angle:
+		return
+	var lift := Vector3.UP * STEP_HEIGHT
+	# Teto em cima, ou ainda bloqueado lá no alto (parede de verdade): fica onde está.
+	if test_move(global_transform, lift) or test_move(global_transform.translated(lift), probe):
+		return
+	global_position += lift

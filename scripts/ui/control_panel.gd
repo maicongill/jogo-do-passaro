@@ -84,7 +84,7 @@ func refresh_keys_help() -> void:
 		"%s  descer no voo" % GameSettings.key_name("descend"),
 		"%s  ligar ou desligar o voo" % GameSettings.key_name("toggle_fly"),
 		"%s  voltar ao início" % GameSettings.key_name("respawn"),
-		"%s  montar ou descer do quero-quero" % GameSettings.key_name("mount"),
+		"%s  montar no quero-quero / usar fornalha" % GameSettings.key_name("mount"),
 		"%s  planar no quero-quero" % GameSettings.key_name("glide"),
 		"%s  golpear árvore ou pedra" % GameSettings.key_name("attack"),
 		"%s  inventário" % GameSettings.key_name("inventory"),

@@ -24,15 +24,31 @@ const LOD_COUNT := 3
 ## níveis diferentes, cujas bordas não têm os mesmos pontos.
 const SKIRT_STEPS := 3.0
 
-enum Prop { TREE, PINE, CACTUS, ROCK }
-const PROP_COUNT := 4
-## Prefixo dos parâmetros de cada tipo, na ordem de Prop: "tree_scale", "tree_variety"...
-const PROP_KEYS: PackedStringArray = ["tree", "pine", "cactus", "rock"]
+## As variações da árvore (alta, larga e torta), dos montes de pedra (pedregulho, grupo e
+## punhado) e o minério de ferro vêm depois dos tipos antigos para não mudar os números deles. O
+## sorteio escolhe "árvore", "rocha" ou "minério" e depois a forma (TREE_KINDS, ROCK_KINDS e
+## ORE_KINDS). O minério usa os mesmos quatro montes da rocha.
+enum Prop {
+	TREE, PINE, CACTUS, ROCK, TREE_TALL, TREE_WIDE, TREE_BENT,
+	ROCK_BOULDER, ROCK_GROUP, ROCK_PEBBLES,
+	ORE, ORE_BOULDER, ORE_GROUP, ORE_PEBBLES,
+}
+const PROP_COUNT := 14
+const TREE_KINDS: PackedInt32Array = [Prop.TREE, Prop.TREE_TALL, Prop.TREE_WIDE, Prop.TREE_BENT]
+const ROCK_KINDS: PackedInt32Array = [Prop.ROCK, Prop.ROCK_BOULDER, Prop.ROCK_GROUP,
+		Prop.ROCK_PEBBLES]
+const ORE_KINDS: PackedInt32Array = [Prop.ORE, Prop.ORE_BOULDER, Prop.ORE_GROUP, Prop.ORE_PEBBLES]
+## Prefixo dos parâmetros de cada tipo, na ordem de Prop: "tree_scale", "tree_variety"... As
+## formas usam os parâmetros do tipo base.
+const PROP_KEYS: PackedStringArray = ["tree", "pine", "cactus", "rock", "tree", "tree", "tree",
+		"rock", "rock", "rock", "ore", "ore", "ore", "ore"]
 ## Raio que cada tipo ocupa no chão, em metros na escala 1: dois objetos não ficam mais perto
-## que a soma dos raios. Na árvore é o tronco com folga, não a copa: copas podem se tocar.
-const PROP_CLEARANCE: PackedFloat32Array = [2.2, 2.2, 1.0, 2.4]
+## que a soma dos raios. Na árvore é o tronco com folga, não a copa: copas podem se tocar. Nos
+## montes de pedra e de minério acompanha o tamanho de cada um.
+const PROP_CLEARANCE: PackedFloat32Array = [2.2, 2.2, 1.0, 2.4, 2.2, 2.2, 2.2, 2.6, 2.7, 1.5,
+		2.4, 2.6, 2.7, 1.5]
 ## Quem fica quando dois objetos disputam o lugar: o maior número. Empate vai pelo sorteio.
-const PROP_RANK: PackedInt32Array = [2, 2, 1, 0]
+const PROP_RANK: PackedInt32Array = [2, 2, 1, 0, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0]
 ## Quanto o objeto pode sair do centro da célula, em fração do espaçamento.
 const PROP_JITTER := 0.8
 ## A pedra acompanha só parte da inclinação do terreno e afunda o que sobra de vão.
@@ -617,6 +633,7 @@ static func _place_props(world: WorldGen, coord: Vector2i, n: int, g: int, step:
 	var pines := float(p.pines_mountain)
 	var cactus := float(p.cactus_desert)
 	var rocks := float(p.rocks)
+	var ores := float(p.ores)
 	var scale := float(p.prop_scale)
 	var sizes := PackedFloat32Array()
 	var varieties := PackedFloat32Array()
@@ -659,6 +676,8 @@ static func _place_props(world: WorldGen, coord: Vector2i, n: int, g: int, step:
 			chances[Prop.PINE] = mountain * pines + forest * trees_forest * 0.1
 			chances[Prop.CACTUS] = desert * cactus
 			chances[Prop.ROCK] = (mountain + plains * 0.3 + desert * 0.4) * rocks
+			# Ferro sobretudo na montanha, um pouco no deserto e raro na planície.
+			chances[Prop.ORE] = (mountain + plains * 0.1 + desert * 0.3) * ores
 			var kind := _cell_kind(world, cx, cz, chances)
 			if kind < 0:
 				continue
@@ -672,7 +691,7 @@ static func _place_props(world: WorldGen, coord: Vector2i, n: int, g: int, step:
 			var normal := normals[j * (n + 1) + i]
 			if height < world.sea_level + 1.0 or water[index] != NO_WATER:
 				continue
-			if kind != Prop.ROCK and (normal.y < min_normal_y or river_dist[index] < 7.0):
+			if not is_rock(kind) and (normal.y < min_normal_y or river_dist[index] < 7.0):
 				continue
 			if kind == Prop.PINE and height > snow_line:
 				continue
@@ -683,7 +702,7 @@ static func _place_props(world: WorldGen, coord: Vector2i, n: int, g: int, step:
 			var bottom := lerpf(heights[index + g], heights[index + g + 1], fx)
 			var y := lerpf(top, bottom, fz) - 0.15
 			var basis := Basis(Vector3.UP, world.rand01(cx, cz, 45) * TAU).scaled(Vector3.ONE * s)
-			if kind == Prop.ROCK:
+			if is_rock(kind):
 				# Inclina parte do caminho até a normal do chão; o lado de baixo, que ainda
 				# ficaria no ar, é coberto afundando a pedra.
 				normal = normal.normalized()
@@ -709,14 +728,36 @@ static func _cell_center(world: WorldGen, cx: int, cz: int, spacing: float) -> V
 			cz + 0.5 + (world.rand01(cx, cz, 42) - 0.5) * PROP_JITTER) * spacing
 
 
+## As chances só usam os tipos base; quando sai árvore, rocha ou minério, outro sorteio escolhe
+## a forma.
 static func _cell_kind(world: WorldGen, cx: int, cz: int, chances: PackedFloat32Array) -> int:
 	var roll := world.rand01(cx, cz, 43)
 	var total := 0.0
 	for kind in PROP_COUNT:
 		total += chances[kind]
 		if roll < total:
+			if kind == Prop.TREE:
+				return _shape(world, cx, cz, TREE_KINDS)
+			if kind == Prop.ROCK:
+				return _shape(world, cx, cz, ROCK_KINDS)
+			if kind == Prop.ORE:
+				return _shape(world, cx, cz, ORE_KINDS)
 			return kind
 	return -1
+
+
+static func _shape(world: WorldGen, cx: int, cz: int, kinds: PackedInt32Array) -> int:
+	return kinds[mini(int(world.rand01(cx, cz, 48) * kinds.size()), kinds.size() - 1)]
+
+
+static func is_tree(kind: int) -> bool:
+	return TREE_KINDS.has(kind)
+
+
+## Pedra ou minério: tudo que se comporta como pedra (inclina com o chão, aceita encosta e se
+## desfaz quando quebra).
+static func is_rock(kind: int) -> bool:
+	return ROCK_KINDS.has(kind) or ORE_KINDS.has(kind)
 
 
 static func _cell_size(world: WorldGen, cx: int, cz: int, kind: int, sizes: PackedFloat32Array,

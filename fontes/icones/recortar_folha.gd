@@ -66,6 +66,10 @@ func _initialize() -> void:
 		for i in pair[0].size():
 			var box: Rect2i = (pair[0][i] as Rect2i).grow(4).intersection(Rect2i(0, 0, w, h))
 			var id: String = pair[1][i]
+			# A versão em pixel art (recortar_avulsos.gd) vale no lugar da pintada.
+			if FileAccess.file_exists("res://fontes/icones/avulsos/%s.png" % id):
+				print(id, " pulado: tem imagem avulsa")
+				continue
 			var side := maxi(box.size.x, box.size.y)
 			var pad := int(side * 0.04)
 			var square := Image.create(side + pad * 2, side + pad * 2, false, Image.FORMAT_RGBA8)

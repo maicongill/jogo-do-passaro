@@ -7,6 +7,8 @@ extends RefCounted
 ## O chunk usa os lugares para aplainar o chão, tirar a grama de dentro da torre e não pôr
 ## árvore ou pedra em cima (ChunkBuilder); o StructureManager desenha a torre.
 
+## Os raios abaixo valem para a torre na escala 1, como sai do Blender; cada lugar guarda a
+## escala (`tower_scale`) e os raios crescem junto com ela.
 ## Raio do chão aplainado em volta do centro: cobre a torre, a muralha e os escombros
 ## (fontes/torre_anime/LEIAME.md).
 const FLAT_RADIUS := 13.0
@@ -30,6 +32,8 @@ var _on: bool
 var _spacing: float
 var _chance: float
 var _max_drop: float
+## Escala da torre no jogo: o modelo do Blender tem 9,9 m de altura.
+var scale: float
 var _mutex := Mutex.new()
 ## Região (Vector2i) -> lugar ({x, z, y, angle}) ou {} quando a região não tem torre.
 var _regions: Dictionary = {}
@@ -42,6 +46,7 @@ func _init(world: WorldGen) -> void:
 	_spacing = float(p.tower_spacing)
 	_chance = float(p.tower_chance)
 	_max_drop = float(p.tower_max_drop)
+	scale = float(p.tower_scale)
 
 
 ## Lugares cuja área de chão aplainado toca o retângulo.
@@ -49,15 +54,16 @@ func sites_in(min_x: float, min_z: float, max_x: float, max_z: float) -> Array[D
 	var found: Array[Dictionary] = []
 	if not _on:
 		return found
-	var from := _region_of(min_x - REACH, min_z - REACH)
-	var to := _region_of(max_x + REACH, max_z + REACH)
+	var reach := REACH * scale
+	var from := _region_of(min_x - reach, min_z - reach)
+	var to := _region_of(max_x + reach, max_z + reach)
 	for rz in range(from.y, to.y + 1):
 		for rx in range(from.x, to.x + 1):
 			var site := region_site(Vector2i(rx, rz))
 			if site.is_empty():
 				continue
-			if site.x + REACH >= min_x and site.x - REACH <= max_x \
-					and site.z + REACH >= min_z and site.z - REACH <= max_z:
+			if site.x + reach >= min_x and site.x - reach <= max_x \
+					and site.z + reach >= min_z and site.z - reach <= max_z:
 				found.append(site)
 	return found
 
@@ -123,7 +129,7 @@ func _pick(region: Vector2i) -> Dictionary:
 	if _world.rand01(region.x, region.y, 900) >= _chance:
 		return {}
 	# Longe da borda da região, para duas torres vizinhas não ficarem coladas.
-	var margin := minf(0.2, REACH / _spacing)
+	var margin := minf(0.2, REACH * scale / _spacing)
 	for attempt in TRIES:
 		var fx := lerpf(margin, 1.0 - margin, _world.rand01(region.x, region.y, 901 + attempt * 2))
 		var fz := lerpf(margin, 1.0 - margin, _world.rand01(region.x, region.y, 902 + attempt * 2))
@@ -133,7 +139,7 @@ func _pick(region: Vector2i) -> Dictionary:
 		if is_nan(y) or _near_water(x, z):
 			continue
 		return {
-			"kind": "torre", "x": x, "z": z, "y": y,
+			"kind": "torre", "x": x, "z": z, "y": y, "scale": scale,
 			"angle": _world.rand01(region.x, region.y, 920) * TAU,
 		}
 	return {}
@@ -151,7 +157,7 @@ func _flat_height(x: float, z: float) -> float:
 	for k in PROBES + 1:
 		var at := Vector2(x, z)
 		if k > 0:
-			at += Vector2.from_angle(k * TAU / PROBES) * FLAT_RADIUS
+			at += Vector2.from_angle(k * TAU / PROBES) * FLAT_RADIUS * scale
 		var h := _world.base_height(at.x, at.y)
 		low = minf(low, h)
 		high = maxf(high, h)
@@ -165,7 +171,8 @@ func _near_water(x: float, z: float) -> bool:
 	if _world.rivers == null:
 		return false
 	var point := Vector2(x, z)
-	var reach := ceili((RIVER_GAP + REACH) / _world.chunk_size)
+	var gap := RIVER_GAP * scale
+	var reach := ceili((gap + REACH * scale) / _world.chunk_size)
 	for plan in _world.rivers.plans_near(_world.chunk_of(x, z), reach):
 		var segments := plan.segments
 		for k in range(0, segments.size(), 8):
@@ -173,10 +180,10 @@ func _near_water(x: float, z: float) -> bool:
 			var b := Vector2(segments[k + 4], segments[k + 5])
 			var width := maxf(segments[k + 3], segments[k + 7])
 			var closest := Geometry2D.get_closest_point_to_segment(point, a, b)
-			if point.distance_to(closest) < RIVER_GAP + width:
+			if point.distance_to(closest) < gap + width:
 				return true
 		for lake: Dictionary in plan.lakes:
-			if point.distance_to(Vector2(lake.x, lake.z)) < RIVER_GAP + float(lake.radius):
+			if point.distance_to(Vector2(lake.x, lake.z)) < gap + float(lake.radius):
 				return true
 	return false
 
@@ -188,12 +195,14 @@ static func flatten(sites: Array[Dictionary], ox: float, oz: float, g: int, step
 	for site in sites:
 		var center := Vector2(site.x, site.z)
 		var y: float = site.y
+		var flat: float = FLAT_RADIUS * site.scale
+		var reach: float = REACH * site.scale
 		for j in g:
 			for i in g:
 				var d := center.distance_to(Vector2(ox + (i - 1) * step, oz + (j - 1) * step))
-				if d >= REACH:
+				if d >= reach:
 					continue
-				var t := 1.0 - smoothstep(FLAT_RADIUS, REACH, d)
+				var t := 1.0 - smoothstep(flat, reach, d)
 				heights[j * g + i] = lerpf(heights[j * g + i], y, t)
 
 
@@ -202,15 +211,16 @@ static func clear_grass(sites: Array[Dictionary], ox: float, oz: float, n: int, 
 		grass: PackedFloat32Array) -> void:
 	for site in sites:
 		var center := Vector2(site.x, site.z)
+		var radius: float = NO_GRASS_RADIUS * site.scale
 		for j in n + 1:
 			for i in n + 1:
-				if center.distance_to(Vector2(ox + i * step, oz + j * step)) < NO_GRASS_RADIUS:
+				if center.distance_to(Vector2(ox + i * step, oz + j * step)) < radius:
 					grass[j * (n + 1) + i] = 0.0
 
 
 ## Verdadeiro se o ponto fica onde não pode nascer árvore nem pedra.
 static func blocks(sites: Array[Dictionary], point: Vector2) -> bool:
 	for site in sites:
-		if point.distance_to(Vector2(site.x, site.z)) < CLEAR_RADIUS:
+		if point.distance_to(Vector2(site.x, site.z)) < CLEAR_RADIUS * site.scale:
 			return true
 	return false

@@ -21,6 +21,26 @@ const ROCKS_SCENE := preload("res://models/pedras_anime.glb")
 const ROCK_HEIGHT := 3.0
 ## Usada se o material do arquivo não tiver cor.
 const ROCK_BASE := Color(0.62, 0.66, 0.74)
+## Minério de ferro: os mesmos montes da rocha, numa pedra mais escura e quente, com parte das
+## faces cor de ferrugem como veios. Cada face inteira é veio ou rocha, porque as faces são
+## planas e o sombreamento é facetado.
+const ORE_ROCK := Color(0.46, 0.43, 0.45)
+const ORE_VEIN := Color(0.8, 0.46, 0.26)
+const ORE_VEIN_SHARE := 0.3
+## Os outros montes (fontes/pedras_anime/LEIAME.md): pedregulho, grupo de quatro e punhado de
+## seis. O pedregulho mantém a diferença de tamanho que tem no Blender; o grupo e o punhado
+## ficam uma vez e meia maiores que no Blender, para não sumirem no chão.
+const ROCK_SHAPES := {
+	ChunkBuilder.Prop.ROCK_BOULDER: {
+		"scene": preload("res://models/pedras_anime_2.glb"), "height": 3.5,
+	},
+	ChunkBuilder.Prop.ROCK_GROUP: {
+		"scene": preload("res://models/pedras_anime_3.glb"), "height": 2.85,
+	},
+	ChunkBuilder.Prop.ROCK_PEBBLES: {
+		"scene": preload("res://models/pedras_anime_4.glb"), "height": 1.65,
+	},
+}
 
 
 ## Árvores anime feitas no Blender (guias/arvore-anime-folhagem.md). Cada modelo tem
@@ -28,12 +48,27 @@ const ROCK_BASE := Color(0.62, 0.66, 0.74)
 ## exportado.
 const TREE := {
 	"scene": preload("res://models/arvore_anime.glb"), "name": "Arvore", "height": 10.0,
-	"leaves": preload("res://textures/folha_pincelada.png"),
-	"base": Color(0.5, 0.78, 0.26), "ao_power": 0.6,
+	# Cacho de folhas pequenas de vários verdes (fontes/arvore_anime/folhas_cacho.py): a cor já
+	# vem da imagem, então a base é branca.
+	"leaves": preload("res://textures/folhas_cacho.png"),
+	"base": Color(1.0, 1.0, 1.0), "ao_power": 0.6,
 	# Marrom pastel e claro, mais leve que o tronco escuro do pinheiro.
 	"trunk": Color(0.66, 0.53, 0.43),
 	"ramp": [Color(0.36, 0.5, 0.62), Color(0.58, 0.72, 0.76), Color(0.82, 0.9, 0.86),
 			Color(1.0, 1.0, 0.94)],
+}
+## Formas da árvore (fontes/arvore_anime/LEIAME.md), com o resto igual ao TREE. A altura mantém
+## a diferença de tamanho que elas têm no Blender, na mesma escala da original.
+const TREE_SHAPES := {
+	ChunkBuilder.Prop.TREE_TALL: {
+		"scene": preload("res://models/arvore_anime_2.glb"), "height": 11.8,
+	},
+	ChunkBuilder.Prop.TREE_WIDE: {
+		"scene": preload("res://models/arvore_anime_3.glb"), "height": 8.5,
+	},
+	ChunkBuilder.Prop.TREE_BENT: {
+		"scene": preload("res://models/arvore_anime_4.glb"), "height": 8.9,
+	},
 }
 ## Agulhas num verde mais frio e escuro que a árvore. O AO do pinheiro é mais uniforme, então
 ## pesa menos.
@@ -61,12 +96,27 @@ static func build_all(vertex_color_material: Material) -> Array[Mesh]:
 		_merged(CACTUS_SCENE, "Cacto*", CACTUS_HEIGHT, CACTUS_BASE, CACTUS_PARTS),
 		_merged(ROCKS_SCENE, "Pedra*", ROCK_HEIGHT, ROCK_BASE),
 	]
+	for kind: int in TREE_SHAPES:
+		assert(meshes.size() == kind, "TREE_SHAPES fora da ordem de ChunkBuilder.Prop")
+		meshes.append(_foliage_tree(TREE.merged(TREE_SHAPES[kind], true), trunk_material))
+	for kind: int in ROCK_SHAPES:
+		assert(meshes.size() == kind, "ROCK_SHAPES fora da ordem de ChunkBuilder.Prop")
+		var shape: Dictionary = ROCK_SHAPES[kind]
+		meshes.append(_merged(shape.scene, "Pedra*", shape.height, ROCK_BASE))
+	# O minério na ordem de ORE_KINDS: monte original e depois os de ROCK_SHAPES.
+	var ore_shapes: Array = [{"scene": ROCKS_SCENE, "height": ROCK_HEIGHT}]
+	ore_shapes.append_array(ROCK_SHAPES.values())
+	for i in ChunkBuilder.ORE_KINDS.size():
+		assert(meshes.size() == ChunkBuilder.ORE_KINDS[i], "ORE_KINDS fora da ordem de Prop")
+		var shape: Dictionary = ore_shapes[i]
+		meshes.append(_merged(shape.scene, "Pedra*", shape.height, ORE_ROCK, {}, true))
 	# Shader próprio com as rampas do Blender, e sem contorno.
 	var cactus_material := ShaderMaterial.new()
 	cactus_material.shader = preload("res://shaders/prop_cactus.gdshader")
 	cactus_material.set_shader_parameter("outline", false)
 	meshes[ChunkBuilder.Prop.CACTUS].surface_set_material(0, cactus_material)
-	meshes[ChunkBuilder.Prop.ROCK].surface_set_material(0, vertex_color_material)
+	for kind in ChunkBuilder.ROCK_KINDS + ChunkBuilder.ORE_KINDS:
+		meshes[kind].surface_set_material(0, vertex_color_material)
 	return meshes
 
 
@@ -97,7 +147,11 @@ static func _foliage_tree(spec: Dictionary, vertex_color_material: Material) -> 
 	colors.fill(spec.get("trunk", TRUNK))
 	branches[Mesh.ARRAY_COLOR] = colors
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, branches)
-	mesh.surface_set_material(0, vertex_color_material)
+	# Cada árvore tem a própria altura no vento (shaders/tree_wind.gdshaderinc), então o tronco
+	# ganha uma cópia do material.
+	var trunk_material := vertex_color_material.duplicate() as ShaderMaterial
+	trunk_material.set_shader_parameter("tree_height", height)
+	mesh.surface_set_material(0, trunk_material)
 
 	var leaves := _scaled_arrays(scene, leaves_part, scale)
 	if leaves[Mesh.ARRAY_TEX_UV2] == null:
@@ -220,8 +274,9 @@ static func _root(parent: PackedInt32Array, i: int) -> int:
 ## escala o grupo para `height`. Cada peça leva a cor do próprio material (ou `fallback`).
 ## O prop_toon lê a cor por vértice como sRGB, então o AO entra convertido para sair linear.
 ## `parts_spec` (só no cacto) dá a cada peça o número da rampa, gravado no UV.x, e a força do AO.
+## Com `veins` (minério), a cor é sempre `fallback` e parte das faces vira ORE_VEIN.
 static func _merged(source_scene: PackedScene, pattern: String, height: float,
-		fallback: Color, parts_spec: Dictionary = {}) -> ArrayMesh:
+		fallback: Color, parts_spec: Dictionary = {}, veins := false) -> ArrayMesh:
 	var scene := source_scene.instantiate()
 	var parts: Array[MeshInstance3D] = []
 	for node in scene.find_children(pattern, "MeshInstance3D", true, false):
@@ -239,7 +294,7 @@ static func _merged(source_scene: PackedScene, pattern: String, height: float,
 	for part in parts:
 		var base := fallback
 		var source := part.mesh.surface_get_material(0) as BaseMaterial3D
-		if source != null:
+		if source != null and not veins:
 			base = source.albedo_color
 		var spec: Array = parts_spec.get(part.name, [0, 1.0])
 		var arrays := part.mesh.surface_get_arrays(0)
@@ -251,7 +306,11 @@ static func _merged(source_scene: PackedScene, pattern: String, height: float,
 			normals.append((part.transform.basis * normal).normalized())
 		var ao: PackedColorArray = arrays[Mesh.ARRAY_COLOR] if arrays[Mesh.ARRAY_COLOR] != null \
 				else PackedColorArray()
+		var part_normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 		for i in (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size():
+			if veins:
+				base = ORE_VEIN if _face_roll(part_normals[i], parts.find(part)) < ORE_VEIN_SHARE \
+						else fallback
 			var occlusion := ao[i].r if i < ao.size() else 1.0
 			if not parts_spec.is_empty():
 				occlusion = lerpf(CACTUS_AO_FLOOR, 1.0, pow(occlusion, spec[1]))
@@ -273,3 +332,10 @@ static func _merged(source_scene: PackedScene, pattern: String, height: float,
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
+
+
+## Sorteio de 0 a 1 que é o mesmo em todos os vértices de uma face: eles têm a mesma normal.
+static func _face_roll(normal: Vector3, part: int) -> float:
+	var key := Vector3i((normal * 64.0).round())
+	return fposmod(sin(float(key.x) * 12.9898 + float(key.y) * 78.233 + float(key.z) * 37.719
+			+ float(part) * 4.581) * 43758.5453, 1.0)

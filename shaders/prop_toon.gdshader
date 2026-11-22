@@ -11,6 +11,7 @@ shader_type spatial;
 #define TOON_BOUNCE 0.25
 #include "res://shaders/toon_light.gdshaderinc"
 #include "res://shaders/clouds.gdshaderinc"
+#include "res://shaders/tree_wind.gdshaderinc"
 
 // Ligado nos troncos: o contorno (outline_post) reconhece a árvore pela rugosidade 0,5.
 uniform bool vegetation = false;
@@ -19,6 +20,13 @@ uniform bool outline = true;
 // Ligado nas estruturas de blocos (torre): a rugosidade 0,75 faz o contorno desenhar só a
 // silhueta, sem a linha de quina em cada bloco, que escurecia a parede inteira de longe.
 uniform bool silhouette_only = false;
+
+void vertex() {
+	// Só o tronco e os galhos das árvores balançam, com o mesmo vento da copa.
+	if (vegetation) {
+		VERTEX += tree_wind(VERTEX, MODEL_MATRIX, TIME);
+	}
+}
 
 void fragment() {
 	CLOUD_FRAGMENT;

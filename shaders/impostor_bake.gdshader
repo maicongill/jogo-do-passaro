@@ -10,6 +10,18 @@ uniform vec4 tint : source_color = vec4(1.0);
 uniform float ao_power = 0.0;
 uniform bool billboard = false;
 
+// As versões reduzidas da textura (mipmaps) fazem a média do alfa, e um cacho de folhas pequenas
+// com vãos cai abaixo do recorte de longe: a copa some. O alfa ganha força a cada redução.
+// Mesma compensação do prop_textured.gdshader.
+uniform float mip_alpha_boost = 0.35;
+
+float leaf_alpha(float alpha, vec2 uv, vec2 texture_size) {
+	vec2 dx = dFdx(uv * texture_size);
+	vec2 dy = dFdy(uv * texture_size);
+	float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
+	return alpha * (1.0 + lod * mip_alpha_boost);
+}
+
 varying vec3 object_normal;
 
 void vertex() {
@@ -27,7 +39,7 @@ void fragment() {
 	vec3 color = pow(COLOR.rgb, vec3(2.2));
 	if (use_texture) {
 		vec4 tex = texture(albedo_tex, UV);
-		if (tex.a < 0.5) {
+		if (leaf_alpha(tex.a, UV, vec2(textureSize(albedo_tex, 0))) < 0.5) {
 			discard;
 		}
 		color = tex.rgb * tint.rgb * pow(max(COLOR.r, 0.001), ao_power);

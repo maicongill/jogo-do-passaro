@@ -7,18 +7,16 @@ extends Node3D
 ## Torre abandonada do Blender (fontes/torre_anime/LEIAME.md): Torre, Muralha e Escombros,
 ## cada um com os materiais Pedra e Musgo e o AO na cor por vértice.
 const TOWER_SCENE := preload("res://models/torre_anime.glb")
-## O AO da torre é bem mais forte que o das pedras (blocos encostados, interior oco): é esticado
-## de AO_FLOOR a 1 para ela não ficar mais escura que o resto do mundo. O interior continua
-## mais escuro que a fachada, porque o Blender já o escureceu à parte.
-const AO_FLOOR := 0.5
 ## Os lugares mudam devagar (só quando um chunk novo chega), então não precisa olhar todo frame.
 const CHECK_INTERVAL := 0.5
 
 var _chunks: ChunkManager
 var _world: WorldGen = null
 var _material := ShaderMaterial.new()
-var _tower_mesh: ArrayMesh
+var _tower_mesh: ArrayMesh = null
 var _tower_shape: ConcavePolygonShape3D
+## Escala com que a malha e a colisão foram montadas (StructureSites.scale).
+var _tower_scale := 0.0
 ## Centro do lugar (Vector2) -> nó da estrutura.
 var _placed: Dictionary = {}
 var _timer := 0.0
@@ -29,11 +27,26 @@ func setup(chunks: ChunkManager) -> void:
 	# O mesmo shader das pedras, para a torre pegar a mesma luz, sombra de nuvem e contorno.
 	_material.shader = preload("res://shaders/prop_toon.gdshader")
 	_material.set_shader_parameter("silhouette_only", true)
-	_tower_mesh = merged_mesh(TOWER_SCENE, AO_FLOOR)
+
+
+## A escala entra direto nos vértices, e não no nó: a colisão por malha com escala no nó
+## não é bem suportada pela física.
+func _build_tower(scale: float) -> void:
+	_tower_scale = scale
+	_tower_mesh = merged_mesh(TOWER_SCENE, scale)
 	_tower_mesh.surface_set_material(0, _material)
 	# Malha exata na colisão: dá para subir a escada, entrar pela porta e andar nos escombros.
 	_tower_shape = _tower_mesh.create_trimesh_shape()
 	assert(_tower_shape != null, "Sem colisão para a torre")
+	# A física monta a busca da colisão por malha na primeira vez que a forma entra num corpo
+	# da cena (~23 ms com a torre). Um corpo de passagem faz isso agora, com o mundo ainda
+	# carregando, e não quando a primeira torre aparece no meio do jogo.
+	var warm := StaticBody3D.new()
+	var warm_shape := CollisionShape3D.new()
+	warm_shape.shape = _tower_shape
+	warm.add_child(warm_shape)
+	add_child(warm)
+	warm.queue_free()
 
 
 func _process(delta: float) -> void:
@@ -47,6 +60,8 @@ func _process(delta: float) -> void:
 		for node: Node3D in _placed.values():
 			node.queue_free()
 		_placed.clear()
+		if _world.structures.scale != _tower_scale:
+			_build_tower(_world.structures.scale)
 	var focus := _chunks.focus.global_position
 	var here := Vector2(focus.x, focus.z)
 	var reach := _chunks.view_distance()
@@ -89,12 +104,12 @@ func placed_count() -> int:
 	return _placed.size()
 
 
-## Junta todas as superfícies de todas as peças numa malha só, na posição de cada peça. A cor
-## de cada vértice é a cor do material da superfície vezes o AO do Blender, esticado a partir
-## de `ao_floor`. O prop_toon lê a
-## cor por vértice como sRGB, então o AO entra convertido para sair linear (como em
-## PropMeshes._merged).
-static func merged_mesh(source_scene: PackedScene, ao_floor: float) -> ArrayMesh:
+## Junta todas as superfícies de todas as peças numa malha só, na posição de cada peça, e
+## multiplica o conjunto por `scale`. A cor de cada vértice é a cor do material da superfície
+## vezes o AO do Blender (já esticado e com o interior escurecido no torre_bake_ao.py). O
+## prop_toon lê a cor por vértice como sRGB, então o AO entra convertido para sair linear (como
+## em PropMeshes._merged).
+static func merged_mesh(source_scene: PackedScene, scale: float) -> ArrayMesh:
 	var scene := source_scene.instantiate()
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
@@ -106,6 +121,7 @@ static func merged_mesh(source_scene: PackedScene, ao_floor: float) -> ArrayMesh
 		while node != scene:
 			place = (node as Node3D).transform * place
 			node = node.get_parent()
+		place = Transform3D.IDENTITY.scaled(Vector3.ONE * scale) * place
 		for surface in part.mesh.get_surface_count():
 			var source := part.mesh.surface_get_material(surface) as BaseMaterial3D
 			assert(source != null, "%s sem material na superfície %d" % [part.name, surface])
@@ -119,7 +135,7 @@ static func merged_mesh(source_scene: PackedScene, ao_floor: float) -> ArrayMesh
 			for normal: Vector3 in arrays[Mesh.ARRAY_NORMAL]:
 				normals.append((place.basis * normal).normalized())
 			for occlusion in ao:
-				var shade := pow(lerpf(ao_floor, 1.0, occlusion.r), 1.0 / 2.2)
+				var shade := pow(occlusion.r, 1.0 / 2.2)
 				colors.append(Color(base.r * shade, base.g * shade, base.b * shade))
 			for index in arrays[Mesh.ARRAY_INDEX]:
 				indices.append(first + index)

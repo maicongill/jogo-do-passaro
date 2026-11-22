@@ -17,7 +17,7 @@ signal creative_changed(on: bool)
 const PATH := "user://configuracoes.cfg"
 ## Sobe quando as teclas padrão mudam de um jeito que bate com atalhos já gravados: aí os
 ## atalhos gravados com outra versão são descartados e voltam os padrões.
-const BINDINGS_VERSION := 2
+const BINDINGS_VERSION := 3
 ## Parâmetros de TerrainParams que o menu de pausa altera. O valor gravado aqui vale por cima
 ## do arquivo de parâmetros do terreno.
 const PARAM_KEYS: Array[String] = ["load_radius", "grass_radius", "fog_on", "camera_mode",
@@ -40,9 +40,16 @@ const ACTIONS: Array = [
 	["descend", "Descer no voo / mergulhar", {"key": KEY_CTRL}],
 	["attack", "Golpear (coletar madeira e pedra)", {"mouse": MOUSE_BUTTON_LEFT}],
 	["use_item", "Usar item da hotbar", {"key": KEY_G}],
+	["build_menu", "Construção: escolher a peça", {"key": KEY_B}],
+	["build_rotate", "Construção: girar a peça", {"key": KEY_T}],
+	["build_grid", "Construção: ligar ou desligar a grade", {"key": KEY_V}],
+	["build_remove", "Construção: desmontar peça", {"key": KEY_X}],
+	["build_raise", "Construção: subir a peça (fundação, pilar)", {"key": KEY_UP}],
+	["build_lower", "Construção: descer a peça (fundação, pilar)", {"key": KEY_DOWN}],
+	["build_tilt", "Construção: deitar ou levantar o pilar", {"key": KEY_C}],
 	["toggle_fly", "Ligar ou desligar o voo", {"key": KEY_F}],
-	["respawn", "Voltar ao início", {"key": KEY_R}],
-	["mount", "Montar ou descer do quero-quero", {"key": KEY_E}],
+	["respawn", "Voltar ao início", {"key": KEY_P}],
+	["mount", "Montar no quero-quero / usar fornalha", {"key": KEY_E}],
 	["glide", "Planar / bater as asas", {"key": KEY_Q}],
 	["zoom_modifier", "Zoom da câmera (segure + roda)", {"key": KEY_ALT}],
 	["inventory", "Abrir o inventário", {"key": KEY_TAB}],
@@ -199,6 +206,10 @@ static func binding_name(binding: Dictionary) -> String:
 	var physical_key: Key = binding.key
 	if KEY_NAMES.has(physical_key):
 		return KEY_NAMES[physical_key]
+	# Sem tela (testes headless) não há layout de teclado para consultar: vale o nome da tecla
+	# física, que é o do layout americano.
+	if DisplayServer.get_name() == "headless":
+		return OS.get_keycode_string(physical_key)
 	return OS.get_keycode_string(DisplayServer.keyboard_get_keycode_from_physical(physical_key))
 
 

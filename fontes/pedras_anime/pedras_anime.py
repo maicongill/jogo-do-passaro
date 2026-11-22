@@ -1,8 +1,37 @@
-## Monte de 3 pedras estilizadas: faces grandes e planas (casco convexo de pontos aleatórios),
+## Montes de pedras estilizadas: faces grandes e planas (casco convexo de pontos aleatórios),
 ## chanfro fino nas quinas e a mesma rampa toon da vegetação (Shader to RGB -> Color Ramp, AO).
-import bpy, math, random
+## Rodar: blender -b --python pedras_anime.py -- <variante>, com a variante de 1 a 4.
+import bpy, math, random, sys
 import numpy as np
 from mathutils import Vector
+
+# Variantes do mesmo tipo de pedra. Cada uma é uma lista de pedras:
+# (nome, semente, tamanho x y z, posição, rotação em graus, pontos, ângulo de junção).
+# Mais pontos dão mais faces e menores; um ângulo de junção maior funde mais faces vizinhas e
+# deixa as faces maiores. Os nomes começam com "Pedra" porque o jogo junta os nós "Pedra*" numa
+# malha só. A 1 é o monte original.
+VARIANTS = {
+    "1": [("Pedra_Grande", 3, (1.0, 0.8, 1.25), (0.0, 0.0, 0.0), (6, -4, 20), 16, 8),
+          ("Pedra_Media", 11, (0.75, 0.6, 0.6), (0.95, -0.3, 0.0), (0, 18, -35), 16, 8),
+          ("Pedra_Pequena", 23, (0.42, 0.36, 0.3), (-0.55, -0.7, 0.0), (10, 0, 50), 16, 8)],
+    # pedregulho maior sozinho, com uma pedrinha no pé; muitas faces pequenas
+    "2": [("Pedra_Grande", 131, (1.45, 1.15, 1.3), (0.0, 0.0, 0.0), (4, 6, -25), 30, 5),
+          ("Pedra_Pequena", 137, (0.4, 0.34, 0.3), (1.3, -0.55, 0.0), (8, 0, 35), 22, 5)],
+    # quatro pedras médias de poucas faces, grandes e chapadas
+    "3": [("Pedra_Grande", 151, (0.8, 0.7, 0.85), (0.0, 0.0, 0.0), (5, -6, 10), 11, 14),
+          ("Pedra_Media", 157, (0.65, 0.55, 0.6), (0.95, 0.35, 0.0), (0, 12, -40), 10, 14),
+          ("Pedra_Media_2", 163, (0.55, 0.5, 0.45), (-0.85, 0.45, 0.0), (10, 0, 70), 11, 14),
+          ("Pedra_Pequena", 167, (0.35, 0.3, 0.28), (0.3, -0.85, 0.0), (0, 8, 20), 10, 14)],
+    # punhado de seis pedras pequenas, cada uma com uma quantidade de faces
+    "4": [("Pedra_A", 171, (0.5, 0.42, 0.45), (0.0, 0.0, 0.0), (8, 0, 15), 18, 8),
+          ("Pedra_B", 173, (0.4, 0.34, 0.32), (0.75, 0.3, 0.0), (0, 12, -40), 11, 12),
+          ("Pedra_C", 179, (0.34, 0.3, 0.3), (-0.65, 0.4, 0.0), (10, 5, 80), 24, 6),
+          ("Pedra_D", 181, (0.28, 0.24, 0.22), (0.35, -0.65, 0.0), (0, 0, 25), 9, 14),
+          ("Pedra_E", 191, (0.22, 0.2, 0.18), (-0.45, -0.5, 0.0), (15, 0, -60), 14, 8),
+          ("Pedra_F", 193, (0.18, 0.16, 0.14), (1.15, -0.3, 0.0), (0, 20, 10), 12, 10)],
+}
+VARIANT = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else "1"
+NAME = "pedras_anime" if VARIANT == "1" else "pedras_anime_" + VARIANT
 
 OUT = "/tmp/claude-1000/-var-mnt-HD-Godot-jogo-do-passaro/e9ea1f73-169d-4b4a-87c3-1964adef30fc/scratchpad/anime/"
 
@@ -184,15 +213,33 @@ grass_mat = toon("chao_anime", GRASS_STOPS, ao_power=1.0, light_gradient=False)
 import bmesh
 from mathutils import Euler
 
-def rock(name, seed, size, location, rotation, points=16):
+def spread_directions(r, count, tries=12):
+    """Direções espalhadas por igual: cada nova é a mais longe das já escolhidas entre algumas
+    sorteadas. Com poucos pontos, o casco sai arredondado em vez de pontudo como um caco."""
+    chosen = []
+    for _ in range(count):
+        best, best_gap = None, -1.0
+        for _ in range(tries):
+            d = Vector((r.gauss(0, 1), r.gauss(0, 1), r.gauss(0, 1))).normalized()
+            gap = min((d - c).length for c in chosen) if chosen else 1.0
+            if gap > best_gap:
+                best, best_gap = d, gap
+        chosen.append(best)
+    return chosen
+
+def rock(name, seed, size, location, rotation, points=16, join_angle=8, even=False):
     r = random.Random(seed)
     bm = bmesh.new()
-    for _ in range(points):
-        d = Vector((r.gauss(0, 1), r.gauss(0, 1), r.gauss(0, 1))).normalized()
+    if even:
+        directions = spread_directions(r, points)
+    else:
+        directions = (Vector((r.gauss(0, 1), r.gauss(0, 1), r.gauss(0, 1))).normalized()
+                      for _ in range(points))
+    for d in directions:
         bm.verts.new(Vector((d.x * size.x, d.y * size.y, d.z * size.z)) * r.uniform(0.82, 1.0))
     bmesh.ops.convex_hull(bm, input=bm.verts)
     # junta faces quase coplanares: menos faces, maiores e mais gráficas
-    bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(8), verts=bm.verts, edges=bm.edges)
+    bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(join_angle), verts=bm.verts, edges=bm.edges)
     bmesh.ops.bevel(bm, geom=bm.edges[:], offset=min(size) * 0.06, segments=1, affect='EDGES')
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
     me = bpy.data.meshes.new(name)
@@ -209,18 +256,17 @@ def rock(name, seed, size, location, rotation, points=16):
     ob.location = Vector(location) + Vector((0, 0, -zmin - size.z * 0.12))
     return ob
 
-rocks = [
-    rock("Pedra_Grande", 3, Vector((1.0, 0.8, 1.25)), (0.0, 0.0, 0.0), (6, -4, 20)),
-    rock("Pedra_Media", 11, Vector((0.75, 0.6, 0.6)), (0.95, -0.3, 0.0), (0, 18, -35)),
-    rock("Pedra_Pequena", 23, Vector((0.42, 0.36, 0.3)), (-0.55, -0.7, 0.0), (10, 0, 50)),
-]
+# O monte original mantém o sorteio de antes; os outros espalham os pontos por igual.
+rocks = [rock(name, seed, Vector(size), location, rotation, points, join_angle, even=VARIANT != "1")
+         for name, seed, size, location, rotation, points, join_angle in VARIANTS[VARIANT]]
 
 # ---------- chão ----------
 bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, 0))
 ground = bpy.context.object; ground.name = "Chao"
 ground.data.materials.append(grass_mat)
 
-sc.render.filepath = OUT + "pedras_render.png"
+sc.render.filepath = OUT + NAME + "_render.png"
 bpy.ops.render.render(write_still=True)
-bpy.ops.wm.save_as_mainfile(filepath=OUT + "pedras_anime.blend")
-print({o.name: len(o.data.polygons) for o in rocks})
+bpy.ops.wm.save_as_mainfile(filepath="/var/mnt/HD/Godot/jogo do passaro/fontes/pedras_anime/" + NAME + ".blend")
+print("variante", VARIANT, {o.name: len(o.data.polygons) for o in rocks},
+      "topo", round(max((o.matrix_world @ v.co).z for o in rocks for v in o.data.vertices), 2))

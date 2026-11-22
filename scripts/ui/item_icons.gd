@@ -4,8 +4,9 @@ extends RefCounted
 
 ## Espaço entre a borda do espaço e o ícone.
 const MARGIN := 10.0
-## Imagem de cada item, pelo id: recortadas de fontes/icones (veja o LEIAME de lá). Quadradas,
-## com fundo transparente.
+## Imagem de cada item, pelo id, geradas a partir de fontes/icones (veja o LEIAME de lá):
+## pixel art avulsa quando existe, senão o desenho pintado da folha. Quadradas, com fundo
+## transparente.
 const TEXTURES := {
 	"wood": preload("res://textures/itens/wood.png"),
 	"stone": preload("res://textures/itens/stone.png"),
@@ -20,6 +21,10 @@ const TEXTURES := {
 	"stone_axe": preload("res://textures/itens/stone_axe.png"),
 	"iron_axe": preload("res://textures/itens/iron_axe.png"),
 	"steel_axe": preload("res://textures/itens/steel_axe.png"),
+	"plank": preload("res://textures/itens/plank.png"),
+	"stick": preload("res://textures/itens/stick.png"),
+	"stone_block": preload("res://textures/itens/stone_block.png"),
+	"hammer": preload("res://textures/itens/hammer.png"),
 }
 
 

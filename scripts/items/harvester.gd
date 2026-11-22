@@ -7,16 +7,43 @@ extends Node3D
 const SWING_TIME := 0.4
 ## Distância máxima da borda do objeto até o jogador, em metros.
 const REACH := 1.4
+## Lascas do golpe que não faz efeito.
+const BLOCKED_CHIPS := Color(0.82, 0.82, 0.86)
 ## Tipo de objeto -> golpes para quebrar com a mão, a ferramenta que ajuda (Items "tool") e o
-## que solta. O cacto só tem colisão.
+## que solta: "item" x "count" e, nas árvores, os itens a mais de "extra". Com "needs", só
+## quebra com uma ferramenta pelo menos tão forte quanto esse item (o minério pede a picareta de
+## pedra). O cacto só tem colisão.
 const BREAKABLE := {
 	ChunkBuilder.Prop.TREE: {"hits": 4, "tool": "axe", "item": "wood", "count": 3,
-			"chips": Color(0.66, 0.5, 0.36)},
+			"extra": {"stick": 2}, "chips": Color(0.66, 0.5, 0.36)},
+	ChunkBuilder.Prop.TREE_TALL: {"hits": 4, "tool": "axe", "item": "wood", "count": 3,
+			"extra": {"stick": 2}, "chips": Color(0.66, 0.5, 0.36)},
+	ChunkBuilder.Prop.TREE_WIDE: {"hits": 4, "tool": "axe", "item": "wood", "count": 3,
+			"extra": {"stick": 2}, "chips": Color(0.66, 0.5, 0.36)},
+	ChunkBuilder.Prop.TREE_BENT: {"hits": 4, "tool": "axe", "item": "wood", "count": 3,
+			"extra": {"stick": 2}, "chips": Color(0.66, 0.5, 0.36)},
 	ChunkBuilder.Prop.PINE: {"hits": 5, "tool": "axe", "item": "wood", "count": 4,
-			"chips": Color(0.48, 0.34, 0.24)},
+			"extra": {"stick": 2}, "chips": Color(0.48, 0.34, 0.24)},
 	ChunkBuilder.Prop.ROCK: {"hits": 6, "tool": "pickaxe", "item": "stone", "count": 3,
 			"chips": Color(0.62, 0.64, 0.7)},
+	ChunkBuilder.Prop.ROCK_BOULDER: {"hits": 6, "tool": "pickaxe", "item": "stone", "count": 3,
+			"chips": Color(0.62, 0.64, 0.7)},
+	ChunkBuilder.Prop.ROCK_GROUP: {"hits": 6, "tool": "pickaxe", "item": "stone", "count": 3,
+			"chips": Color(0.62, 0.64, 0.7)},
+	ChunkBuilder.Prop.ROCK_PEBBLES: {"hits": 6, "tool": "pickaxe", "item": "stone", "count": 3,
+			"chips": Color(0.62, 0.64, 0.7)},
+	ChunkBuilder.Prop.ORE: {"hits": 8, "tool": "pickaxe", "item": "iron_ore", "count": 2,
+			"needs": "stone_pickaxe", "chips": Color(0.72, 0.42, 0.26)},
+	ChunkBuilder.Prop.ORE_BOULDER: {"hits": 8, "tool": "pickaxe", "item": "iron_ore", "count": 2,
+			"needs": "stone_pickaxe", "chips": Color(0.72, 0.42, 0.26)},
+	ChunkBuilder.Prop.ORE_GROUP: {"hits": 8, "tool": "pickaxe", "item": "iron_ore", "count": 2,
+			"needs": "stone_pickaxe", "chips": Color(0.72, 0.42, 0.26)},
+	ChunkBuilder.Prop.ORE_PEBBLES: {"hits": 8, "tool": "pickaxe", "item": "iron_ore", "count": 2,
+			"needs": "stone_pickaxe", "chips": Color(0.72, 0.42, 0.26)},
 }
+
+## Golpe num objeto que pede ferramenta melhor (o "needs" de BREAKABLE).
+signal needs_tool(item_id: String)
 
 var player: TestPlayer
 var manager: ChunkManager
@@ -65,11 +92,18 @@ func _swing() -> void:
 	var toward := place.origin - player.global_position
 	player.rotation.y = atan2(-toward.x, -toward.z)
 
-	var cell := chunk.prop_cell(kind, index)
-	_hits[cell] = float(_hits.get(cell, 0.0)) + _power(spec.tool)
 	var flat := (toward * Vector3(1.0, 0.0, 1.0)).normalized()
 	var contact := place.origin - flat * PropColliders.RADIUS[kind] * place.basis.x.length()
 	contact.y = player.global_position.y + 0.3
+	var power := _power(spec.tool)
+	if spec.has("needs") and power < float(Items.info(spec.needs).power):
+		# Ferramenta fraca: o objeto só treme, solta faísca cinza e o dano não conta.
+		chunk.shake_prop(kind, index, player.global_position)
+		_spawn_chips(contact, BLOCKED_CHIPS, 4)
+		needs_tool.emit(spec.needs)
+		return
+	var cell := chunk.prop_cell(kind, index)
+	_hits[cell] = float(_hits.get(cell, 0.0)) + power
 	_spawn_chips(contact, spec.chips, 8)
 	if _hits[cell] < spec.hits - 0.01:
 		chunk.shake_prop(kind, index, player.global_position)
@@ -79,6 +113,9 @@ func _swing() -> void:
 	manager.break_prop(chunk, kind, index)
 	_spawn_chips(contact, spec.chips, 20)
 	inventory.add(spec.item, spec.count)
+	var extra: Dictionary = spec.get("extra", {})
+	for id: String in extra:
+		inventory.add(id, extra[id])
 
 
 ## Dano do golpe: o "power" da ferramenta escolhida na hotbar, se ela servir para este
@@ -101,7 +138,7 @@ func _spawn_falling(mesh: Mesh, place: Transform3D, kind: int, away: Vector3) ->
 	var tween := piece.create_tween()
 	var shrink := func(t: float, start: Basis) -> void:
 		piece.global_basis = start.scaled(Vector3.ONE * maxf(1.0 - t, 0.02))
-	if kind == ChunkBuilder.Prop.ROCK:
+	if ChunkBuilder.is_rock(kind):
 		tween.tween_method(shrink.bind(place.basis), 0.0, 1.0, 0.35) \
 				.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
 	else:

@@ -47,11 +47,19 @@ var _prop_material := ShaderMaterial.new()
 ## Quantos chunks estão em cada distância, na ordem de PropLods.Tier.
 var tier_counts := PackedInt32Array([0, 0, 0])
 var _lods := PropLods.new()
-## Células (Vector2i) dos objetos quebrados pelo jogador. Um mundo novo começa sem nenhum.
+## Células (Vector2i) dos objetos quebrados pelo jogador. Um mundo gerado de novo começa sem
+## nenhum. Vai para o save do mundo (`save_state`/`load_state`).
 var broken_props: Dictionary = {}
 var _lod_timer := 0.0
 ## Qual trabalho da passada roda neste frame: 0 distâncias, 1 folhas, 2 grama.
 var _lod_step := 0
+## Distâncias de _full_lod_distance e _low_lod_distance, lidas do menu uma vez por
+## _refresh_queue: _wanted_lod roda para cada chunk do raio, e ler o menu ali custava ~15 ms.
+var _lod_full_m := 0.0
+## Coordenadas dos chunks com colisão ligada (até 3x3 em volta do alvo). Assim a passada
+## mexe só neles, e não em todos os chunks carregados.
+var _collision_coords: Dictionary = {}
+var _lod_low_m := 0.0
 ## Chunks esperando para subir de distância, do mais perto para o mais longe: [chunk, tier].
 var _upgrades: Array = []
 var _leaves := FallingLeaves.new()
@@ -227,7 +235,6 @@ func _rebuild_world() -> void:
 	if world != null:
 		_retired.append(world)
 	world = WorldGen.new(params.values.duplicate(), _version)
-	broken_props.clear()
 	_queue_dirty = true
 	_map_center = Vector2.INF
 	_debug_dirty = true
@@ -262,14 +269,18 @@ func apply_visuals() -> void:
 	var distance := params.f("prop_distance")
 	for chunk: TerrainChunk in chunks.values():
 		chunk.set_prop_distance(distance)
-	_leaves.configure(params.b("leaves_on"), int(params.f("leaves_amount")))
+	_leaves.configure(params.b("leaves_on"), int(params.f("leaves_amount")),
+			params.f("leaves_distance"))
 	_grass.match_ground(_terrain_material)
 	_grass.configure(params, world.seed_value)
 	for mesh in _lods.meshes:
 		var foliage := PropMeshes.foliage_material(mesh)
-		if foliage != null:
-			foliage.set_shader_parameter("wind_strength", params.f("wind_strength"))
-			foliage.set_shader_parameter("wind_speed", params.f("wind_speed"))
+		if foliage == null:
+			continue
+		# Tronco e copa leem o mesmo vento, senão as folhas se soltam dos galhos.
+		for material: ShaderMaterial in [foliage, mesh.surface_get_material(0)]:
+			for key in ["wind_strength", "wind_speed", "trunk_bend", "branch_sway"]:
+				material.set_shader_parameter(key, params.f(key))
 	_debug_dirty = true
 
 
@@ -292,6 +303,8 @@ func _process(_delta: float) -> void:
 			if _regen_clear:
 				_clear_chunks()
 			_regen_clear = false
+			# Um mundo gerado de novo começa sem nada quebrado.
+			broken_props.clear()
 			_rebuild_world()
 	var center := world.chunk_of(focus.global_position.x, focus.global_position.z)
 	if center != _center:
@@ -318,6 +331,7 @@ func _clear_chunks() -> void:
 	for chunk: TerrainChunk in chunks.values():
 		chunk.queue_free()
 	chunks.clear()
+	_collision_coords.clear()
 	_upgrades.clear()
 
 
@@ -327,9 +341,9 @@ func _clear_chunks() -> void:
 func _wanted_lod(coord: Vector2i, slack := 0.0) -> int:
 	var size := world.chunk_size
 	var distance := (Vector2(coord - _center).length() - slack) * size
-	if distance <= _full_lod_distance():
+	if distance <= _lod_full_m:
 		return 0
-	if distance <= _low_lod_distance():
+	if distance <= _lod_low_m:
 		return 1
 	return ChunkBuilder.LOD_COUNT - 1
 
@@ -346,6 +360,8 @@ func _low_lod_distance() -> float:
 
 ## Lista o que falta dentro do raio, por distância, e descarta o que ficou longe demais.
 func _refresh_queue() -> void:
+	_lod_full_m = _full_lod_distance()
+	_lod_low_m = _low_lod_distance()
 	var radius := params.i("load_radius")
 	var keep := radius + params.i("unload_margin")
 	for coord: Vector2i in chunks.keys():
@@ -356,9 +372,17 @@ func _refresh_queue() -> void:
 		if distance_sq > keep * keep or stale:
 			chunks[coord].queue_free()
 			chunks.erase(coord)
-	for coord: Vector2i in chunks:
-		var offset: Vector2i = coord - _center
-		chunks[coord].set_collision(maxi(absi(offset.x), absi(offset.y)) <= COLLISION_RADIUS)
+	var with_collision := {}
+	for dz in range(-COLLISION_RADIUS, COLLISION_RADIUS + 1):
+		for dx in range(-COLLISION_RADIUS, COLLISION_RADIUS + 1):
+			var coord := _center + Vector2i(dx, dz)
+			if chunks.has(coord):
+				chunks[coord].set_collision(true)
+				with_collision[coord] = true
+	for coord: Vector2i in _collision_coords:
+		if not with_collision.has(coord) and chunks.has(coord):
+			chunks[coord].set_collision(false)
+	_collision_coords = with_collision
 	_queue.clear()
 	for dz in range(-radius, radius + 1):
 		for dx in range(-radius, radius + 1):
@@ -430,7 +454,10 @@ func _apply(data: Dictionary) -> void:
 		_queue_dirty = true
 	chunk.apply(data, _terrain_material, _water_material, _lods, params.f("prop_distance"),
 			broken_props)
-	chunk.set_collision(maxi(absi(offset.x), absi(offset.y)) <= COLLISION_RADIUS)
+	var collides := maxi(absi(offset.x), absi(offset.y)) <= COLLISION_RADIUS
+	chunk.set_collision(collides)
+	if collides:
+		_collision_coords[coord] = true
 	_debug_dirty = true
 
 
@@ -505,10 +532,27 @@ func break_prop(chunk: TerrainChunk, kind: int, index: int) -> void:
 	chunk.remove_prop(kind, index)
 
 
+func save_state() -> Dictionary:
+	return {"broken": broken_props.keys()}
+
+
+## Carregar antes do `setup`, para os chunks já nascerem sem o que foi quebrado.
+func load_state(data: Dictionary) -> void:
+	broken_props.clear()
+	for cell: Vector2i in data.broken:
+		broken_props[cell] = true
+
+
 ## O chão sob este ponto já tem colisão? O jogador espera por isso antes de cair.
 func ground_ready(x: float, z: float) -> bool:
 	var chunk := chunk_at(x, z)
 	return chunk != null and chunk.has_collision()
+
+
+## Os objetos ainda estão escondidos enquanto os impostores são gerados (abertura do jogo)? A
+## tela de carregamento espera isso acabar.
+func impostors_baking() -> bool:
+	return _lods.baking
 
 
 func pending_count() -> int:

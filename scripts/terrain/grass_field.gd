@@ -58,7 +58,7 @@ var _tasks: Dictionary = {}
 var _done: Array[Dictionary] = []
 var _done_mutex := Mutex.new()
 var _enabled := true
-var _radius := 40.0
+var _radius := 60.0
 ## O que muda o resultado de um bloco. Quando muda, tudo é refeito.
 var _settings: Dictionary = {}
 var _player: Node3D

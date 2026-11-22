@@ -1,9 +1,27 @@
 ## Árvore estilo anime, seguindo guias/arvore-anime-folhagem.md (sessão 1, Blender).
 ## Copa: tufos de cartões com alpha em pincelada, normais esféricas por tufo, cartões girados em 3D,
 ## shader Diffuse -> Shader to RGB -> Color Ramp, AO multiplicado e gradiente na luz.
-import bpy, math, random
+## Rodar: blender -b --python arvore_anime.py -- <variante>, com a variante de 1 a 4 (VARIANTS).
+import bpy, math, random, sys
 import numpy as np
 from mathutils import Vector
+
+# Formas da árvore. A 1 é a árvore original; as outras mudam a copa e o tronco.
+# crown/rad: centro e raios da copa oval. trunk_top: altura do tronco. lean: quanto o topo do
+# tronco sai para o lado (x, y), em curva. branch_min: altura mínima onde saem os galhos.
+VARIANTS = {
+    "1": dict(seed=8, edge_seed=11, crown=(0, 0, 6.2), rad=(2.5, 2.5, 3.1), tufts=26,
+              trunk_top=8.2, lean=(0.0, 0.0), branch_min=3.3),
+    "2": dict(seed=21, edge_seed=22, crown=(0, 0, 7.2), rad=(2.0, 2.1, 3.9), tufts=26,
+              trunk_top=9.6, lean=(0.0, 0.0), branch_min=4.2),       # alta e estreita
+    "3": dict(seed=34, edge_seed=35, crown=(0, 0, 5.4), rad=(3.4, 3.1, 2.3), tufts=32,
+              trunk_top=6.8, lean=(0.0, 0.0), branch_min=2.8),       # larga e baixa
+    "4": dict(seed=47, edge_seed=48, crown=(2.2, 0.4, 5.7), rad=(2.8, 2.2, 2.5), tufts=24,
+              trunk_top=7.2, lean=(2.3, 0.4), branch_min=2.6),       # torta, copa de lado
+}
+VARIANT = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else "1"
+V = VARIANTS[VARIANT]
+NAME = "arvore_anime" if VARIANT == "1" else "arvore_anime_" + VARIANT
 
 OUT = "/tmp/claude-1000/-var-mnt-HD-Godot-jogo-do-passaro/e9ea1f73-169d-4b4a-87c3-1964adef30fc/scratchpad/anime/"
 
@@ -64,9 +82,12 @@ wl.new(w_path.outputs["Is Camera Ray"], w_mix.inputs[0])
 wl.new(w_dark.outputs[0], w_mix.inputs[1]); wl.new(w_sky.outputs[0], w_mix.inputs[2])
 wl.new(w_mix.outputs[0], w_out.inputs[0])
 
-CROWN = Vector((0, 0, 6.2))
+CROWN = Vector(V["crown"])
+RAD = Vector(V["rad"])
 SCALE = 1.5                               # escala final da árvore inteira
-LEAF_TOTAL = 1946                         # 20% menos que os 2433 cartões anteriores
+# Cartões na proporção da superfície da copa: 1946 (e 650 na casca) na árvore original.
+CROWN_AREA = (RAD.x * RAD.y + RAD.x * RAD.z + RAD.y * RAD.z) / 21.75
+LEAF_TOTAL = round(1946 * CROWN_AREA)
 sun_data = bpy.data.lights.new("Sol", 'SUN')
 sun_data.energy = 4.0
 sun_data.angle = math.radians(2)
@@ -208,11 +229,10 @@ bark_mat = toon("tronco_anime", BARK_STOPS, light_gradient=False)
 grass_mat = toon("chao_anime", GRASS_STOPS, ao_power=1.0, light_gradient=False)
 
 # ---------- forma: tufos dentro de uma copa oval ----------
-rnd = random.Random(8)
-RAD = Vector((2.5, 2.5, 3.1))
+rnd = random.Random(V["seed"])
 tufts = []                        # (centro, raio)
 tries = 0
-while len(tufts) < 26 and tries < 30000:
+while len(tufts) < V["tufts"] and tries < 30000:
     tries += 1
     d = Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-1, 1)))
     if d.length > 1 or d.length < 0.5:
@@ -248,6 +268,39 @@ for c, r in tufts:
             uvs.append(uv)
             normals.append(n)
         faces.append((first, first + 1, first + 2, first + 3))
+
+# ---------- cartões extras na casca da copa ----------
+# Com o cacho de folhas pequenas (folhas_cacho.py) a borda da copa ficava vazada. Os extras só
+# nascem onde o tufo está virado para fora e perto da casca da copa. Sorteio próprio, para os
+# cartões de cima continuarem nos mesmos lugares.
+EDGE_TOTAL = round(650 * CROWN_AREA)
+EDGE_FACING = 0.35           # quanto o ponto do tufo precisa olhar para fora da copa
+EDGE_SHELL = 0.85            # distância mínima do centro, em fração do raio da copa
+edge_rnd = random.Random(V["edge_seed"])
+edge_count = 0
+while edge_count < EDGE_TOTAL:
+    c, r = edge_rnd.choices(tufts, weights=[r * r for _, r in tufts])[0]
+    d = Vector((edge_rnd.gauss(0, 1), edge_rnd.gauss(0, 1), edge_rnd.gauss(0, 1))).normalized()
+    p = c + d * r * edge_rnd.uniform(0.8, 1.0)
+    rel = p - CROWN
+    shell = Vector((rel.x / RAD.x, rel.y / RAD.y, rel.z / RAD.z))
+    if shell.length < EDGE_SHELL or d.dot(shell.normalized()) < EDGE_FACING:
+        continue
+    n = d
+    size = 0.32 * edge_rnd.uniform(0.75, 1.25)
+    ang = edge_rnd.uniform(0, 2 * math.pi)
+    face_n = (n + Vector((edge_rnd.gauss(0, 1), edge_rnd.gauss(0, 1), edge_rnd.gauss(0, 1))) * 0.7).normalized()
+    helper = Vector((0, 0, 1)) if abs(face_n.z) < 0.9 else Vector((1, 0, 0))
+    e1 = helper.cross(face_n).normalized(); e2 = face_n.cross(e1)
+    ax = (e1 * math.cos(ang) + e2 * math.sin(ang)) * size * 0.5
+    ay = (-e1 * math.sin(ang) + e2 * math.cos(ang)) * size * 0.5
+    first = len(verts)
+    for sx, sy, uv in ((-1, -1, (0, 0)), (1, -1, (1, 0)), (1, 1, (1, 1)), (-1, 1, (0, 1))):
+        verts.append(p + ax * sx + ay * sy)
+        uvs.append(uv)
+        normals.append(n)
+    faces.append((first, first + 1, first + 2, first + 3))
+    edge_count += 1
 
 leaf_me = bpy.data.meshes.new("Arvore_Folhas")
 leaf_me.from_pydata([tuple(v) for v in verts], [], faces)
@@ -298,12 +351,19 @@ def tube(points, radii, sides=7):
             a0 = first + i * sides + k; b0 = first + i * sides + (k + 1) % sides
             wf.append((a0, b0, b0 + sides, a0 + sides))
 
-trunk = [Vector((math.sin(z * 0.5) * 0.12, 0.05 * math.cos(z), z)) for z in np.linspace(0, 8.2, 10)]
+TOP = V["trunk_top"]
+def trunk_at(z):
+    # ondulação leve e, na torta, a inclinação que cresce para cima
+    bend = (z / TOP) ** 2
+    return Vector((math.sin(z * 0.5) * 0.12 + V["lean"][0] * bend,
+                   0.05 * math.cos(z) + V["lean"][1] * bend, z))
+
+trunk = [trunk_at(z) for z in np.linspace(0, TOP, 10)]
 tube(trunk, [0.17 * (1 - i / 9) ** 0.7 + 0.03 for i in range(10)], 8)
 outer = sorted(tufts, key=lambda t: -(t[0] - CROWN).length)[:8]
 for c, r in outer:
-    z0 = max(3.3, min(7.5, c.z - 1.2))
-    start = Vector((math.sin(z0 * 0.5) * 0.12, 0.05 * math.cos(z0), z0))
+    z0 = max(V["branch_min"], min(TOP - 0.7, c.z - 1.2))
+    start = trunk_at(z0)
     mid = start.lerp(c, 0.55) + Vector((0, 0, 0.35))
     tube([start, mid, c], [0.07, 0.045, 0.02], 5)
 wood_me = bpy.data.meshes.new("Arvore_Galhos")
@@ -324,11 +384,12 @@ bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, 0))
 ground = bpy.context.object; ground.name = "Chao"
 ground.data.materials.append(grass_mat)
 
-sc.render.filepath = OUT + "render.png"
+sc.render.filepath = OUT + NAME + "_render.png"
 bpy.ops.render.render(write_still=True)
 cam.location = (9, -60, 9.0); cam.rotation_euler = (math.radians(90), 0, math.radians(8))
-sc.render.filepath = OUT + "render_perto.png"
+sc.render.filepath = OUT + NAME + "_render_perto.png"
 bpy.ops.render.render(write_still=True)
 cam.location = (0, -117, 7.8); cam.rotation_euler = (math.radians(90), 0, 0)
-bpy.ops.wm.save_as_mainfile(filepath=OUT + "arvore_anime.blend")
-print("tufos", len(tufts), "cartoes", len(faces))
+bpy.ops.wm.save_as_mainfile(filepath="/var/mnt/HD/Godot/jogo do passaro/fontes/arvore_anime/" + NAME + ".blend")
+print("variante", VARIANT, "tufos", len(tufts), "cartoes", len(faces), "topo",
+      round(max(v.co.z for v in leaf_me.vertices), 2))

@@ -4,16 +4,26 @@ extends RefCounted
 
 ## id -> nome na tela, descrição curta e quantos cabem numa pilha. Ferramentas têm também
 ## "tool" (o que elas cortam, veja Harvester) e "power" (dano de cada golpe; a mão é 1).
-## O minério e as barras ainda não podem ser obtidos no mundo.
+## O minério ainda não pode ser obtido no mundo.
 const DATA := {
-	"wood": {"name": "Madeira", "description": "Tora cortada de árvore.", "stack": 50},
+	"wood": {"name": "Tronco de madeira", "description": "Tronco cortado de árvore.", "stack": 50},
+	"plank": {"name": "Tábua de madeira", "description": "Tábua serrada do tronco.", "stack": 50},
+	"stick": {"name": "Graveto", "description": "Galho fino. Cai das árvores derrubadas.",
+			"stack": 50},
 	"stone": {"name": "Pedra", "description": "Pedaço de rocha.", "stack": 50},
+	"stone_block": {"name": "Bloco de pedra", "description": "Pedra lavrada em bloco.",
+			"stack": 50},
+	"coal": {"name": "Carvão", "description": "Tronco queimado na fornalha. Funde metal.",
+			"stack": 50},
 	"iron_ore": {"name": "Minério de ferro", "description": "Rocha com ferro, para fundir.",
 			"stack": 50},
 	"iron_bar": {"name": "Barra de ferro", "description": "Ferro fundido do minério.",
 			"stack": 50},
 	"steel_bar": {"name": "Barra de aço", "description": "Ferro refinado, mais duro.",
 			"stack": 50},
+	"hammer": {"name": "Martelo",
+			"description": "Na hotbar, abre a construção: escolha a peça e clique para colocar.",
+			"stack": 1},
 	"wood_axe": {"name": "Machado de madeira", "description": "Corta árvores um pouco mais rápido.",
 			"stack": 1, "tool": "axe", "power": 1.5},
 	"stone_axe": {"name": "Machado de pedra", "description": "Corta árvores mais rápido.",

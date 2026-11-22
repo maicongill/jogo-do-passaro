@@ -33,6 +33,10 @@ def islands(me):
     return [find(i) for i in range(len(me.vertices))]
 
 RAYS, DIST = 32, 1.5
+# Os blocos encostados deixam o AO bem mais forte que o das pedras: ele é esticado a partir
+# daqui, para a fachada não ficar mais escura que o resto do mundo. O interior escurece depois
+# disso, para continuar um vão escuro.
+AO_FLOOR = 0.5
 TOWER_R, TOWER_WALL = 2.3, 0.6      # mesmas medidas do torre_anime.py
 
 def inside_tower(c, n):
@@ -67,9 +71,10 @@ for name in PARTS:
             loc, _, _, dist = tree.ray_cast(c + n * 0.01, d, DIST)
             if loc is not None:
                 hits += 1.0 - 0.6 * dist / DIST
-        value = (1.0 - 0.72 * hits / RAYS) * tint[block[poly.vertices[0]]]
+        occlusion = 1.0 - 0.72 * hits / RAYS
+        value = (AO_FLOOR + (1.0 - AO_FLOOR) * occlusion) * tint[block[poly.vertices[0]]]
         if name == "Torre" and inside_tower(c, n):
-            value *= 0.55
+            value *= 0.4
         value = min(value, 1.0)
         values.append(value)
         for li in poly.loop_indices:
