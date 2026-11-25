@@ -499,6 +499,34 @@ Arquivo: `scripts/structures/structure_manager.gd`.
   do mundo, enquanto os chunks ainda carregam.
 - Resultado: a primeira torre entra em 0,02 ms em vez de 23 ms.
 
+### Grama rala ao longe
+
+Arquivos: `scripts/terrain/grass_field.gd` e `shaders/grass.gdshader`.
+
+- Até 25 m da câmera todos os tufos aparecem; dali até 90 m a quantidade cai para 30%
+  (`THIN_START`, `THIN_END` e `THIN_KEEP`). Os que ficam alargam até 1,5 vez.
+- Cada bloco limita os tufos com o `visible_instance_count` do MultiMesh. Os tufos ficam em ordem
+  sorteada pela seed, para o corte ralear por igual, e o shader encolhe cada um antes do corte.
+- A conta de `_keep` existe no script e no shader: se mudar num, mude no outro.
+- Resultado no teste, com raio de 115 m: 33% menos tufos desenhados e grama de 23% a 28% mais
+  barata no llvmpipe, com a imagem quase igual.
+
+### Árvores e cacto com níveis de detalhe
+
+Arquivos: `scripts/terrain/prop_mesh_lods.gd` (novo) e `scripts/terrain/chunk_manager.gd`.
+
+- A copa das árvores e do pinheiro fica com metade dos cartões de folha a partir de uns 60 m e um
+  quarto a partir de uns 130 m (`LEAF_LODS`). Os que ficam são maiores, para a copa continuar
+  cheia.
+- O cacto usa a simplificação da Godot (`ImporterMesh.generate_lods`).
+- A Godot troca o nível sozinha (mesh LOD), também na sombra, pelo ponto do chunk mais perto da
+  câmera. As distâncias valem para 1920 de largura e crescem com a resolução.
+- Os níveis entram depois que os impostores são gerados, e levam 0,2 s para montar.
+- Com mesh LOD, o contador de primitivas da Godot conta uma instância só do MultiMesh: para medir,
+  usar o tempo da placa de vídeo.
+- Resultado no teste, no llvmpipe e com 1360 de largura: frame 44% mais leve na floresta vista do
+  alto e de 14% a 16% no deserto.
+
 ## Registro
 
 ### 2026-11-10
@@ -518,6 +546,14 @@ Arquivo: `scripts/structures/structure_manager.gd`.
 
 - Borda de chunk sem pico (aprovada pelo usuário).
 - Primeira torre sem pico (aprovada pelo usuário).
+
+### 2026-11-23
+
+- Grama rala ao longe (aprovada pelo usuário).
+
+### 2026-11-25
+
+- Árvores e cacto com níveis de detalhe (aprovados pelo usuário).
 
 ---
 

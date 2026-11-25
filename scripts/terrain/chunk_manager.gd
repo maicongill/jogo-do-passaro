@@ -124,6 +124,8 @@ func setup(terrain_params: TerrainParams, target: Node3D) -> void:
 func _on_impostors_ready(baker: ImpostorBaker) -> void:
 	baker.queue_free()
 	_lods.baking = false
+	# Só agora: os impostores são gerados das malhas sem os cartões extras dos níveis.
+	_lods.meshes = PropMeshLods.build(_lods.meshes)
 	var start := _first_tier()
 	for chunk: TerrainChunk in chunks.values():
 		chunk.set_tier(start)

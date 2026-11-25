@@ -12,11 +12,24 @@ extends Node3D
 ## A densidade segue um ruído grande: em parte a grama é cheia, em parte fica rala ou abre
 ## clareiras. `_large` é uma cópia exata do `terrain_large` de shaders/terrain_color.gdshaderinc.
 ##
+## Longe, cada bloco desenha só uma parte dos tufos (`_keep`), e os que ficam são mais largos,
+## para o gramado continuar cheio. Os tufos estão em ordem sorteada, então cortar o fim da
+## lista raleia o bloco por igual; o shader encolhe cada um antes de ele ser cortado.
+##
 ## Planície e floresta têm parâmetros próprios; os vales da montanha usam os da floresta. O
 ## chunk diz, por vértice, quanto do chão é floresta, e cada tufo mistura os dois conjuntos.
 
 const BLOCK := 16.0
 const VARIANTS := 4
+## Até THIN_START metros da câmera todos os tufos aparecem; a partir de THIN_END, só a parte
+## THIN_KEEP deles.
+const THIN_START := 25.0
+const THIN_END := 90.0
+const THIN_KEEP := 0.3
+## Faixa da lista em que os tufos encolhem antes de serem cortados.
+const THIN_FADE := 0.12
+## Quanto a câmera pode andar entre um `update` e o próximo (no voo, até 60 m/s).
+const THIN_MARGIN := 16.0
 ## Blocos começados por atualização, para entrar na tela sem travar o jogo.
 const MAX_STARTS := 4
 const CARD_SIZE := 256
@@ -77,6 +90,10 @@ func setup(player: Node3D) -> void:
 	_material.shader = preload("res://shaders/grass.gdshader")
 	_material.set_shader_parameter("cards", _card_atlas())
 	_material.set_shader_parameter("variants", VARIANTS)
+	_material.set_shader_parameter("thin_start", THIN_START)
+	_material.set_shader_parameter("thin_end", THIN_END)
+	_material.set_shader_parameter("thin_keep", THIN_KEEP)
+	_material.set_shader_parameter("thin_fade", THIN_FADE)
 	_bake_material.shader = preload("res://shaders/grass_ground_bake.gdshader")
 
 
@@ -205,6 +222,8 @@ func update(manager: ChunkManager, eye: Vector3) -> void:
 		if not wanted.has(key):
 			_blocks[key].node.queue_free()
 			_blocks.erase(key)
+		elif _blocks[key].node.multimesh != null:
+			_thin(_blocks[key].node.multimesh, sqrt(wanted[key]))
 
 	var order := wanted.keys()
 	order.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return wanted[a] < wanted[b])
@@ -227,6 +246,18 @@ func update(manager: ChunkManager, eye: Vector3) -> void:
 		var task := WorkerThreadPool.add_task(_build.bind(key, source, settings))
 		_tasks[key] = {"task": task, "version": chunk.version}
 		started += 1
+
+
+## Parte dos tufos que aparece a esta distância da câmera. Mesma conta no grass.gdshader.
+static func _keep(distance: float) -> float:
+	return lerpf(1.0, THIN_KEEP, smoothstep(THIN_START, THIN_END, distance))
+
+
+## Desenha só os tufos que podem aparecer, pelo ponto do bloco mais perto da câmera.
+func _thin(multimesh: MultiMesh, distance: float) -> void:
+	var nearest := distance - BLOCK * 0.71 - THIN_MARGIN
+	var shown := minf(_keep(nearest) * (1.0 + THIN_FADE), 1.0)
+	multimesh.visible_instance_count = ceili(multimesh.instance_count * shown)
 
 
 func _collect() -> void:
@@ -261,6 +292,7 @@ func _collect() -> void:
 			multimesh.instance_count = buffer.size() / 16
 			multimesh.buffer = buffer
 			node.multimesh = multimesh
+			material.set_shader_parameter("tuft_count", multimesh.instance_count)
 			_bake(block, result.roots, result.grounds)
 		add_child(node)
 		_blocks[key] = block
@@ -317,71 +349,90 @@ func _build(key: Vector2i, source: Dictionary, settings: Dictionary) -> void:
 	var row := res + 1
 	var x0 := key.x * BLOCK
 	var z0 := key.y * BLOCK
-	for cz in range(floori(z0 / cell), ceili((z0 + BLOCK) / cell)):
-		for cx in range(floori(x0 / cell), ceili((x0 + BLOCK) / cell)):
-			var px := (cx + _rand(cx, cz, seed_value + 61)) * cell
-			var pz := (cz + _rand(cx, cz, seed_value + 62)) * cell
-			if px < x0 or px >= x0 + BLOCK or pz < z0 or pz >= z0 + BLOCK:
-				continue
-			var fx := clampf((px - chunk_origin.x) / step, 0.0, res - 0.001)
-			var fz := clampf((pz - chunk_origin.z) / step, 0.0, res - 0.001)
-			var i := int(fx)
-			var j := int(fz)
-			fx -= i
-			fz -= j
-			var a := j * row + i
-			var b := a + 1
-			var c := a + row
-			var d := c + 1
-			var biome := _mix(weights[a], weights[b], weights[c], weights[d], fx, fz)
-			if biome <= 0.01:
-				continue
-			var forest := _mix(forests[a].x, forests[b].x, forests[c].x, forests[d].x, fx, fz)
-			var valley := _mix(forests[a].y, forests[b].y, forests[c].y, forests[d].y, fx, fz)
-			var density := lerpf(plains.density, woods.density, forest) / top_density
-			var p := Vector2(px, pz)
-			var noise := _clearing_noise(p, plains.size)
-			if woods.size != plains.size and forest > 0.0:
-				noise = lerpf(noise, _clearing_noise(p, woods.size), forest)
-			var amount := smoothstep(lerpf(plains.clearing, woods.clearing, forest),
-					lerpf(plains.full, woods.full, forest), noise)
-			if _rand(cx, cz, seed_value + 63) >= amount * minf(biome, 1.0) * density:
-				continue
-			var y := _mix(ground[a], ground[b], ground[c], ground[d], fx, fz)
-			var normal := (normals[a].lerp(normals[b], fx)).lerp(
-					normals[c].lerp(normals[d], fx), fz).normalized()
-			var color := (colors[a].lerp(colors[b], fx)).lerp(colors[c].lerp(colors[d], fx), fz)
+	for spot: Vector2i in _shuffled_cells(key, cell, seed_value):
+		var cx := spot.x
+		var cz := spot.y
+		var px := (cx + _rand(cx, cz, seed_value + 61)) * cell
+		var pz := (cz + _rand(cx, cz, seed_value + 62)) * cell
+		if px < x0 or px >= x0 + BLOCK or pz < z0 or pz >= z0 + BLOCK:
+			continue
+		var fx := clampf((px - chunk_origin.x) / step, 0.0, res - 0.001)
+		var fz := clampf((pz - chunk_origin.z) / step, 0.0, res - 0.001)
+		var i := int(fx)
+		var j := int(fz)
+		fx -= i
+		fz -= j
+		var a := j * row + i
+		var b := a + 1
+		var c := a + row
+		var d := c + 1
+		var biome := _mix(weights[a], weights[b], weights[c], weights[d], fx, fz)
+		if biome <= 0.01:
+			continue
+		var forest := _mix(forests[a].x, forests[b].x, forests[c].x, forests[d].x, fx, fz)
+		var valley := _mix(forests[a].y, forests[b].y, forests[c].y, forests[d].y, fx, fz)
+		var density := lerpf(plains.density, woods.density, forest) / top_density
+		var p := Vector2(px, pz)
+		var noise := _clearing_noise(p, plains.size)
+		if woods.size != plains.size and forest > 0.0:
+			noise = lerpf(noise, _clearing_noise(p, woods.size), forest)
+		var amount := smoothstep(lerpf(plains.clearing, woods.clearing, forest),
+				lerpf(plains.full, woods.full, forest), noise)
+		if _rand(cx, cz, seed_value + 63) >= amount * minf(biome, 1.0) * density:
+			continue
+		var y := _mix(ground[a], ground[b], ground[c], ground[d], fx, fz)
+		var normal := (normals[a].lerp(normals[b], fx)).lerp(
+				normals[c].lerp(normals[d], fx), fz).normalized()
+		var color := (colors[a].lerp(colors[b], fx)).lerp(colors[c].lerp(colors[d], fx), fz)
 
-			var lean := Vector3(_rand(cx, cz, seed_value + 64) - 0.5, 0.0,
-					_rand(cx, cz, seed_value + 65) - 0.5) * TUFT_TILT * 2.0
-			var up := (Vector3.UP.lerp(normal, GROUND_FOLLOW) + lean).normalized()
-			# Perto das clareiras os tufos ficam menores: a grama afina em vez de acabar.
-			# A variação sorteia para mais ou para menos em volta do tamanho do bioma.
-			var variety := lerpf(plains.variety, woods.variety, forest)
-			var s := lerpf(plains.scale, woods.scale, forest) * lerpf(0.5, 1.0, amount) \
-					* (1.0 + (_rand(cx, cz, seed_value + 66) * 2.0 - 1.0) * variety)
-			var basis := Basis(Quaternion(Vector3.UP, up)) \
-					* Basis(Vector3.UP, _rand(cx, cz, seed_value + 67) * TAU)
-			basis = basis.scaled(Vector3.ONE * s)
-			var variant := float(mini(int(_rand(cx, cz, seed_value + 68) * VARIANTS), VARIANTS - 1))
-			buffer.append_array(PackedFloat32Array([
-				basis.x.x, basis.y.x, basis.z.x, px,
-				basis.x.y, basis.y.y, basis.z.y, y - 0.03,
-				basis.x.z, basis.y.z, basis.z.z, pz,
-				# Desenho na parte inteira, floresta na fracionária (grass.gdshader).
-				normal.x, normal.y, normal.z,
-				variant + clampf(forest, 0.0, 1.0) * 0.99,
-			]))
-			roots.append_array(PackedFloat32Array([px, y - 0.03, pz, 1.0 - normal.y]))
-			# Vale e marca de rio na parte inteira, floresta na fracionária
-			# (grass_ground_bake.gdshader).
-			grounds.append_array(PackedFloat32Array([color.r, color.g, color.b,
-					(1.0 if valley > 0.5 else 0.0) + (2.0 if color.a >= 0.5 else 0.0)
-					+ clampf(forest, 0.0, 1.0) * 0.99]))
+		var lean := Vector3(_rand(cx, cz, seed_value + 64) - 0.5, 0.0,
+				_rand(cx, cz, seed_value + 65) - 0.5) * TUFT_TILT * 2.0
+		var up := (Vector3.UP.lerp(normal, GROUND_FOLLOW) + lean).normalized()
+		# Perto das clareiras os tufos ficam menores: a grama afina em vez de acabar.
+		# A variação sorteia para mais ou para menos em volta do tamanho do bioma.
+		var variety := lerpf(plains.variety, woods.variety, forest)
+		var s := lerpf(plains.scale, woods.scale, forest) * lerpf(0.5, 1.0, amount) \
+				* (1.0 + (_rand(cx, cz, seed_value + 66) * 2.0 - 1.0) * variety)
+		var basis := Basis(Quaternion(Vector3.UP, up)) \
+				* Basis(Vector3.UP, _rand(cx, cz, seed_value + 67) * TAU)
+		basis = basis.scaled(Vector3.ONE * s)
+		var variant := float(mini(int(_rand(cx, cz, seed_value + 68) * VARIANTS), VARIANTS - 1))
+		buffer.append_array(PackedFloat32Array([
+			basis.x.x, basis.y.x, basis.z.x, px,
+			basis.x.y, basis.y.y, basis.z.y, y - 0.03,
+			basis.x.z, basis.y.z, basis.z.z, pz,
+			# Desenho na parte inteira, floresta na fracionária (grass.gdshader).
+			normal.x, normal.y, normal.z,
+			variant + clampf(forest, 0.0, 1.0) * 0.99,
+		]))
+		roots.append_array(PackedFloat32Array([px, y - 0.03, pz, 1.0 - normal.y]))
+		# Vale e marca de rio na parte inteira, floresta na fracionária
+		# (grass_ground_bake.gdshader).
+		grounds.append_array(PackedFloat32Array([color.r, color.g, color.b,
+				(1.0 if valley > 0.5 else 0.0) + (2.0 if color.a >= 0.5 else 0.0)
+				+ clampf(forest, 0.0, 1.0) * 0.99]))
 	_done_mutex.lock()
 	_done.append({"key": key, "buffer": buffer, "roots": roots, "grounds": grounds,
 			"settings": settings})
 	_done_mutex.unlock()
+
+
+## As células da grade do bloco em ordem sorteada, sempre a mesma para a mesma seed.
+static func _shuffled_cells(key: Vector2i, cell: float, seed_value: int) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	var x0 := key.x * BLOCK
+	var z0 := key.y * BLOCK
+	for cz in range(floori(z0 / cell), ceili((z0 + BLOCK) / cell)):
+		for cx in range(floori(x0 / cell), ceili((x0 + BLOCK) / cell)):
+			cells.append(Vector2i(cx, cz))
+	var random := RandomNumberGenerator.new()
+	random.seed = WorldGen.hash_int(key.x, key.y, seed_value + 69)
+	for k in range(cells.size() - 1, 0, -1):
+		var other := random.randi_range(0, k)
+		var swap := cells[k]
+		cells[k] = cells[other]
+		cells[other] = swap
+	return cells
 
 
 static func _mix(a: float, b: float, c: float, d: float, fx: float, fz: float) -> float:

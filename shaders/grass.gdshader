@@ -26,6 +26,13 @@ uniform int variants = 4;
 uniform float alpha_cut : hint_range(0.0, 1.0) = 0.45;
 // A grama encolhe até sumir nos últimos 25% do raio, para a borda não aparecer.
 uniform float grass_radius = 60.0;
+// Longe, só parte dos tufos aparece (mesma conta em GrassField._keep). Os tufos estão em ordem
+// sorteada: os do fim da lista encolhem primeiro, e os que ficam alargam para cobrir o lugar.
+uniform float thin_start = 25.0;
+uniform float thin_end = 90.0;
+uniform float thin_keep = 0.3;
+uniform int tuft_count = 1;
+uniform float thin_fade = 0.12;
 // Degradê da folha, como nas referências: base escura e ponta clara puxada para o amarelo.
 // É o contraste que destaca a grama do chão, que tem a mesma cor da raiz. Um par por bioma.
 uniform float base_shade_plains : hint_range(0.0, 1.0) = 0.68;
@@ -65,9 +72,16 @@ void vertex() {
 	float grass = ground.a;
 
 	vec3 camera = INV_VIEW_MATRIX[3].xyz;
-	float fade = 1.0 - smoothstep(grass_radius * 0.75, grass_radius, distance(root.xz, camera.xz));
+	float camera_distance = distance(root.xz, camera.xz);
+	float fade = 1.0 - smoothstep(grass_radius * 0.75, grass_radius, camera_distance);
+	float far = smoothstep(thin_start, thin_end, camera_distance);
+	float keep = mix(1.0, thin_keep, far);
+	// Encolhe em vez de sumir de uma vez; com keep = 1 todos ficam inteiros.
+	float rank = float(INSTANCE_ID) / float(tuft_count);
+	fade *= clamp((keep * (1.0 + thin_fade) - rank) / thin_fade, 0.0, 1.0);
 	// Onde o chão é areia, rocha, neve ou água, o tufo some, igual ao que o chão mostra.
 	VERTEX *= grass * fade;
+	VERTEX.xz *= mix(1.0, 1.5, far);
 
 	// Pisada: o mais forte dos pontos do rastro vale. O tufo deita para longe do pé, então a
 	// raiz fica no lugar e a ponta abre um caminho.
