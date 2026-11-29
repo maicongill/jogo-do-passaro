@@ -2,7 +2,7 @@ class_name WorldMenu
 extends Control
 ## Tela inicial: os mundos salvos (WorldSaves, da Logística), do jogado por último para o mais
 ## antigo. Cada um com Jogar, Renomear e Apagar (com confirmação); Novo mundo pede nome e, se
-## quiser, a seed. Jogar põe o id em WorldSaves.current e abre a cena do jogo.
+## quiser, a seed e o tipo de terreno (normal ou plano). Jogar põe o id em WorldSaves.current e abre a cena do jogo.
 ##
 ## Uma página por vez dentro do mesmo painel (lista, novo, renomear, apagar); Esc volta para a
 ## lista.
@@ -15,6 +15,11 @@ const PANEL_HEIGHT := 470.0
 const SKY_TOP := Color(0.28, 0.56, 0.86)
 const SKY_HORIZON := Color(0.74, 0.88, 0.94)
 const MAX_NAME := 40
+## Nome e explicação de cada WorldGen.TerrainType, na ordem do enum.
+const TERRAIN_TYPES := [
+	["Normal", "Mar, morros, vales, ilhas e rios."],
+	["Plano", "Chão todo na mesma altura, sem mar nem relevo. Os biomas continuam."],
+]
 
 var _list := VBoxContainer.new()
 var _list_page := VBoxContainer.new()
@@ -22,8 +27,13 @@ var _form_page := VBoxContainer.new()
 var _form_title := Label.new()
 var _form_hint := Label.new()
 var _name_edit := LineEdit.new()
-var _seed_row := HBoxContainer.new()
+## Campos que só existem no novo mundo: seed e tipo de terreno.
+var _new_fields := VBoxContainer.new()
 var _seed_edit := LineEdit.new()
+var _terrain_buttons: Array[Button] = []
+## WorldGen.TerrainType marcado no novo mundo.
+var _terrain_type := WorldGen.TerrainType.NORMAL
+var _terrain_hint := Label.new()
 var _form_error := Label.new()
 var _form_confirm := Button.new()
 var _delete_page := VBoxContainer.new()
@@ -119,7 +129,7 @@ func _build_list_page(parent: Control) -> void:
 	footer.add_child(quit)
 
 
-## Novo mundo e renomear usam a mesma página; a seed só aparece no novo.
+## Novo mundo e renomear usam a mesma página; seed e terreno só aparecem no novo.
 func _build_form_page(parent: Control) -> void:
 	_form_page.add_theme_constant_override("separation", 10)
 	parent.add_child(_form_page)
@@ -134,17 +144,46 @@ func _build_form_page(parent: Control) -> void:
 	_name_edit.text_changed.connect(func(_text: String) -> void: _validate())
 	_name_edit.text_submitted.connect(func(_text: String) -> void: _confirm_form())
 	_form_page.add_child(_name_edit)
-	_seed_row.add_theme_constant_override("separation", 8)
-	_form_page.add_child(_seed_row)
+	_new_fields.add_theme_constant_override("separation", 6)
+	_form_page.add_child(_new_fields)
+	var new_row := HBoxContainer.new()
+	new_row.add_theme_constant_override("separation", 16)
+	_new_fields.add_child(new_row)
 	var seed_column := VBoxContainer.new()
 	seed_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_seed_row.add_child(seed_column)
+	new_row.add_child(seed_column)
 	seed_column.add_child(_field_label("Seed (opcional)"))
 	_seed_edit.placeholder_text = "Aleatória"
 	_seed_edit.custom_minimum_size.y = 40
 	_seed_edit.text_changed.connect(func(_text: String) -> void: _validate())
 	_seed_edit.text_submitted.connect(func(_text: String) -> void: _confirm_form())
 	seed_column.add_child(_seed_edit)
+	var terrain_column := VBoxContainer.new()
+	terrain_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	new_row.add_child(terrain_column)
+	terrain_column.add_child(_field_label("Terreno"))
+	var terrain_row := HBoxContainer.new()
+	terrain_row.add_theme_constant_override("separation", 4)
+	terrain_column.add_child(terrain_row)
+	var group := ButtonGroup.new()
+	for type: int in TERRAIN_TYPES.size():
+		var button := Button.new()
+		button.text = TERRAIN_TYPES[type][0]
+		button.toggle_mode = true
+		button.button_group = group
+		button.focus_mode = Control.FOCUS_NONE
+		button.custom_minimum_size.y = 40
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.toggled.connect(func(on: bool) -> void:
+			if on:
+				_terrain_type = type as WorldGen.TerrainType
+				_terrain_hint.text = TERRAIN_TYPES[type][1])
+		terrain_row.add_child(button)
+		_terrain_buttons.append(button)
+	_terrain_hint.add_theme_color_override("font_color", UiStyle.TEXT_DIM)
+	_terrain_hint.add_theme_font_size_override("font_size", UiStyle.FONT_SIZE - 2)
+	_terrain_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_new_fields.add_child(_terrain_hint)
 	_form_error.add_theme_color_override("font_color", Color(1.0, 0.55, 0.45))
 	_form_error.custom_minimum_size.y = 24
 	_form_page.add_child(_form_error)
@@ -198,11 +237,12 @@ func _show_list() -> void:
 func _show_new() -> void:
 	_target = ""
 	_form_title.text = "Novo mundo"
-	_form_hint.text = "O nome é só para você reconhecer o mundo. A seed decide o terreno: a " \
-			+ "mesma seed gera o mesmo mapa."
+	_form_hint.text = "O nome é só para você reconhecer o mundo. A seed decide o mapa: a " \
+			+ "mesma seed e o mesmo terreno geram o mesmo mundo. Não dá para trocar depois."
 	_name_edit.text = _free_name()
 	_seed_edit.text = ""
-	_seed_row.visible = true
+	_terrain_buttons[WorldGen.TerrainType.NORMAL].button_pressed = true
+	_new_fields.visible = true
 	_form_confirm.text = "Criar e jogar"
 	_open_form()
 
@@ -210,9 +250,9 @@ func _show_new() -> void:
 func _show_rename(info: Dictionary) -> void:
 	_target = info.id
 	_form_title.text = "Renomear mundo"
-	_form_hint.text = "Seed %d. Só o nome muda; o mundo continua igual." % info.seed
+	_form_hint.text = "%s. Só o nome muda; o mundo continua igual." % _world_traits(info)
 	_name_edit.text = info.name
-	_seed_row.visible = false
+	_new_fields.visible = false
 	_form_confirm.text = "Salvar nome"
 	_open_form()
 
@@ -236,10 +276,10 @@ func _validate() -> bool:
 	var error := ""
 	if _name_edit.text.strip_edges().is_empty():
 		error = "Dê um nome ao mundo."
-	elif _seed_row.visible and not _seed_edit.text.strip_edges().is_empty() \
+	elif _new_fields.visible and not _seed_edit.text.strip_edges().is_empty() \
 			and not _seed_edit.text.strip_edges().is_valid_int():
 		error = "A seed tem que ser um número inteiro, ou fique vazia para sortear."
-	elif _seed_row.visible and _seed_edit.text.strip_edges().is_valid_int() \
+	elif _new_fields.visible and _seed_edit.text.strip_edges().is_valid_int() \
 			and _seed_edit.text.strip_edges().to_int() < 0:
 		error = "A seed não pode ser negativa."
 	_form_error.text = error
@@ -253,7 +293,8 @@ func _confirm_form() -> void:
 	var world_name := _name_edit.text.strip_edges()
 	if _target.is_empty():
 		var seed_text := _seed_edit.text.strip_edges()
-		_play(WorldSaves.create(world_name, seed_text.to_int() if seed_text != "" else -1))
+		_play(WorldSaves.create(world_name, seed_text.to_int() if seed_text != "" else -1,
+				_terrain_type))
 	else:
 		WorldSaves.rename(_target, world_name)
 		_show_list()
@@ -301,7 +342,7 @@ func _world_card(info: Dictionary) -> Control:
 	name_label.add_theme_font_size_override("font_size", 19)
 	texts.add_child(name_label)
 	var details := Label.new()
-	details.text = "Jogado %s  ·  Seed %d" % [_when(info.played), info.seed]
+	details.text = "Jogado %s  ·  %s" % [_when(info.played), _world_traits(info)]
 	details.add_theme_color_override("font_color", UiStyle.TEXT_DIM)
 	details.add_theme_font_size_override("font_size", UiStyle.FONT_SIZE - 2)
 	texts.add_child(details)
@@ -347,6 +388,13 @@ func _when(unix: int) -> String:
 		return "ontem"
 	var date := Time.get_datetime_dict_from_unix_time(unix)
 	return "em %02d/%02d/%d" % [date.day, date.month, date.year]
+
+
+## "Seed 1234 · Plano"; o terreno normal não aparece, porque é o comum.
+func _world_traits(info: Dictionary) -> String:
+	if int(info.terrain_type) == WorldGen.TerrainType.NORMAL:
+		return "Seed %d" % info.seed
+	return "Seed %d  ·  %s" % [info.seed, TERRAIN_TYPES[int(info.terrain_type)][0]]
 
 
 ## "Mundo N" com o primeiro N que ainda não tem nome igual.

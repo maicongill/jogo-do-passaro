@@ -23,9 +23,9 @@ var _autosave := AUTOSAVE_INTERVAL
 
 
 ## Escolhe o mundo: o de WorldSaves.current, ou o último jogado, ou um novo "Mundo 1" (abrir a
-## cena do jogo direto no editor cai nesses dois últimos casos). Põe a seed do mundo nos
-## parâmetros: chamar antes de gerar o terreno. Os outros parâmetros do terreno valem para todos
-## os mundos.
+## cena do jogo direto no editor cai nesses dois últimos casos). Põe a seed e o tipo de
+## terreno do mundo nos parâmetros: chamar antes de gerar o terreno. Os outros parâmetros do
+## terreno valem para todos os mundos.
 func open(terrain_params: TerrainParams) -> void:
 	_params = terrain_params
 	id = WorldSaves.current
@@ -39,6 +39,7 @@ func open(terrain_params: TerrainParams) -> void:
 	var info := WorldSaves.info(id)
 	world_name = info.name
 	_params.values.seed = info.seed
+	_params.values.terrain_type = info.terrain_type
 
 
 ## Registra o sistema e já entrega a ele o que foi salvo da seção dele. Seção que ainda não
@@ -56,6 +57,7 @@ func save() -> void:
 	var config := WorldSaves.read(id)
 	# A seed pode ter mudado pelo painel do desenvolvedor.
 	config.set_value(WorldSaves.HEADER, "seed", int(_params.values.seed))
+	config.set_value(WorldSaves.HEADER, "terrain_type", int(_params.values.terrain_type))
 	config.set_value(WorldSaves.HEADER, "played", int(Time.get_unix_time_from_system()))
 	for section: String in _sections:
 		var data: Dictionary = _sections[section].call()

@@ -65,6 +65,12 @@ func ride(new_mount: Node3D) -> void:
 	$CollisionShape3D.disabled = mount != null
 
 
+## Em primeira pessoa o corpo some da câmera, mas continua fazendo sombra no chão.
+func show_body(on: bool) -> void:
+	$Body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on \
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+
+
 ## Direção do movimento no plano, com Y do mapa sendo o Z do mundo.
 func heading() -> Vector2:
 	return Vector2(-sin(rotation.y), -cos(rotation.y))
@@ -94,7 +100,10 @@ func _physics_process(delta: float) -> void:
 		_fly(direction, sprint)
 	else:
 		_walk(direction, sprint, delta)
-	if direction.length_squared() > 0.01:
+	if params.i("camera_mode") == OrbitCamera.Mode.FIRST_PERSON:
+		# O corpo olha para onde a câmera olha, parado ou andando de lado.
+		rotation.y = rig.yaw
+	elif direction.length_squared() > 0.01:
 		rotation.y = lerp_angle(rotation.y, atan2(-direction.x, -direction.z), minf(delta * 12.0, 1.0))
 
 

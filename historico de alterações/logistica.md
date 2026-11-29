@@ -139,13 +139,14 @@ Arquivos: `scripts/save/world_saves.gd` e `scripts/save/world_session.gd`. O men
 sessão UI.
 
 - Cada mundo é um arquivo `user://mundos/<id>.cfg` (ConfigFile). A seção `[mundo]` tem nome,
-  seed e as datas de criação e da última vez jogado.
+  seed, tipo de terreno (`WorldGen.TerrainType`, normal ou plano; mundos antigos são normais) e
+  as datas de criação e da última vez jogado.
 - `WorldSaves` (estático): `list` (do jogado por último para o mais antigo), `create(nome, seed
-  := -1)` (sorteia a seed com -1; nomes repetidos ganham ids diferentes), `rename`, `delete`,
+  := -1, tipo_de_terreno := NORMAL)` (sorteia a seed com -1; nomes repetidos ganham ids diferentes), `rename`, `delete`,
   `info`, `exists`. `WorldSaves.current` é o mundo que a cena do jogo abre.
 - `WorldSession` (o nó `world` em `terrain_demo.gd`): `open(params)` escolhe o mundo (o atual,
-  senão o último jogado, senão cria "Mundo 1" com a seed que estava no painel) e põe a seed dele
-  nos parâmetros antes de gerar o terreno. Os outros parâmetros do terreno e o modo criativo
+  senão o último jogado, senão cria "Mundo 1" com a seed que estava no painel) e põe a seed e o tipo de
+  terreno dele nos parâmetros antes de gerar o terreno. Os outros parâmetros do terreno e o modo criativo
   valem para todos os mundos.
 - Cada sistema registra a própria seção com `add_section(nome, salvar, carregar)`; o carregar
   roda na hora do registro. Seções hoje: terreno (objetos quebrados), inventário, jogador
@@ -172,3 +173,15 @@ sessão UI.
   "Tronco de madeira"; save dos mundos com o jogador, o inventário, o quero-quero e os objetos
   quebrados; carvão e receitas de fornalha (as barras passaram a ser feitas na fornalha e
   gastam carvão); inventário com tamanho por instância e transferência para o baú.
+
+### 2026-11-29
+
+- Itens e receitas dos níveis 0 e 1 do mapa de itens: fibra, corda, engrenagem de madeira,
+  lasca de pedra, argila, areia, minérios de cobre e estanho, tijolo, vidro, mistura de bronze,
+  barras de cobre e bronze, fogueira, serra de pedra, pilão e ferramentas de cobre. As
+  ferramentas de madeira saíram; árvore, pedra e minério pedem a ferramenta de pedra.
+- Recursos catados com a mão no chão e depósitos infinitos de argila, areia e pedra; as pedras
+  soltam lascas. Receitas por estação (bancada geral, mesa de corte, fornalha) e ferramentas que
+  não se gastam ("tools"). Teste da coleta em `tests/test_harvest.gd`.
+- Machado e picareta na mão, balançando a cada golpe.
+- Tipo de terreno gravado no save do mundo.

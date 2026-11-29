@@ -291,7 +291,7 @@ func _build_camera_tab(list: Control) -> void:
 	_sensitivity_slider.value_changed.connect(func(value: float) -> void:
 		settings.set_param("camera_sensitivity", value))
 	_add_switch_row(list, "Travar o mouse",
-			"O mouse gira a câmera sem segurar o botão direito. Fica livre com o painel do desenvolvedor aberto.",
+			"O mouse gira a câmera sem segurar o botão direito. Em primeira pessoa trava sempre.",
 			_mouse_lock_check, settings.set_mouse_lock)
 
 

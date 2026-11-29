@@ -10,10 +10,13 @@ enum Mode { THIRD_PERSON, FIRST_PERSON, TOP_DOWN }
 const MIN_PITCH := -1.45
 const MAX_PITCH := 1.45
 const ZOOM_STEP := 1.12
+## Altura dos olhos em primeira pessoa, a partir do centro do jogador (a cápsula tem 1,8 m). A
+## altura do alvo ("camera_height") vale na terceira pessoa e montado.
+const EYE_HEIGHT := 0.7
 
 var params: TerrainParams
 var manager: ChunkManager
-var target: Node3D
+var target: TestPlayer
 var yaw := 0.0
 var pitch := -0.35
 var mouse_locked := false
@@ -92,16 +95,17 @@ func _process(delta: float) -> void:
 	_pivot = _pivot.lerp(_target_point(), minf(params.f("camera_smooth") * delta, 1.0))
 	var look := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
 	var distance := params.f("camera_distance")
+	target.show_body(params.i("camera_mode") != Mode.FIRST_PERSON)
 	match params.i("camera_mode"):
 		Mode.FIRST_PERSON:
-			target.visible = false
-			_camera.global_transform = Transform3D(look, _target_point())
+			# Montado, a altura dos olhos ficaria com o pescoço da montaria na frente.
+			var eye := _target_point() if target.mount != null else \
+					target.get_global_transform_interpolated().origin + Vector3.UP * EYE_HEIGHT
+			_camera.global_transform = Transform3D(look, eye)
 		Mode.TOP_DOWN:
-			target.visible = true
 			var above := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -PI * 0.5)
 			_camera.global_transform = Transform3D(above, _pivot + Vector3.UP * distance * 4.0)
 		_:
-			target.visible = true
 			# A câmera e o ponto para onde ela olha vão juntos para a esquerda: o jogador fica à
 			# direita do centro e a mira (scripts/ui/crosshair.gd) não cai em cima dele.
 			var aim := _pivot - look.x * distance * params.f("camera_shoulder")

@@ -104,6 +104,8 @@ static func schema() -> Array[Dictionary]:
 	var g := "Mundo/Geração"
 	var list: Array[Dictionary] = [
 		_num(g, "seed", "Seed", 1337, 0, 999999, 1, w),
+		# Escolhido ao criar o mundo e gravado no save dele (WorldSession).
+		_choice(g, "terrain_type", "Tipo de terreno", 0, ["Normal", "Plano"], w),
 		_num(g, "chunk_size", "Tamanho do chunk", 64, 32, 128, 16, r),
 		_choice(g, "chunk_res", "Quadrados por lado", 1, ["16", "32", "64"], r),
 	]

@@ -5,6 +5,8 @@ extends RefCounted
 ## cada região tem um bioma, escolhido pelo clima e pela sinergia com as vizinhas.
 
 enum Biome { PLAINS, FOREST, MOUNTAIN, SEA, DESERT }
+## Valores do parâmetro "terrain_type".
+enum TerrainType { NORMAL, FLAT }
 
 const BIOME_COUNT := 5
 const BIOME_NAMES: PackedStringArray = ["Planície", "Floresta", "Montanha", "Mar", "Deserto"]
@@ -48,6 +50,8 @@ var _warp_amp: float
 var _site_jitter: float
 var _synergy: float
 var _biome_weight: PackedFloat32Array
+## Terreno plano: tudo na altura da planície, com os biomas só mudando cor e vegetação.
+var flat := false
 var _affinity: PackedFloat32Array
 
 var _n_warp: FastNoiseLite
@@ -117,8 +121,14 @@ func _init(params: Dictionary, world_version: int) -> void:
 	_valley_depth = float(p.valley_depth)
 	_island_rate = float(p.island_rate)
 	_island_height = float(p.island_height)
+	flat = int(p.terrain_type) == TerrainType.FLAT
+	if flat:
+		# Sem relevo: nem mar (seria chão seco pintado de água), nem anomalias, nem rios.
+		_hill_rate = 0.0
+		_valley_rate = 0.0
+		_island_rate = 0.0
 	_biome_weight = PackedFloat32Array([
-		p.w_plains, p.w_forest, p.w_mountain, p.w_sea, p.w_desert,
+		p.w_plains, p.w_forest, p.w_mountain, 0.0 if flat else p.w_sea, p.w_desert,
 	])
 	biome_smooth = PackedFloat32Array([
 		p.smooth_plains, p.smooth_forest, p.smooth_mountain, p.smooth_sea, p.smooth_desert,
@@ -128,7 +138,7 @@ func _init(params: Dictionary, world_version: int) -> void:
 	_build_indices()
 	for k in RELAX_PASSES + 2:
 		_stage_cache.append({})
-	if bool(p.rivers_on):
+	if bool(p.rivers_on) and not flat:
 		rivers = RiverNetwork.new(self)
 	structures = StructureSites.new(self)
 
@@ -469,6 +479,8 @@ func weights_into(x: float, z: float, sites: PackedFloat32Array,
 
 ## Altura do relevo antes dos rios, com os pesos em w[offset..offset+4].
 func height_from(x: float, z: float, w: PackedFloat32Array, offset: int) -> float:
+	if flat:
+		return _plains_base
 	var height := 0.0
 	var weight := w[offset + Biome.PLAINS]
 	if weight > 0.001:

@@ -167,6 +167,14 @@ Arquivo: `scripts/terrain/world_gen.gd`.
 - Qualquer mudança no menu gera um novo `WorldGen`. Os chunks antigos ficam na tela até os novos
   ficarem prontos, e o mundo velho só é liberado quando nenhuma thread usa mais ele.
 
+### Terreno plano
+
+Arquivos: `scripts/terrain/world_gen.gd` e `scripts/terrain/terrain_params.gd`.
+
+- Parâmetro `terrain_type` (`WorldGen.TerrainType`): normal ou plano. No plano tudo fica na
+  altura da planície, e os biomas só mudam a cor e a vegetação. Não há mar, anomalias nem rios.
+- É escolhido ao criar o mundo (menu de mundos) e gravado no save dele (`WorldSession`).
+
 ### Biomas e sinergia
 
 Cinco biomas: planície, floresta, montanha, mar e deserto.
@@ -339,6 +347,9 @@ Arquivos: `scripts/test_player.gd` e `scripts/orbit_camera.gd`.
 - R volta ao início.
 - A câmera tem três modos: terceira pessoa, primeira pessoa e vista de cima. O menu ajusta
   distância, altura, campo de visão, sensibilidade, suavização e alcance de desenho.
+- Primeira pessoa: a câmera fica na altura dos olhos (0,7 m acima do centro; montado, no ponto
+  da terceira pessoa, para o pescoço da montaria não tapar), o corpo olha para onde a câmera
+  olha e some da câmera, mas continua fazendo sombra (`show_body`). O mouse trava sempre.
 - Segurar o botão direito gira a câmera, e a roda dá zoom.
 - A roda só conta ao apertar, e não conta com o mouse em cima do menu ou do mapa.
 
@@ -396,6 +407,11 @@ A pasta `registro/` guarda os prints de cada mudança, numerados em ordem.
 - **Commit `e8bb1a1`:** o contorno desenha só a linha e vai antes da água. Ele repintava a tela
   com a imagem de antes da água, e o mar ficava transparente.
 - **Criação desta parte do documento.**
+
+### 2026-11-29
+
+- Terreno plano escolhido ao criar o mundo.
+- Primeira pessoa na altura dos olhos, com o corpo fazendo sombra e o mouse sempre travado.
 
 ---
 
@@ -764,7 +780,8 @@ Arquivos: `scripts/ui/pause_menu.gd` e `scripts/ui/game_settings.gd`. Criado por
   - Sair do jogo: pede confirmação, com Salvar e sair, Sair sem salvar e Cancelar.
 - **Configurações**, em três abas:
   - Gráficos: distância de visão (em metros), distância da grama, névoa e V-Sync;
-  - Câmera e mouse: terceira ou primeira pessoa, sensibilidade do mouse e travar o mouse;
+  - Câmera e mouse: terceira ou primeira pessoa, sensibilidade do mouse e travar o mouse (em
+    primeira pessoa ele trava sempre);
   - Atalhos: clicar na ação e apertar a tecla ou o botão do mouse novo (Esc cancela). Se o
     atalho já era de outra ação, as duas trocam e um aviso diz qual. Tem "Restaurar atalhos
     padrão". Fixos e mostrados na lista: Esc (menu), 1 a 9 e a roda (hotbar) e o botão direito

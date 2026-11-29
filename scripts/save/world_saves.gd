@@ -33,13 +33,17 @@ static func info(id: String) -> Dictionary:
 		"id": id,
 		"name": config.get_value(HEADER, "name", id),
 		"seed": config.get_value(HEADER, "seed", 0),
+		# WorldGen.TerrainType. Mundos de antes dessa opção são normais.
+		"terrain_type": config.get_value(HEADER, "terrain_type", WorldGen.TerrainType.NORMAL),
 		"created": config.get_value(HEADER, "created", 0),
 		"played": config.get_value(HEADER, "played", 0),
 	}
 
 
-## Cria o arquivo do mundo e devolve o id. Sem seed (-1), sorteia uma.
-static func create(world_name: String, world_seed := -1) -> String:
+## Cria o arquivo do mundo e devolve o id. Sem seed (-1), sorteia uma. `terrain_type` é um
+## WorldGen.TerrainType (normal ou plano).
+static func create(world_name: String, world_seed := -1,
+		terrain_type := WorldGen.TerrainType.NORMAL) -> String:
 	assert(world_name.strip_edges() != "", "Mundo sem nome")
 	var error := DirAccess.make_dir_recursive_absolute(DIR)
 	assert(error == OK, "Não foi possível criar %s (erro %d)" % [DIR, error])
@@ -53,6 +57,7 @@ static func create(world_name: String, world_seed := -1) -> String:
 	var now := int(Time.get_unix_time_from_system())
 	config.set_value(HEADER, "name", world_name.strip_edges())
 	config.set_value(HEADER, "seed", world_seed if world_seed >= 0 else randi() % 1000000)
+	config.set_value(HEADER, "terrain_type", terrain_type)
 	config.set_value(HEADER, "created", now)
 	config.set_value(HEADER, "played", now)
 	write(id, config)
