@@ -1,6 +1,5 @@
 ## AO por vértice em cor de vértice ("AO"): raios no hemisfério da normal de cada vértice, contra
-## todas as peças. Escurece a junta da cabeça com o cabo, embaixo das amarras e entre as voltas
-## do couro. Depois renderiza a prévia.
+## todas as peças. Escurece a junta da cabeça com o cabo, embaixo das amarras. Depois renderiza a prévia.
 import bpy, random
 import numpy as np
 from mathutils import Vector
@@ -18,9 +17,9 @@ def world_bvh(ob):
     return BVHTree.FromPolygons(verts, polys)
 
 trees = {n: world_bvh(bpy.data.objects[n]) for n in PARTS}
-# Peças que se enrolam em si mesmas (a tira de couro, as voltas de corda) e o miolo da cabeça,
+# Peças que se enrolam em si mesmas (as voltas de corda) e o miolo da cabeça,
 # que fica dentro do arco: contra elas mesmas cada volta faria sombra na vizinha.
-SELF_SKIP = {"Picareta_Empunhadura", "Picareta_Amarra", "Picareta_Cabeca"}
+SELF_SKIP = {"Picareta_Amarra", "Picareta_Cabeca"}
 RAYS, DIST = 32, 0.05
 rnd = random.Random(2)
 dirs = [Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1))).normalized() for _ in range(RAYS)]

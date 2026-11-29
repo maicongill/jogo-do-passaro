@@ -53,6 +53,19 @@ exigida e confere o que entra no inventário.
   ChunkManager guarda as células quebradas em `broken_props`, e o chunk não as desenha de novo
   quando recarrega. Um mundo gerado de novo começa sem nada quebrado.
 
+### Ferramenta na mão
+
+Arquivos: `scripts/items/held_tool.gd` e `shaders/held_tool.gdshader`. Hoje só o machado
+e a picareta de pedra têm modelo na mão (`models/machado_pedra.glb` e
+`models/picareta_pedra.glb`). Os de madeira (`fontes/machado_madeira/`,
+`fontes/picareta_madeira/`) ficaram nas fontes, mas os itens saíram do jogo.
+
+- O machado ou a picareta escolhidos na hotbar aparecem ao lado do jogador (que ainda é uma
+  cápsula, sem mão) ou, em primeira pessoa, presos à câmera. Item sem modelo não mostra nada.
+- A cada golpe (`Harvester.swung` e `Builder.struck`) a ferramenta desce rápido e volta devagar,
+  dentro do intervalo entre golpes.
+- O shader pinta cabo, cabeça, amarra e pedra com rampas de luz próprias.
+
 ### Itens e inventário
 
 Arquivos: `scripts/items/items.gd` e `scripts/items/inventory.gd`.

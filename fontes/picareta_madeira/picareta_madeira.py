@@ -1,6 +1,5 @@
-## Picareta de madeira anime (item "wood_pickaxe"): cabo de madeira clara com empunhadura de
-## couro enrolada, cabeça curva entalhada numa madeira mais escura com as duas pontas afinando,
-## presa por amarras de corda. Mesmo estilo dos outros modelos: formas lisas, um material por
+## Picareta de madeira anime (item "wood_pickaxe"): cabo de madeira clara, cabeça curva entalhada
+## numa madeira mais escura com as duas pontas afinando, presa por amarras de corda. Mesmo estilo dos outros modelos: formas lisas, um material por
 ## cor com a rampa toon em degraus (Shader to RGB -> Color Ramp, AO multiplicado) e AO na cor
 ## de vértice.
 ## O cabo fica em pé no eixo Z (ponta de baixo em z = 0) e a cabeça abre no eixo X, com a parte
@@ -155,27 +154,6 @@ profile = [(0.0, 0.006), (0.006, 0.019), (0.016, 0.022), (0.03, 0.02), (0.05, 0.
 loft(bm, [handle_ring(z, r) for z, r in profile], "cabo")
 handle = make_object("Picareta_Cabo", bm)
 
-# ---------- empunhadura: tira de couro enrolada em espiral na parte de baixo ----------
-bm = bmesh.new()
-GRIP_FROM, GRIP_TO, TURNS = 0.06, 0.2, 7
-STRIP_W, STRIP_T = 0.016, 0.0035
-steps = 140
-outer = []
-for i in range(steps + 1):
-    t = i / steps
-    a = t * TURNS * 2 * math.pi
-    z = GRIP_FROM + (GRIP_TO - GRIP_FROM) * t
-    r = 0.0172
-    d = Vector((math.cos(a) * 1.08, math.sin(a) * 0.92, 0))
-    rings = []
-    for side in (-0.5, 0.5):
-        for depth in (0.0, STRIP_T):
-            rings.append(d * (r + depth) + Vector((0, 0, z + side * STRIP_W * 0.9)))
-    outer.append(rings)
-ring_list = [[r[0], r[1], r[3], r[2]] for r in outer]
-loft(bm, ring_list, "couro")
-grip = make_object("Picareta_Empunhadura", bm)
-
 # ---------- cabeça: arco de madeira com as duas pontas afinando para baixo ----------
 # A linha do meio é um arco em XZ. A seção é um losango arredondado que afina nas pontas; a
 # ponta de +X é mais longa e fina (ponta de cavar), a de -X um pouco mais curta e larga (talhadeira).
@@ -256,7 +234,7 @@ ground = bpy.context.object; ground.name = "Chao"
 ground.data.materials.append(grass_mat)
 
 bpy.ops.wm.save_as_mainfile(filepath=BLEND)
-PARTS = (handle, grip, head, rope)
+PARTS = (handle, head, rope)
 print("TRIS", {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in PARTS})
 print("TAMANHO", tuple(round(max(v.co[i] for o in PARTS for v in o.data.vertices)
                              - min(v.co[i] for o in PARTS for v in o.data.vertices), 3) for i in range(3)))

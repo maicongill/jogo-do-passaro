@@ -28,6 +28,7 @@ var _chest_screen := ChestScreen.new()
 ## Inventário do jogador; a interface lê daqui.
 var inventory := Inventory.new()
 var _harvester := Harvester.new()
+var _held_tool := HeldTool.new()
 ## O mundo aberto e o save dele (sessão Logística). O menu de mundos escolhe qual.
 var world := WorldSession.new()
 ## Construção do jogador com o martelo (sessão Construção).
@@ -71,10 +72,15 @@ func _ready() -> void:
 	_harvester.name = "Harvester"
 	add_child(_harvester)
 	_harvester.setup(_player, _manager, inventory)
+	_held_tool.name = "HeldTool"
+	_player.add_child(_held_tool)
+	_held_tool.setup(inventory, params, _player, _camera)
+	_harvester.swung.connect(_held_tool.swing)
 	# Depois do Harvester: com o martelo na mão, o clique de ataque é do Builder.
 	_builder.name = "Builder"
 	add_child(_builder)
 	_builder.setup(_player, _rig, inventory, params)
+	_builder.struck.connect(_held_tool.swing)
 	world.add_section("construcao", _builder.save_state, _builder.load_state)
 	_build_thumbnails.name = "BuildThumbnails"
 	add_child(_build_thumbnails)
