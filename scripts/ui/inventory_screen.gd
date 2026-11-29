@@ -16,7 +16,10 @@ const SLOT_GAP := 6
 ## A linha da hotbar (9 espaços) tem a mesma largura da mochila (8 colunas).
 const HOTBAR_SLOT_SIZE := (COLUMNS * SLOT_SIZE + (COLUMNS - Inventory.HOTBAR_SIZE) * SLOT_GAP) \
 		/ Inventory.HOTBAR_SIZE
-const INFO_HEIGHT := 104.0
+## Linhas de texto embaixo do nome do item. A ferramenta usa as 3 (descrição e golpes, que
+## quebram em duas); a altura do quadro é a do nome mais essas linhas.
+const INFO_LINES := 3
+const INFO_HEIGHT := 127.0
 ## Nome de cada objeto do mundo na dica das ferramentas.
 const PROP_NAMES := {
 	ChunkBuilder.Prop.TREE: "árvore",
@@ -28,10 +31,15 @@ const PROP_NAMES := {
 	ChunkBuilder.Prop.ROCK_BOULDER: "pedra",
 	ChunkBuilder.Prop.ROCK_GROUP: "pedra",
 	ChunkBuilder.Prop.ROCK_PEBBLES: "pedra",
-	ChunkBuilder.Prop.ORE: "minério de ferro",
-	ChunkBuilder.Prop.ORE_BOULDER: "minério de ferro",
-	ChunkBuilder.Prop.ORE_GROUP: "minério de ferro",
-	ChunkBuilder.Prop.ORE_PEBBLES: "minério de ferro",
+	ChunkBuilder.Prop.ORE: "minério",
+	ChunkBuilder.Prop.ORE_BOULDER: "minério",
+	ChunkBuilder.Prop.ORE_GROUP: "minério",
+	ChunkBuilder.Prop.ORE_PEBBLES: "minério",
+	ChunkBuilder.Prop.COPPER: "minério",
+	ChunkBuilder.Prop.COPPER_BOULDER: "minério",
+	ChunkBuilder.Prop.TIN: "minério",
+	ChunkBuilder.Prop.TIN_BOULDER: "minério",
+	ChunkBuilder.Prop.STONE_DEPOSIT: "depósito de pedra",
 }
 ## Aviso de item: quanto fica na tela e quanto leva para sumir, em segundos.
 const TOAST_TIME := 2.6
@@ -93,7 +101,7 @@ func is_open() -> bool:
 
 
 ## Abre a tela com o painel da estação (ex.: a fornalha) no lugar de Fabricar. Quem chama
-## (scripts/ui/station_prompt.gd) só faz isso com a estação perto, e fecha ao se afastar.
+## (scripts/ui/station_prompt.gd) só faz isso mirando na estação, e fecha ao se afastar.
 func open_station(id: String) -> void:
 	assert(_station_panels.has(id), "Estação sem painel: %s" % id)
 	set_open(true)
@@ -224,7 +232,7 @@ func _build() -> void:
 	for k in Inventory.HOTBAR_SIZE:
 		hotbar.add_child(_make_slot(inventory.hotbar_slot(k), HOTBAR_SLOT_SIZE))
 
-	# Altura fixa: passar o mouse de um espaço vazio para um item não muda o tamanho do painel.
+	# Altura fixa: trocar de item (vazio, material, ferramenta) não muda o tamanho do painel.
 	var info := PanelContainer.new()
 	info.custom_minimum_size.y = INFO_HEIGHT
 	var info_style := UiStyle.box(SLOT_COLOR, 8)
@@ -237,6 +245,9 @@ func _build() -> void:
 	_info_name.add_theme_font_size_override("font_size", 18)
 	info_column.add_child(_info_name)
 	_info_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Texto maior que o quadro acaba em "…" em vez de esticar a janela.
+	_info_text.max_lines_visible = INFO_LINES
+	_info_text.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_info_text.add_theme_color_override("font_color", UiStyle.TEXT_DIM)
 	info_column.add_child(_info_text)
 	# O painel tem a largura da grade; sem isso a descrição longa esticaria o painel.

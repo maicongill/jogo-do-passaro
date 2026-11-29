@@ -1,6 +1,6 @@
 class_name PropMeshes
 extends RefCounted
-## Malhas da vegetação e das rochas, todas vindas do Blender. A ordem segue ChunkBuilder.Prop.
+## Malhas da vegetação e das rochas, vindas do Blender, e dos recursos soltos (a lasca), facetados e feitos por código. A ordem segue ChunkBuilder.Prop.
 
 const TRUNK := Color(0.3, 0.2, 0.14)
 ## Cacto anime do Blender: corpo, espinhos, flor e miolo, cada um com a cor do próprio
@@ -21,12 +21,31 @@ const ROCKS_SCENE := preload("res://models/pedras_anime.glb")
 const ROCK_HEIGHT := 3.0
 ## Usada se o material do arquivo não tiver cor.
 const ROCK_BASE := Color(0.62, 0.66, 0.74)
-## Minério de ferro: os mesmos montes da rocha, numa pedra mais escura e quente, com parte das
-## faces cor de ferrugem como veios. Cada face inteira é veio ou rocha, porque as faces são
-## planas e o sombreamento é facetado.
-const ORE_ROCK := Color(0.46, 0.43, 0.45)
-const ORE_VEIN := Color(0.8, 0.46, 0.26)
-const ORE_VEIN_SHARE := 0.3
+## Minérios (fontes/minerios/LEIAME.md): pedras lascadas com veios em relevo, nas quatro formas
+## de lá. A forma é a mesma para os três minérios; cada um pinta os nós Minerio_Rocha e
+## Minerio_Veio com as próprias cores. As alturas são as dos montes de pedra que os minérios
+## usavam antes, para o tamanho no mundo não mudar.
+const ORE_MOUND := {"scene": preload("res://models/minerio_monte.glb"), "height": 3.0}
+const ORE_BIG := {"scene": preload("res://models/minerio_pedregulho.glb"), "height": 3.5}
+const ORE_CLUSTER := {"scene": preload("res://models/minerio_grupo.glb"), "height": 2.85}
+const ORE_HANDFUL := {"scene": preload("res://models/minerio_punhado.glb"), "height": 1.65}
+## Cada peça tem três tons, [escuro, base, claro], e o modelo diz qual vai em cada face (no verde
+## da cor de vértice). Na rocha os tons parecem pinceladas; no veio o claro brilha, como cristal.
+## Ferro: pedra escura com veios vermelhos, como o ícone do minério, para não confundir com o cobre.
+const IRON_COLORS := {
+	"Minerio_Rocha": [Color(0.24, 0.22, 0.25), Color(0.33, 0.31, 0.33), Color(0.46, 0.43, 0.45)],
+	"Minerio_Veio": [Color(0.55, 0.12, 0.14), Color(0.78, 0.2, 0.2), Color(0.96, 0.42, 0.36)],
+}
+## Cobre: a pedra toda cor de ferrugem, com veios de um laranja mais vivo.
+const COPPER_COLORS := {
+	"Minerio_Rocha": [Color(0.55, 0.25, 0.15), Color(0.72, 0.38, 0.24), Color(0.86, 0.52, 0.34)],
+	"Minerio_Veio": [Color(0.84, 0.44, 0.22), Color(0.95, 0.6, 0.34), Color(1.0, 0.78, 0.52)],
+}
+## Estanho: cinza lilás claro, com veios prateados puxando para o azul.
+const TIN_COLORS := {
+	"Minerio_Rocha": [Color(0.38, 0.39, 0.5), Color(0.5, 0.51, 0.6), Color(0.66, 0.67, 0.76)],
+	"Minerio_Veio": [Color(0.62, 0.7, 0.84), Color(0.84, 0.9, 0.98), Color(0.98, 1.0, 1.0)],
+}
 ## Os outros montes (fontes/pedras_anime/LEIAME.md): pedregulho, grupo de quatro e punhado de
 ## seis. O pedregulho mantém a diferença de tamanho que tem no Blender; o grupo e o punhado
 ## ficam uma vez e meia maiores que no Blender, para não sumirem no chão.
@@ -70,6 +89,26 @@ const TREE_SHAPES := {
 		"scene": preload("res://models/arvore_anime_4.glb"), "height": 8.9,
 	},
 }
+## Moita de fibra (fontes/arbusto_anime/LEIAME.md), com o resto igual ao TREE.
+const BUSH := {
+	"scene": preload("res://models/arbusto_anime.glb"), "name": "Arbusto", "height": 1.4,
+}
+## Depósito de argila (fontes/deposito_argila/LEIAME.md): blocos de argila sobre calçamento,
+## direto no chão, uns 3,1 m, no tamanho real do modelo (o topo dos blocos). Cada nó leva a
+## cor do próprio material.
+const CLAY_SCENE := preload("res://models/deposito_argila.glb")
+const CLAY_HEIGHT := 0.761
+const CLAY_BASE := Color(0.8, 0.52, 0.38)
+## Depósito de areia (fontes/deposito_areia/LEIAME.md): dunas e pedras direto no chão, montado
+## como o de argila, no tamanho real do modelo (o topo da duna maior).
+const SAND_SCENE := preload("res://models/deposito_areia.glb")
+const SAND_HEIGHT := 0.48
+const SAND_BASE := Color(0.8, 0.62, 0.38)
+## Depósito de pedra (fontes/deposito_pedra/LEIAME.md), montado como o de argila. Os nós são
+## "Pedra_*", que também casa com o padrão das pedras soltas: vale pelo arquivo, que é outro.
+const STONE_DEPOSIT_SCENE := preload("res://models/deposito_pedra.glb")
+const STONE_DEPOSIT_HEIGHT := 0.569
+const STONE_DEPOSIT_BASE := Color(0.62, 0.62, 0.64)
 ## Agulhas num verde mais frio e escuro que a árvore. O AO do pinheiro é mais uniforme, então
 ## pesa menos.
 const PINE := {
@@ -103,13 +142,14 @@ static func build_all(vertex_color_material: Material) -> Array[Mesh]:
 		assert(meshes.size() == kind, "ROCK_SHAPES fora da ordem de ChunkBuilder.Prop")
 		var shape: Dictionary = ROCK_SHAPES[kind]
 		meshes.append(_merged(shape.scene, "Pedra*", shape.height, ROCK_BASE))
-	# O minério na ordem de ORE_KINDS: monte original e depois os de ROCK_SHAPES.
-	var ore_shapes: Array = [{"scene": ROCKS_SCENE, "height": ROCK_HEIGHT}]
-	ore_shapes.append_array(ROCK_SHAPES.values())
+	# O ferro na ordem de ORE_KINDS: monte, pedregulho, grupo e punhado.
+	var ore_shapes: Array[Dictionary] = [ORE_MOUND, ORE_BIG, ORE_CLUSTER, ORE_HANDFUL]
 	for i in ChunkBuilder.ORE_KINDS.size():
 		assert(meshes.size() == ChunkBuilder.ORE_KINDS[i], "ORE_KINDS fora da ordem de Prop")
-		var shape: Dictionary = ore_shapes[i]
-		meshes.append(_merged(shape.scene, "Pedra*", shape.height, ORE_ROCK, {}, true))
+		meshes.append(_ore(ore_shapes[i], IRON_COLORS))
+	meshes.append(_foliage_tree(TREE.merged(BUSH, true), trunk_material))
+	meshes.append_array(_resources())
+	assert(meshes.size() == ChunkBuilder.PROP_COUNT, "Falta malha de algum tipo de Prop")
 	# Shader próprio com as rampas do Blender, e sem contorno.
 	var cactus_material := ShaderMaterial.new()
 	cactus_material.shader = preload("res://shaders/prop_cactus.gdshader")
@@ -117,6 +157,16 @@ static func build_all(vertex_color_material: Material) -> Array[Mesh]:
 	meshes[ChunkBuilder.Prop.CACTUS].surface_set_material(0, cactus_material)
 	for kind in ChunkBuilder.ROCK_KINDS + ChunkBuilder.ORE_KINDS:
 		meshes[kind].surface_set_material(0, vertex_color_material)
+	for kind in range(ChunkBuilder.Prop.CLAY, ChunkBuilder.PROP_COUNT):
+		meshes[kind].surface_set_material(0, vertex_color_material)
+	# Os depósitos dobram a base para seguir o relevo (TerrainChunk._with_ground_fit).
+	var flat_material := vertex_color_material.duplicate() as ShaderMaterial
+	flat_material.set_shader_parameter("follow_ground", true)
+	flat_material.set_shader_parameter("ground_fit_radius", TerrainChunk.GROUND_FIT_RADIUS)
+	flat_material.set_shader_parameter("ground_fit_steps", TerrainChunk.GROUND_FIT_STEPS)
+	flat_material.set_shader_parameter("ground_fit_levels", TerrainChunk.GROUND_FIT_LEVELS)
+	for kind in ChunkBuilder.FLAT_KINDS:
+		meshes[kind].surface_set_material(0, flat_material)
 	return meshes
 
 
@@ -274,9 +324,11 @@ static func _root(parent: PackedInt32Array, i: int) -> int:
 ## escala o grupo para `height`. Cada peça leva a cor do próprio material (ou `fallback`).
 ## O prop_toon lê a cor por vértice como sRGB, então o AO entra convertido para sair linear.
 ## `parts_spec` (só no cacto) dá a cada peça o número da rampa, gravado no UV.x, e a força do AO.
-## Com `veins` (minério), a cor é sempre `fallback` e parte das faces vira ORE_VEIN.
+## `tones_by_part` (nome da peça -> [escuro, base, claro]) vale por cima da cor do material: o
+## verde da cor de vértice diz o tom da face (0 escuro, meio base, 1 claro).
 static func _merged(source_scene: PackedScene, pattern: String, height: float,
-		fallback: Color, parts_spec: Dictionary = {}, veins := false) -> ArrayMesh:
+		fallback: Color, parts_spec: Dictionary = {},
+		tones_by_part: Dictionary = {}) -> ArrayMesh:
 	var scene := source_scene.instantiate()
 	var parts: Array[MeshInstance3D] = []
 	for node in scene.find_children(pattern, "MeshInstance3D", true, false):
@@ -294,8 +346,9 @@ static func _merged(source_scene: PackedScene, pattern: String, height: float,
 	for part in parts:
 		var base := fallback
 		var source := part.mesh.surface_get_material(0) as BaseMaterial3D
-		if source != null and not veins:
+		if source != null:
 			base = source.albedo_color
+		var tones: Array = tones_by_part.get(part.name, [])
 		var spec: Array = parts_spec.get(part.name, [0, 1.0])
 		var arrays := part.mesh.surface_get_arrays(0)
 		var first := vertices.size()
@@ -306,17 +359,17 @@ static func _merged(source_scene: PackedScene, pattern: String, height: float,
 			normals.append((part.transform.basis * normal).normalized())
 		var ao: PackedColorArray = arrays[Mesh.ARRAY_COLOR] if arrays[Mesh.ARRAY_COLOR] != null \
 				else PackedColorArray()
-		var part_normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 		for i in (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size():
-			if veins:
-				base = ORE_VEIN if _face_roll(part_normals[i], parts.find(part)) < ORE_VEIN_SHARE \
-						else fallback
 			var occlusion := ao[i].r if i < ao.size() else 1.0
 			if not parts_spec.is_empty():
 				occlusion = lerpf(CACTUS_AO_FLOOR, 1.0, pow(occlusion, spec[1]))
 				uvs.append(Vector2(spec[0], 0.0))
+			var color := base
+			if not tones.is_empty():
+				var tone := ao[i].g
+				color = tones[0] if tone < 0.1 else tones[2] if tone > 0.9 else tones[1]
 			var shade := pow(occlusion, 1.0 / 2.2)
-			colors.append(Color(base.r * shade, base.g * shade, base.b * shade))
+			colors.append(Color(color.r * shade, color.g * shade, color.b * shade))
 		for index in arrays[Mesh.ARRAY_INDEX]:
 			indices.append(first + index)
 	scene.free()
@@ -334,8 +387,111 @@ static func _merged(source_scene: PackedScene, pattern: String, height: float,
 	return mesh
 
 
-## Sorteio de 0 a 1 que é o mesmo em todos os vértices de uma face: eles têm a mesma normal.
-static func _face_roll(normal: Vector3, part: int) -> float:
-	var key := Vector3i((normal * 64.0).round())
-	return fposmod(sin(float(key.x) * 12.9898 + float(key.y) * 78.233 + float(key.z) * 37.719
-			+ float(part) * 4.581) * 43758.5453, 1.0)
+## Um minério numa das formas de ORE_*, com os tons da rocha e do veio.
+static func _ore(shape: Dictionary, colors: Dictionary) -> ArrayMesh:
+	assert(colors.has("Minerio_Rocha") and colors.has("Minerio_Veio"), "Faltam cores do minério")
+	return _merged(shape.scene, "Minerio_*", shape.height, colors.Minerio_Rocha[1], {}, colors)
+
+
+## Os recursos do mundo, na ordem de ChunkBuilder.Prop a partir de CLAY.
+static func _resources() -> Array[Mesh]:
+	return [
+		_merged(CLAY_SCENE, "Argila*", CLAY_HEIGHT, CLAY_BASE),
+		_merged(SAND_SCENE, "Areia_*", SAND_HEIGHT, SAND_BASE),
+		_ore(ORE_MOUND, COPPER_COLORS), _ore(ORE_BIG, COPPER_COLORS),
+		_ore(ORE_MOUND, TIN_COLORS), _ore(ORE_BIG, TIN_COLORS),
+		_flint(),
+		_merged(STONE_DEPOSIT_SCENE, "Pedra_*", STONE_DEPOSIT_HEIGHT, STONE_DEPOSIT_BASE),
+	]
+
+
+## Punhado de pedrinhas lascadas no cinza da rocha, de 0,3 a 0,6 m: largas o bastante para
+## aparecer na grama sem virar um monte.
+static func _flint() -> ArrayMesh:
+	var surface := _Facets.new()
+	var dark := ROCK_BASE.darkened(0.18)
+	surface.add_mound(Vector3.ZERO, 0.3, 0.42, 6, ROCK_BASE, 11)
+	surface.add_mound(Vector3(0.42, 0.0, 0.2), 0.22, 0.3, 5, dark, 12)
+	surface.add_mound(Vector3(-0.3, 0.0, 0.32), 0.18, 0.24, 6, ROCK_BASE, 13)
+	surface.add_mound(Vector3(0.05, 0.0, -0.4), 0.16, 0.2, 5, dark, 14)
+	return surface.commit()
+
+
+## Peças convexas de faces planas, com uma cor por peça. Cada face tem os próprios vértices.
+class _Facets:
+	## Quanto os montes entram no chão, além do que o sorteio já afunda.
+	const FOOT := -0.4
+
+	var _vertices := PackedVector3Array()
+	var _normals := PackedVector3Array()
+	var _colors := PackedColorArray()
+
+	## Prisma que afina de `from` até `to`, fechado nas duas pontas.
+	func add_spike(from: Vector3, to: Vector3, radius_from: float, radius_to: float, sides: int,
+			color: Color) -> void:
+		var axis := (to - from).normalized()
+		var side := axis.cross(Vector3.RIGHT if absf(axis.x) < 0.8 else Vector3.UP).normalized()
+		_add_rings([_ring(from, side, axis, radius_from, sides),
+				_ring(to, side, axis, radius_to, sides)], color)
+
+	## Monte arredondado e irregular, com o pé enterrado.
+	func add_mound(base: Vector3, radius: float, height: float, sides: int, color: Color,
+			random_seed: int) -> void:
+		var random := RandomNumberGenerator.new()
+		random.seed = random_seed
+		var rings: Array[PackedVector3Array] = []
+		for level: Vector2 in [Vector2(1.1, FOOT / height), Vector2(1.0, 0.1), Vector2(0.75, 0.6),
+				Vector2(0.35, 0.95)]:
+			var ring := PackedVector3Array()
+			for k in sides:
+				var angle := TAU * k / sides
+				ring.append(base + Vector3(cos(angle), 0.0, sin(angle)) * radius * level.x
+						* random.randf_range(0.9, 1.1) + Vector3.UP * height * level.y)
+			rings.append(ring)
+		_add_rings(rings, color)
+
+	func _ring(at: Vector3, side: Vector3, axis: Vector3, radius: float,
+			sides: int) -> PackedVector3Array:
+		var ring := PackedVector3Array()
+		for k in sides:
+			ring.append(at + side.rotated(axis, TAU * k / sides) * radius)
+		return ring
+
+	func _add_rings(rings: Array[PackedVector3Array], color: Color) -> void:
+		var center := (_middle(rings[0]) + _middle(rings[-1])) * 0.5
+		var sides := rings[0].size()
+		for r in rings.size() - 1:
+			for k in sides:
+				var next := (k + 1) % sides
+				_triangle(rings[r][k], rings[r][next], rings[r + 1][k], center, color)
+				_triangle(rings[r][next], rings[r + 1][next], rings[r + 1][k], center, color)
+		for cap: PackedVector3Array in [rings[0], rings[-1]]:
+			for k in sides:
+				_triangle(_middle(cap), cap[k], cap[(k + 1) % sides], center, color)
+
+	func _middle(points: PackedVector3Array) -> Vector3:
+		var sum := Vector3.ZERO
+		for point in points:
+			sum += point
+		return sum / points.size()
+
+	## A frente fica para o lado oposto a `center`: na Godot, os vértices em sentido horário.
+	func _triangle(a: Vector3, b: Vector3, c: Vector3, center: Vector3, color: Color) -> void:
+		var normal := (c - a).cross(b - a).normalized()
+		var flip := normal.dot((a + b + c) / 3.0 - center) < 0.0
+		if flip:
+			normal = -normal
+		_vertices.append_array([a, c, b] if flip else [a, b, c])
+		for k in 3:
+			_normals.append(normal)
+			_colors.append(color)
+
+	func commit() -> ArrayMesh:
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = _vertices
+		arrays[Mesh.ARRAY_NORMAL] = _normals
+		arrays[Mesh.ARRAY_COLOR] = _colors
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		return mesh

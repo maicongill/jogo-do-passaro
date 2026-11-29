@@ -1,31 +1,57 @@
 class_name Crafting
 extends RefCounted
-## Receitas e a fabricação, direto do inventário. A maioria é feita na mão; as de "station"
-## precisam de uma estação perto (a fornalha é uma peça da construção).
+## Receitas e a fabricação, direto do inventário, seguindo o mapa de itens do usuário. O nível 0
+## é feito na mão; o resto pede uma estação perto ("station"), que é uma peça da construção.
 
-## Estações de trabalho: id -> nome na tela.
-const STATIONS := {"furnace": "Fornalha"}
+## Estações de trabalho: id -> nome na tela. Cada uma é uma peça da construção com o mesmo id de
+## "station" (BuildPieces.DATA).
+const STATIONS := {
+	"workbench": "Bancada geral", "cutting_table": "Mesa de corte", "furnace": "Fornalha",
+}
 
-## Cada receita: o item que sai, quantos, o grupo na tela, os ingredientes (id -> quantidade) e,
-## se não for feita na mão, a estação ("station").
+## Cada receita: o item que sai, quantos, o grupo na tela, os ingredientes (id -> quantidade),
+## se não for feita na mão a estação ("station") e, em "tools", itens que precisam estar no
+## inventário mas não se gastam (o pilão).
 const RECIPES: Array[Dictionary] = [
-	{"result": "hammer", "count": 1, "group": "Ferramentas", "needs": {"wood": 1, "stone": 2}},
-	{"result": "wood_axe", "count": 1, "group": "Ferramentas", "needs": {"wood": 3}},
-	{"result": "wood_pickaxe", "count": 1, "group": "Ferramentas", "needs": {"wood": 3}},
-	{"result": "stone_axe", "count": 1, "group": "Ferramentas", "needs": {"wood": 2, "stone": 3}},
+	# Nível 0, na mão. O martelo fica aqui porque sem ele não se constrói nem a primeira bancada.
+	{"result": "rope", "count": 1, "group": "Materiais", "needs": {"fiber": 3}},
+	{"result": "wood_gear", "count": 1, "group": "Materiais", "needs": {"wood": 2}},
+	{"result": "stone_axe", "count": 1, "group": "Ferramentas",
+			"needs": {"stick": 2, "flint": 2, "rope": 1}},
 	{"result": "stone_pickaxe", "count": 1, "group": "Ferramentas",
-			"needs": {"wood": 2, "stone": 3}},
-	{"result": "iron_axe", "count": 1, "group": "Ferramentas", "needs": {"wood": 2, "iron_bar": 3}},
-	{"result": "iron_pickaxe", "count": 1, "group": "Ferramentas",
-			"needs": {"wood": 2, "iron_bar": 3}},
-	{"result": "steel_axe", "count": 1, "group": "Ferramentas",
-			"needs": {"wood": 2, "steel_bar": 3}},
-	{"result": "steel_pickaxe", "count": 1, "group": "Ferramentas",
-			"needs": {"wood": 2, "steel_bar": 3}},
-	{"result": "plank", "count": 4, "group": "Materiais", "needs": {"wood": 1}},
-	{"result": "stick", "count": 4, "group": "Materiais", "needs": {"wood": 1}},
-	{"result": "stone_block", "count": 1, "group": "Materiais", "needs": {"stone": 2}},
+			"needs": {"stick": 2, "flint": 2, "rope": 1}},
+	{"result": "hammer", "count": 1, "group": "Ferramentas", "needs": {"wood": 1, "stone": 2}},
+	{"result": "campfire", "count": 1, "group": "Fogo", "needs": {"stick": 4, "stone": 4}},
+	# Nível 1.
+	{"result": "stone_saw", "count": 1, "group": "Bancada geral",
+			"needs": {"stick": 2, "flint": 3, "rope": 1}, "station": "workbench"},
+	{"result": "pestle", "count": 1, "group": "Bancada geral",
+			"needs": {"stone": 2, "stick": 1}, "station": "workbench"},
+	{"result": "bronze_mix", "count": 1, "group": "Bancada geral",
+			"needs": {"copper_ore": 3, "tin_ore": 1}, "tools": ["pestle"], "station": "workbench"},
+	{"result": "copper_axe", "count": 1, "group": "Bancada geral",
+			"needs": {"copper_bar": 3, "stick": 2}, "station": "workbench"},
+	{"result": "copper_pickaxe", "count": 1, "group": "Bancada geral",
+			"needs": {"copper_bar": 3, "stick": 2}, "station": "workbench"},
+	{"result": "iron_axe", "count": 1, "group": "Bancada geral",
+			"needs": {"iron_bar": 3, "stick": 2}, "station": "workbench"},
+	{"result": "iron_pickaxe", "count": 1, "group": "Bancada geral",
+			"needs": {"iron_bar": 3, "stick": 2}, "station": "workbench"},
+	{"result": "steel_axe", "count": 1, "group": "Bancada geral",
+			"needs": {"steel_bar": 3, "stick": 2}, "station": "workbench"},
+	{"result": "steel_pickaxe", "count": 1, "group": "Bancada geral",
+			"needs": {"steel_bar": 3, "stick": 2}, "station": "workbench"},
+	{"result": "plank", "count": 4, "group": "Mesa de corte", "needs": {"wood": 1},
+			"station": "cutting_table"},
 	{"result": "coal", "count": 1, "group": "Fornalha", "needs": {"wood": 1},
+			"station": "furnace"},
+	{"result": "copper_bar", "count": 1, "group": "Fornalha",
+			"needs": {"copper_ore": 2, "coal": 1}, "station": "furnace"},
+	{"result": "bronze_bar", "count": 1, "group": "Fornalha", "needs": {"bronze_mix": 1, "coal": 1},
+			"station": "furnace"},
+	{"result": "brick", "count": 1, "group": "Fornalha", "needs": {"clay": 1},
+			"station": "furnace"},
+	{"result": "glass", "count": 1, "group": "Fornalha", "needs": {"sand": 1},
 			"station": "furnace"},
 	{"result": "iron_bar", "count": 1, "group": "Fornalha", "needs": {"iron_ore": 2, "coal": 1},
 			"station": "furnace"},
@@ -49,6 +75,9 @@ static func missing(inventory: Inventory, recipe: Dictionary) -> Dictionary:
 		var short: int = recipe.needs[id] - inventory.count_of(id)
 		if short > 0:
 			lacking[id] = short
+	for id: String in recipe.get("tools", []):
+		if inventory.count_of(id) == 0:
+			lacking[id] = 1
 	return lacking
 
 

@@ -1,12 +1,12 @@
 class_name CraftingPanel
 extends PanelContainer
 ## Painel de receitas ao lado do inventário: as de `Crafting` (scripts/items/crafting.gd) por
-## grupo, cada uma com o resultado, os ingredientes em "tem/precisa" (vermelho no que falta) e o
-## botão Fabricar. Receita que ainda não dá para fazer fica apagada, com o motivo no botão.
+## grupo, cada uma com o resultado, os ingredientes em "tem/precisa" (vermelho no que falta), as
+## ferramentas que não se gastam ("tools", como o pilão) numa linha embaixo e o botão Fabricar. Receita que ainda não dá para fazer fica apagada, com o motivo no botão.
 ##
 ## Sem estação é o painel "Fabricar", só com as receitas feitas na mão. Com estação (ex.:
 ## "furnace") mostra só as receitas dela, com o nome dela no título; a tela só abre esse painel
-## com a estação perto do jogador.
+## quando o jogador usa a estação mirando nela.
 ##
 ## Só desenha e chama `Crafting.craft`; o aviso "+1 ..." vem do inventário.
 
@@ -132,6 +132,19 @@ func _make_row(recipe: Dictionary) -> Control:
 		chip.add_child(amount)
 		needs_line.add_child(chip)
 		needs.append([id, amount])
+	# Ferramentas da receita: precisam estar no inventário, mas não se gastam.
+	var tools: Array = []
+	for id: String in recipe.get("tools", []):
+		var chip := HBoxContainer.new()
+		chip.add_theme_constant_override("separation", 3)
+		chip.mouse_filter = Control.MOUSE_FILTER_PASS
+		chip.add_child(_icon(id, NEED_ICON_SIZE))
+		var label := Label.new()
+		label.text = "%s (não gasta)" % Items.info(id).name
+		label.add_theme_font_size_override("font_size", UiStyle.FONT_SIZE - 2)
+		chip.add_child(label)
+		texts.add_child(chip)
+		tools.append([id, label])
 
 	var button := Button.new()
 	button.focus_mode = Control.FOCUS_NONE
@@ -144,7 +157,8 @@ func _make_row(recipe: Dictionary) -> Control:
 		var made := Crafting.craft(inventory, recipe, _stations())
 		assert(made, "O botão Fabricar estava ativo sem poder fabricar %s" % recipe.result))
 	line.add_child(button)
-	_rows.append({"recipe": recipe, "art": art, "needs": needs, "button": button})
+	_rows.append({"recipe": recipe, "art": art, "needs": needs, "tools": tools,
+			"button": button})
 	return row
 
 
@@ -160,7 +174,7 @@ func _refresh() -> void:
 		_hint.add_theme_color_override("font_color", UiStyle.ACCENT)
 	else:
 		_hint.text = "Feito na mão, com o que está no inventário e na hotbar." if station == "" \
-				else "Com a fornalha, usando o que está no inventário e na hotbar."
+				else "Feito aqui, com o que está no inventário e na hotbar."
 		_hint.add_theme_color_override("font_color", UiStyle.TEXT_DIM)
 	for row: Dictionary in _rows:
 		var recipe: Dictionary = row.recipe
@@ -178,6 +192,11 @@ func _refresh() -> void:
 			amount.add_theme_color_override("font_color",
 					Color.WHITE if have >= wanted or Crafting.creative else MISSING_COLOR)
 			(amount.get_parent() as Control).modulate.a = 0.4 if Crafting.creative else 1.0
+		for tool: Array in row.tools:
+			var label: Label = tool[1]
+			label.add_theme_color_override("font_color", Color.WHITE
+					if inventory.count_of(tool[0]) > 0 or Crafting.creative else MISSING_COLOR)
+			(label.get_parent() as Control).modulate.a = 0.4 if Crafting.creative else 1.0
 
 
 ## A estação deste painel conta como perto: a tela fecha o painel quando o jogador se afasta.

@@ -22,12 +22,13 @@ var baking := false
 
 
 func mesh_for(kind: int, tier: int) -> Mesh:
-	return meshes[kind] if tier == Tier.NEAR or not ready else quads[kind]
+	return meshes[kind] if tier == Tier.NEAR or not ready or ChunkBuilder.is_near_only(kind) \
+			else quads[kind]
 
 
 ## Nulo na malha normal: ela já carrega os próprios materiais.
 func material_for(kind: int, tier: int) -> Material:
-	if tier == Tier.NEAR or not ready:
+	if tier == Tier.NEAR or not ready or ChunkBuilder.is_near_only(kind):
 		return null
 	return far_materials[kind] if tier == Tier.FAR else very_far_materials[kind]
 

@@ -2,6 +2,20 @@ class_name TerrainChunk
 extends Node3D
 ## Um pedaço carregado do terreno: malha, água, vegetação e colisão.
 
+## Célula dos objetos criados pelo painel do desenvolvedor (add_prop): não é de nenhum lugar
+## do mundo, então quebrar um deles não marca nada como quebrado.
+const SPAWNED_CELL := Vector2i(-2147483647, -2147483647)
+## Até onde os miúdos e os depósitos de argila são desenhados com certeza, em metros.
+const GROUND_ITEM_DISTANCE := 60.0
+## Os depósitos (ChunkBuilder.FLAT_KINDS) seguem o relevo: o chão é medido numa grade 3 x 3 com
+## este meio lado, no espaço do objeto, e os 8 desníveis em volta do centro vão para o shader
+## (prop_toon, `follow_ground`) no INSTANCE_CUSTOM, dois por número.
+const GROUND_FIT_RADIUS := 2.2
+## Cada desnível vira um inteiro de 0 a 1023, em passos de 1/128 m: cabe de -4 a +4 m, e dois
+## deles num float sem perder nada.
+const GROUND_FIT_STEPS := 128.0
+const GROUND_FIT_LEVELS := 1024.0
+
 var coord: Vector2i
 var version := -1
 ## Nível de detalhe da malha (ChunkBuilder.LOD_COUNT): 0 é o completo.
@@ -20,6 +34,8 @@ var _colors: PackedColorArray
 var _forest: PackedVector2Array
 var _normals: PackedVector3Array
 var _grass: PackedFloat32Array
+## Círculos sem grama em volta dos depósitos: x, z e raio, no chunk (ChunkBuilder._clear_flat_grass).
+var _grass_holes: PackedFloat32Array
 var _res := 0
 var _step := 1.0
 var _terrain := MeshInstance3D.new()
@@ -55,6 +71,7 @@ func apply(data: Dictionary, terrain_material: Material, water_material: Materia
 	ports = data.ports
 	_ground = data.ground
 	_grass = data.grass
+	_grass_holes = data.grass_holes
 	_colors = data.arrays[Mesh.ARRAY_COLOR]
 	_forest = data.arrays[Mesh.ARRAY_TEX_UV]
 	_normals = data.arrays[Mesh.ARRAY_NORMAL]
@@ -115,12 +132,36 @@ func _apply_props(kind: int, buffer: PackedFloat32Array, distance: float) -> voi
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_colors = true
+	# Os dados extras só podem ser ligados antes de haver instâncias.
+	multimesh.use_custom_data = ChunkBuilder.FLAT_KINDS.has(kind)
 	multimesh.mesh = _lods.mesh_for(kind, _tier)
 	multimesh.instance_count = buffer.size() / 16
-	multimesh.buffer = buffer
+	multimesh.buffer = _with_ground_fit(kind, buffer) if multimesh.use_custom_data else buffer
 	instance.multimesh = multimesh
-	instance.visibility_range_end = distance
+	instance.visibility_range_end = _prop_range(kind, distance)
 	_show_tier(kind)
+
+
+## O buffer da MultiMesh com o INSTANCE_CUSTOM de cada depósito: os 8 desníveis do chão em
+## volta do centro, em pares. Fora do chunk a altura fica na da borda (`height_at`).
+func _with_ground_fit(kind: int, buffer: PackedFloat32Array) -> PackedFloat32Array:
+	var full := PackedFloat32Array()
+	for k in buffer.size() / 16:
+		var t := global_transform * _instance(kind, k)
+		var scale := t.basis.x.length()
+		var levels := PackedFloat32Array()
+		for j in [-1, 0, 1]:
+			for i in [-1, 0, 1]:
+				if i == 0 and j == 0:
+					continue
+				var at := t * (Vector3(i, 0.0, j) * GROUND_FIT_RADIUS)
+				var rise := (height_at(at.x, at.z) - t.origin.y) / scale
+				levels.append(clampf(roundf(rise * GROUND_FIT_STEPS + GROUND_FIT_LEVELS * 0.5), 0.0,
+						GROUND_FIT_LEVELS - 1.0))
+		full.append_array(buffer.slice(k * 16, k * 16 + 16))
+		for pair in 4:
+			full.append(levels[pair * 2] * GROUND_FIT_LEVELS + levels[pair * 2 + 1])
+	return full
 
 
 func _show_tier(kind: int) -> void:
@@ -160,7 +201,7 @@ func grass_source() -> Dictionary:
 	return {
 		"origin": position, "res": _res, "step": _step, "ground": _ground,
 		"colors": _colors, "normals": _normals, "weights": _grass,
-		"forest": _forest,
+		"forest": _forest, "holes": _grass_holes,
 	}
 
 
@@ -223,7 +264,7 @@ func shake_prop(kind: int, index: int, from: Vector3) -> void:
 	var axis := Vector3.UP.cross(push.normalized())
 	if axis.length_squared() < 0.01:
 		axis = Vector3.RIGHT
-	var amount := 0.06 if ChunkBuilder.is_rock(kind) else 0.12
+	var amount := 0.06 if ChunkBuilder.is_rock(kind) or ChunkBuilder.is_near_only(kind) else 0.12
 	var tween := create_tween()
 	tween.tween_method(func(t: float) -> void:
 		# A instância pode ter sumido se o chunk foi refeito no meio da balançada.
@@ -232,6 +273,24 @@ func shake_prop(kind: int, index: int, from: Vector3) -> void:
 			multimesh.set_instance_transform(index,
 					Transform3D(Basis(axis.normalized(), angle) * rest.basis, rest.origin)),
 		0.0, 1.0, 0.35)
+
+
+## Acrescenta um objeto no chunk (`place` no espaço do mundo), com colisão e quebrável como os
+## outros. Não fica salvo: some quando o chunk é gerado de novo. Uso do painel do desenvolvedor.
+func add_prop(kind: int, place: Transform3D, prop_distance: float) -> void:
+	assert(kind < _buffers.size(), "Chunk sem os dados dos objetos")
+	var t := global_transform.affine_inverse() * place
+	var b := t.basis
+	_buffers[kind].append_array(PackedFloat32Array([
+		b.x.x, b.y.x, b.z.x, t.origin.x,
+		b.x.y, b.y.y, b.z.y, t.origin.y,
+		b.x.z, b.y.z, b.z.z, t.origin.z,
+		1.0, 1.0, 1.0, 1.0,
+	]))
+	_cells[kind].append_array(PackedInt32Array([SPAWNED_CELL.x, SPAWNED_CELL.y]))
+	_apply_props(kind, _buffers[kind], prop_distance)
+	if _body != null:
+		_refresh_prop_collision()
 
 
 ## Tira o objeto do chunk: some da tela e da colisão.
@@ -244,8 +303,15 @@ func remove_prop(kind: int, index: int) -> void:
 
 
 func set_prop_distance(distance: float) -> void:
-	for instance in _props:
-		instance.visibility_range_end = distance
+	for kind in _props.size():
+		_props[kind].visibility_range_end = _prop_range(kind, distance)
+
+
+## A distância de desenho conta até o meio do chunk, então os miúdos somam a meia diagonal dele.
+func _prop_range(kind: int, distance: float) -> float:
+	if not ChunkBuilder.is_near_only(kind):
+		return distance
+	return minf(distance, GROUND_ITEM_DISTANCE + _res * _step * 0.75)
 
 
 ## Só os chunks em volta do jogador têm colisão: criar para todos custaria caro à toa.
@@ -290,6 +356,8 @@ func _refresh_prop_collision() -> void:
 		old.free()
 	var colliders := _lods.colliders
 	for kind in _buffers.size():
+		if ChunkBuilder.is_near_only(kind):
+			continue
 		for k in _buffers[kind].size() / 16:
 			var shape := CollisionShape3D.new()
 			shape.shape = colliders.shapes[kind]

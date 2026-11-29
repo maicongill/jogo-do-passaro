@@ -45,6 +45,31 @@ Menu, na aba Vegetação, em "Vegetação e rochas":
 - **Vento:** força do movimento e velocidade.
 - **Distâncias:** impostores ligados ou não e onde cada nível de detalhe começa.
 
+### Recursos do mundo
+
+Arquivos: `scripts/terrain/chunk_builder.gd` (posições), `scripts/terrain/prop_meshes.gd`
+(malhas), `scripts/terrain/terrain_chunk.gd`, `shaders/prop_toon.gdshader` e
+`shaders/terrain_toon.gdshader`. O que cada um solta é da sessão Logística.
+
+- **Tipos novos** em `ChunkBuilder.Prop`, no fim da lista para não mexer nos mundos salvos
+  (perdem a disputa de lugar para os antigos):
+  - moita de fibra (`fontes/arbusto_anime/`), montada como a árvore;
+  - lascas de pedra soltas no chão e de 1 a 3 em volta de cada pedra ou minério (chance
+    `flints_near`), feitas por código;
+  - minérios de ferro, cobre e estanho com modelo novo (`fontes/minerios/`): pedra lascada com
+    veios em relevo, em quatro formas, com três tons por peça; cobre e estanho em duas formas;
+  - depósitos de argila (beira de rio e lago, manchas na terra baixa e fundo dos vales), de
+    areia (praia e deserto) e de pedra, com modelos de `fontes/deposito_*`.
+- Miúdos (fibra, lasca) e depósitos não têm colisão nem impostor e só são desenhados de perto.
+- **Depósitos no chão:** a base dobra para seguir o relevo (8 desníveis medidos em volta vão ao
+  shader pelo INSTANCE_CUSTOM), a grama sai de cima deles (círculos que a `GrassField` confere
+  em cada tufo) e, na argila e na pedra, o chão em volta fica revolvido
+  (`textures/chao_deposito.png`, de `fontes/chao_deposito/`), com a borda recortada por ruído.
+  Nenhum depósito chega perto da borda do chunk.
+- **Menu**, em "Vegetação e rochas": "Recursos do mundo" (quantidade de cada um) e "Depósitos no
+  chão" (quanto a base segue o relevo, altura, raio sem grama e raio, tamanho e recorte do chão
+  revolvido). Cada recurso tem escala e variedade em "Tamanho de cada objeto".
+
 ### Folhas caindo
 
 Arquivo: `scripts/terrain/falling_leaves.gd`.
@@ -142,3 +167,9 @@ Menu: aba Terreno > Terra.
   - O cacto passa a ser o modelo do Blender, montado como as pedras, e fica sem contorno.
   - As clareiras da grama ganham quantidade e tamanho separados por bioma.
 - **Criação deste documento.**
+
+### 2026-11-29
+
+- Recursos do mundo: moita de fibra, lascas, minérios de ferro, cobre e estanho com modelo novo
+  e depósitos de argila, areia e pedra que seguem o relevo, tiram a grama e revolvem o chão em
+  volta. Commit conjunto feito pela sessão commit.

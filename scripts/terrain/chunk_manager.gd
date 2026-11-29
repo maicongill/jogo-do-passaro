@@ -18,6 +18,8 @@ const TIER_UPGRADES_PER_FRAME := 2
 const LOD_SLACK := 1.0
 ## Terra que aparece nas clareiras do gramado (terrain_color.gdshaderinc).
 const DIRT_TEXTURE := preload("res://textures/terra_pincelada.png")
+## Chão revolvido em volta dos depósitos (fontes/chao_deposito/).
+const DEPOSIT_GROUND_TEXTURE := preload("res://textures/chao_deposito.png")
 
 signal map_ready(texture: ImageTexture, center: Vector2)
 signal big_map_ready(texture: ImageTexture, center: Vector2, units_per_pixel: float)
@@ -261,6 +263,9 @@ func apply_visuals() -> void:
 		_terrain_material.set_shader_parameter("clearing_size_" + biome,
 				params.f("grass_%s_clearing_size" % biome))
 	_terrain_material.set_shader_parameter("dirt_tex", DIRT_TEXTURE)
+	_terrain_material.set_shader_parameter("deposit_ground_tex", DEPOSIT_GROUND_TEXTURE)
+	_terrain_material.set_shader_parameter("deposit_ground_size", params.f("deposit_ground_size"))
+	_terrain_material.set_shader_parameter("deposit_ground_jag", params.f("deposit_ground_jag"))
 	for name in ["dirt_plains", "dirt_forest", "dirt_edge", "dirt_softness", "dirt_size",
 			"dirt_mix", "dirt_brightness", "dirt_tone", "dirt_tone_size"]:
 		_terrain_material.set_shader_parameter(name, params.f(name))
@@ -275,6 +280,10 @@ func apply_visuals() -> void:
 			params.f("leaves_distance"))
 	_grass.match_ground(_terrain_material)
 	_grass.configure(params, world.seed_value)
+	# Os depósitos dividem um material só.
+	var flat := _lods.meshes[ChunkBuilder.FLAT_KINDS[0]].surface_get_material(0) as ShaderMaterial
+	flat.set_shader_parameter("ground_fit_strength", params.f("deposit_ground_fit"))
+	flat.set_shader_parameter("ground_height", params.f("deposit_height"))
 	for mesh in _lods.meshes:
 		var foliage := PropMeshes.foliage_material(mesh)
 		if foliage == null:
@@ -528,10 +537,33 @@ func nearest_prop(point: Vector3, reach: float, kinds: Array) -> Dictionary:
 	return best
 
 
-## Quebra o objeto de vez: ele some e não volta quando o chunk é gerado de novo.
+## Quebra o objeto de vez: ele some e não volta quando o chunk é gerado de novo. Os criados
+## pelo painel do desenvolvedor não têm lugar no mundo para marcar.
 func break_prop(chunk: TerrainChunk, kind: int, index: int) -> void:
-	broken_props[chunk.prop_cell(kind, index)] = true
+	var cell := chunk.prop_cell(kind, index)
+	if cell != TerrainChunk.SPAWNED_CELL:
+		broken_props[cell] = true
 	chunk.remove_prop(kind, index)
+
+
+## Cria um objeto do tipo `kind` (ChunkBuilder.Prop) em `place`, no chunk embaixo dele. Falso se
+## o chunk ainda não carregou. Para o painel do desenvolvedor; não fica salvo.
+func spawn_prop(kind: int, place: Transform3D) -> bool:
+	var chunk := chunk_at(place.origin.x, place.origin.z)
+	if chunk == null or not chunk.has_collision():
+		return false
+	chunk.add_prop(kind, place, params.f("prop_distance"))
+	return true
+
+
+## O tamanho com que o tipo nasce no mundo, sem a variação: escala geral vezes a do tipo.
+func prop_size(kind: int) -> float:
+	return params.f("prop_scale") * params.f(ChunkBuilder.PROP_KEYS[kind] + "_scale")
+
+
+## A malha completa do tipo, para desenhar um igual fora dos chunks (o fantasma do painel).
+func prop_mesh(kind: int) -> Mesh:
+	return _lods.meshes[kind]
 
 
 func save_state() -> Dictionary:

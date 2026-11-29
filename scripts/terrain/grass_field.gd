@@ -326,6 +326,16 @@ func _bake(block: Dictionary, roots: PackedFloat32Array, grounds: PackedFloat32A
 	block.bake = bake
 
 
+## Verdadeiro se o ponto (no chunk) cai num círculo sem grama de um depósito.
+static func _in_hole(holes: PackedFloat32Array, x: float, z: float) -> bool:
+	for k in holes.size() / 3:
+		var dx := x - holes[k * 3]
+		var dz := z - holes[k * 3 + 1]
+		if dx * dx + dz * dz < holes[k * 3 + 2] * holes[k * 3 + 2]:
+			return true
+	return false
+
+
 ## Roda numa thread. Usa só cópias dos dados do chunk, nada da cena.
 func _build(key: Vector2i, source: Dictionary, settings: Dictionary) -> void:
 	var buffer := PackedFloat32Array()
@@ -346,6 +356,7 @@ func _build(key: Vector2i, source: Dictionary, settings: Dictionary) -> void:
 	var normals: PackedVector3Array = source.normals
 	var weights: PackedFloat32Array = source.weights
 	var forests: PackedVector2Array = source.forest
+	var holes: PackedFloat32Array = source.holes
 	var row := res + 1
 	var x0 := key.x * BLOCK
 	var z0 := key.y * BLOCK
@@ -355,6 +366,8 @@ func _build(key: Vector2i, source: Dictionary, settings: Dictionary) -> void:
 		var px := (cx + _rand(cx, cz, seed_value + 61)) * cell
 		var pz := (cz + _rand(cx, cz, seed_value + 62)) * cell
 		if px < x0 or px >= x0 + BLOCK or pz < z0 or pz >= z0 + BLOCK:
+			continue
+		if _in_hole(holes, px - chunk_origin.x, pz - chunk_origin.z):
 			continue
 		var fx := clampf((px - chunk_origin.x) / step, 0.0, res - 0.001)
 		var fz := clampf((pz - chunk_origin.z) / step, 0.0, res - 0.001)

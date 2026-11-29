@@ -21,24 +21,34 @@ Arquivos: `scripts/terrain/prop_colliders.gd`, `scripts/terrain/terrain_chunk.gd
 - As posições vêm dos dados do chunk, não do MultiMesh: sem tela (headless) a Godot não guarda o
   buffer do MultiMesh.
 
-### Quebrar árvores e pedras
+### Quebrar árvores e pedras e catar recursos
 
 Arquivos: `scripts/items/harvester.gd`, `scripts/terrain/chunk_manager.gd`,
-`scripts/terrain/terrain_chunk.gd` e `scripts/terrain/chunk_builder.gd`.
+`scripts/terrain/terrain_chunk.gd` e `scripts/terrain/chunk_builder.gd`. Teste em
+`tests/test_harvest.gd`: acha no mundo um exemplo de cada recurso, quebra com a ferramenta
+exigida e confere o que entra no inventário.
 
 - Segurando a ação "attack" (botão esquerdo, configurável no menu de atalhos), o jogador dá um
   golpe a cada 0,4 s no objeto mais perto, até 1,4 m da borda dele, e vira de frente para ele.
   Montado ou voando, não golpeia.
-- Com a mão: árvores (todos os tipos) em 4 golpes (3 troncos e 2 gravetos), pinheiro em 5 (4
-  troncos e 2 gravetos) e pedras (todos os tipos) em 6 (3 pedras). O cacto não quebra.
-- Pedras com minério de ferro dão 2 minérios em 8 golpes e só quebram com a picareta de pedra
-  ou melhor ("needs"); com ferramenta fraca, o golpe não faz efeito e o Harvester emite
-  `needs_tool` (acrescentado por outra sessão no commit conjunto 6acbc8f).
+- Com a mão só se catam os recursos do chão, num golpe: a moita de fibra (2 fibras e 1 galho),
+  a lasca de pedra (1 lasca), a argila e a areia (1 de cada).
+- Árvores, pedras e minérios pedem a ferramenta de pedra ou melhor ("needs"); com ferramenta
+  fraca o golpe não faz efeito e o Harvester emite `needs_tool`. Com força 1: árvores em 4
+  golpes (3 troncos e 2 galhos), pinheiro em 5 (4 troncos e 2 galhos), pedras em 6 (3 pedras
+  e 1 lasca). O machado e a picareta de pedra são a primeira ferramenta, feita do que se cata
+  com a mão. O cacto não quebra.
+- Minérios de ferro, cobre e estanho dão 2 minérios em 8 golpes, com a picareta de pedra ou
+  melhor.
+- Depósitos de argila, areia e pedra são infinitos ("endless"): não somem, e cada vez que se
+  fecham os golpes eles soltam de novo (argila e areia na mão, 1 por golpe; pedra com a
+  picareta de pedra, 1 a cada 2 golpes).
 - A ferramenta escolhida na hotbar dá mais dano por golpe ("power"): o machado em árvores e
-  pinheiros, a picareta em pedras. Madeira 1,5, pedra 2, ferro 3 e aço 4; a mão e a ferramenta
-  errada dão 1. Na árvore: mão 4 golpes, madeira 3, pedra 2, ferro 2, aço 1.
-- Cada golpe balança o objeto e solta lascas da cor da madeira ou da pedra. No último, a árvore
-  tomba para longe do jogador e some; a pedra se desfaz.
+  pinheiros, a picareta em pedras e minérios. Pedra 2, cobre 2,5, ferro 3 e aço 4.
+- Cada golpe emite `swung`, acertando ou não, para a animação da ferramenta na mão
+  (`scripts/items/held_tool.gd`).
+- Cada golpe balança o objeto e solta lascas da cor dele. No último, a árvore tomba para longe
+  do jogador e some; o resto se desfaz.
 - Cada objeto tem um nome fixo: a célula da grade em que nasce (`prop_cells` no ChunkBuilder). O
   ChunkManager guarda as células quebradas em `broken_props`, e o chunk não as desenha de novo
   quando recarrega. Um mundo gerado de novo começa sem nada quebrado.
@@ -49,11 +59,17 @@ Arquivos: `scripts/items/items.gd` e `scripts/items/inventory.gd`.
 
 - `Items.DATA`: id → nome, descrição e tamanho da pilha; as ferramentas têm também "tool" e
   "power".
-  - Recursos (pilha de 50): tronco de madeira (`wood`), tábua de madeira (`plank`), graveto
-    (`stick`), pedra (`stone`), bloco de pedra (`stone_block`), carvão (`coal`), minério de
-    ferro (`iron_ore`), barra de ferro (`iron_bar`) e barra de aço (`steel_bar`).
-  - Ferramentas (pilha de 1): machado e picareta de madeira, pedra, ferro e aço
-    (`wood_axe`, `stone_pickaxe`...) e o martelo da construção (`hammer`).
+  - Recursos (pilha de 50): tronco de madeira (`wood`), tábua de madeira (`plank`), galho
+    (`stick`, antes "Graveto"), fibra (`fiber`), corda (`rope`), engrenagem de madeira
+    (`wood_gear`), pedra (`stone`), lasca de pedra (`flint`), argila (`clay`), areia (`sand`),
+    bloco de pedra (`stone_block`), carvão (`coal`), minérios de ferro, cobre e estanho
+    (`iron_ore`, `copper_ore`, `tin_ore`), tijolo (`brick`), vidro (`glass`), mistura de bronze
+    (`bronze_mix`) e barras de cobre, bronze, ferro e aço (`copper_bar`, `bronze_bar`,
+    `iron_bar`, `steel_bar`).
+  - Fogueira (`campfire`, pilha de 10), ainda sem uso.
+  - Ferramentas (pilha de 1): machado e picareta de pedra, cobre, ferro e aço
+    (`stone_axe`, `copper_pickaxe`...), a serra de pedra (`stone_saw`), o pilão (`pestle`) e o
+    martelo da construção (`hammer`). As de madeira saíram do jogo.
 - `Inventory`: o do jogador tem mochila de 24 espaços e hotbar de 9, todos em `slots` (a hotbar
   nos índices 24 a 32, via `hotbar_slot(k)`). Cada espaço é vazio ou {id, count}. O tamanho é
   por instância (`size`, `hotbar_size`): um baú é `Inventory.new(Inventory.CHEST_SIZE, 0)`, com
@@ -78,17 +94,28 @@ Arquivos: `scripts/items/items.gd` e `scripts/items/inventory.gd`.
 
 Arquivo: `scripts/items/crafting.gd`. A tela é da sessão UI (`scripts/ui/crafting_panel.gd`).
 
-- Fabricado direto do inventário. A maioria das receitas é feita na mão; as que têm "station"
-  precisam de uma estação perto (`Crafting.STATIONS`, hoje só a fornalha, `furnace`).
+- Fabricado direto do inventário, seguindo o mapa de itens do usuário. O nível 0 é feito na
+  mão; o resto pede uma estação ("station"): bancada geral (`workbench`), mesa de corte
+  (`cutting_table`) e fornalha (`furnace`), em `Crafting.STATIONS`. Cada estação é uma peça da
+  construção.
 - Receitas (`Crafting.RECIPES`, por grupo):
-  - Ferramentas: martelo, 1 tronco + 2 pedras; de madeira, 3 troncos; de pedra, 2 troncos + 3
-    pedras; de ferro, 2 troncos + 3 barras de ferro; de aço, 2 troncos + 3 barras de aço.
-  - Materiais (na mão): 1 tronco → 4 tábuas; 1 tronco → 4 gravetos; 2 pedras → 1 bloco de pedra.
-  - Fornalha: 1 tronco → 1 carvão; 2 minérios de ferro + 1 carvão → 1 barra de ferro; 2 barras
-    de ferro + 1 carvão → 1 barra de aço. A fornalha é instantânea (sem tempo de queima).
-- `missing` diz o que falta, `blocker(inventário, receita, estações := [])` diz por que não dá
-  ("Precisa de fornalha perto", "Falta material" ou "Inventário cheio") e `craft` gasta e
-  guarda. As estações perto do jogador vêm de `Builder.stations_near` (sessão Construção).
+  - Nível 0, na mão: 3 fibras → 1 corda; 2 troncos → 1 engrenagem de madeira; machado e
+    picareta de pedra, 2 galhos + 2 lascas + 1 corda; martelo, 1 tronco + 2 pedras; fogueira,
+    4 galhos + 4 pedras.
+  - Bancada geral: serra de pedra (2 galhos + 3 lascas + 1 corda), pilão (2 pedras + 1
+    galho), mistura de bronze (3 minérios de cobre + 1 de estanho, com o pilão no inventário),
+    e machado e picareta de cobre, ferro e aço (3 barras + 2 galhos).
+  - Mesa de corte: 1 tronco → 4 tábuas.
+  - Fornalha: 1 tronco → 1 carvão; 2 minérios de cobre + 1 carvão → 1 barra de cobre; 1 mistura
+    de bronze + 1 carvão → 1 barra de bronze; 1 argila → 1 tijolo; 1 areia → 1 vidro; 2
+    minérios de ferro + 1 carvão → 1 barra de ferro; 2 barras de ferro + 1 carvão → 1 barra de
+    aço. A fornalha é instantânea (sem tempo de queima).
+  - Saíram: as ferramentas de madeira, os galhos e o bloco de pedra feitos na mão.
+- "tools" numa receita: itens que precisam estar no inventário mas não se gastam (o pilão).
+- `missing` diz o que falta (também as "tools"), `blocker(inventário, receita, estações := [])`
+  diz por que não dá ("Precisa de fornalha perto", "Falta material" ou "Inventário cheio") e
+  `craft` gasta e guarda. A estação vem da peça sob a mira (`Builder.aimed_station`, sessão
+  Construção).
 - Modo criativo (`Crafting.creative`): fabricar não pede nem gasta ingredientes, mas a estação
   continua exigida e o inventário cheio impede. Quem liga é o interruptor do menu de pausa
   (sessão UI).

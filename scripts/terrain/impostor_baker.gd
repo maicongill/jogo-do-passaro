@@ -22,6 +22,12 @@ func bake(lods: PropLods) -> void:
 	var bake_shader: Shader = preload("res://shaders/impostor_bake.gdshader")
 	var impostor_shader: Shader = preload("res://shaders/impostor.gdshader")
 	for kind in lods.meshes.size():
+		if ChunkBuilder.is_near_only(kind):
+			# Some antes da distância do impostor; a vaga nula mantém a ordem dos tipos.
+			lods.quads.append(null)
+			lods.far_materials.append(null)
+			lods.very_far_materials.append(null)
+			continue
 		var mesh := lods.meshes[kind]
 		# A árvore guarda no custom_aabb a copa com os cartões abertos.
 		var bounds: AABB = mesh.custom_aabb if mesh is ArrayMesh and mesh.custom_aabb.has_volume() \

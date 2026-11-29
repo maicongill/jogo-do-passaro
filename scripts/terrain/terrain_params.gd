@@ -309,6 +309,33 @@ static func schema() -> Array[Dictionary]:
 		_num(g, "rocks", "Rochas", 0.03, 0.0, 0.3, 0.005, w),
 		_num(g, "ores", "Minério de ferro", 0.01, 0.0, 0.3, 0.002, w),
 	])
+	g = "Vegetação e rochas/Recursos do mundo"
+	list.append_array([
+		_num(g, "fibers", "Moitas de fibra", 0.05, 0.0, 0.3, 0.005, w),
+		_num(g, "clays", "Argila (beira d'água, terra baixa e vales)", 0.4, 0.0, 0.6, 0.01, w),
+		_num(g, "sands", "Areia na praia e no deserto", 0.08, 0.0, 0.5, 0.01, w),
+		_num(g, "coppers", "Minério de cobre", 0.02, 0.0, 0.3, 0.002, w),
+		_num(g, "tins", "Minério de estanho", 0.012, 0.0, 0.3, 0.002, w),
+		_num(g, "flints", "Lascas soltas no chão", 0.03, 0.0, 0.3, 0.005, w),
+		# Chance de cada pedra ou minério ter de 1 a 3 lascas em volta.
+		_num(g, "flints_near", "Lascas perto das pedras", 0.8, 0.0, 1.0, 0.05, w),
+		_num(g, "stone_deposits", "Depósitos de pedra", 0.012, 0.0, 0.2, 0.002, w),
+	])	# Depósitos de argila, areia e pedra (ChunkBuilder.FLAT_KINDS): o shader dobra a base para o
+	# relevo medido em volta (TerrainChunk._with_ground_fit).
+	g = "Vegetação e rochas/Depósitos no chão"
+	list.append_array([
+		_num(g, "deposit_ground_fit", "Quanto a base segue o relevo", 1.0, 0.0, 1.0, 0.05, v),
+		_num(g, "deposit_height", "Altura em relação ao chão (m)", 0.0, -0.5, 0.5, 0.01, v),
+		# Metros a mais (ou a menos, negativo) de chão sem grama em volta de cada depósito.
+		_num(g, "deposit_grass_margin", "Raio sem grama em volta (m)", 1.0, -1.5, 6.0, 0.05, w),
+		# Chão revolvido (textures/chao_deposito.png) em volta da argila e da pedra.
+		_num(g, "deposit_ground_ring", "Raio do chão revolvido (m)", 1.0, -2.0, 6.0, 0.25, w),
+		_num(g, "deposit_ground_size", "Tamanho da textura do chão revolvido (m)", 3.0, 1.0, 10.0,
+				0.25, v),
+		_num(g, "deposit_ground_jag", "Recorte da borda do chão revolvido", 0.35, 0.0, 1.0,
+				0.05, v),
+	])
+
 	g = "Vegetação e rochas/Aparência"
 	list.append_array([
 		_num(g, "prop_scale", "Escala geral", 1.0, 0.4, 2.5, 0.05, w),
@@ -317,7 +344,10 @@ static func schema() -> Array[Dictionary]:
 	# Variedade: quanto o tamanho de cada objeto pode fugir da escala, para mais ou para menos.
 	g = "Vegetação e rochas/Tamanho de cada objeto"
 	for prop: Array in [["tree", "da árvore"], ["pine", "do pinheiro"], ["cactus", "do cacto"],
-			["rock", "da rocha"], ["ore", "do minério"]]:
+			["rock", "da rocha"], ["ore", "do minério de ferro"], ["fiber", "da moita"],
+			 ["clay", "da argila"],
+			["sand", "da areia"], ["copper", "do cobre"], ["tin", "do estanho"], ["flint", "da lasca"],
+			["stone_deposit", "do depósito de pedra"]]:
 		list.append_array([
 			_num(g, prop[0] + "_scale", "Escala " + prop[1], 1.0, 0.2, 3.0, 0.05, w),
 			_num(g, prop[0] + "_variety", "Variedade " + prop[1], 0.33, 0.0, 0.9, 0.01, w),

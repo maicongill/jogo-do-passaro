@@ -8,9 +8,10 @@ const SRC := "res://fontes/icones/Ícones de Mineração e Recursos.png"
 const OUT := "res://textures/itens/"
 const SIZE := 128
 const MIN_PIXELS := 2000
-## Na ordem da folha: linha de cima e linha de baixo, da esquerda para a direita.
-const TOP := ["wood_pickaxe", "stone_pickaxe", "iron_pickaxe", "steel_pickaxe",
-		"wood_axe", "stone_axe", "iron_axe", "steel_axe"]
+## Na ordem da folha: linha de cima e linha de baixo, da esquerda para a direita. "" é desenho
+## que fica na folha mas não vira ícone (a picareta e o machado de madeira saíram do jogo).
+const TOP := ["", "stone_pickaxe", "iron_pickaxe", "steel_pickaxe",
+		"", "stone_axe", "iron_axe", "steel_axe"]
 const BOTTOM := ["wood", "stone", "iron_ore", "iron_bar", "steel_bar"]
 
 func _initialize() -> void:
@@ -66,6 +67,8 @@ func _initialize() -> void:
 		for i in pair[0].size():
 			var box: Rect2i = (pair[0][i] as Rect2i).grow(4).intersection(Rect2i(0, 0, w, h))
 			var id: String = pair[1][i]
+			if id == "":
+				continue
 			# A versão em pixel art (recortar_avulsos.gd) vale no lugar da pintada.
 			if FileAccess.file_exists("res://fontes/icones/avulsos/%s.png" % id):
 				print(id, " pulado: tem imagem avulsa")
