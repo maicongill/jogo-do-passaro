@@ -49,10 +49,11 @@ const ACTIONS: Array = [
 	["build_tilt", "Construção: deitar ou levantar o pilar", {"key": KEY_C}],
 	["toggle_fly", "Ligar ou desligar o voo", {"key": KEY_F}],
 	["respawn", "Voltar ao início", {"key": KEY_P}],
-	["mount", "Montar no quero-quero / usar fornalha", {"key": KEY_E}],
+	["mount", "Montar no quero-quero / usar estação de trabalho", {"key": KEY_E}],
 	["glide", "Planar / bater as asas", {"key": KEY_Q}],
 	["zoom_modifier", "Zoom da câmera (segure + roda)", {"key": KEY_ALT}],
 	["inventory", "Abrir o inventário", {"key": KEY_TAB}],
+	["map", "Abrir o mapa", {"key": KEY_M}],
 	["dev_panel", "Esconder o painel do desenvolvedor", {"key": KEY_F1}],
 ]
 const KEY_NAMES: Dictionary = {

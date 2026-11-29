@@ -804,6 +804,8 @@ Arquivos: `scripts/ui/pause_menu.gd` e `scripts/ui/game_settings.gd`. Criado por
 - `GameSettings` também registra as ações de outras partes do jogo:
   - "Golpear" (`attack`, botão esquerdo), lida pela coleta da Logística;
   - "Abrir o inventário" (`inventory`, Tab);
+  - "Abrir o mapa" (`map`, M);
+  - "Montar no quero-quero / usar estação de trabalho" (`mount`, E);
   - "Usar item da hotbar" (`use_item`, G), ainda sem efeito: a Logística lê quando um item
     tiver uso;
   - "Zoom da câmera" (`zoom_modifier`, Alt): o zoom é a roda com essa tecla segura, porque a
@@ -820,6 +822,23 @@ Arquivos: `scripts/ui/pause_menu.gd` e `scripts/ui/game_settings.gd`. Criado por
 - Aba Estruturas, para a sessão Estruturas: toda entrada do schema com grupo começando com
   "Estruturas/" (`ControlPanel.STRUCTURES_GROUP`) vai para ela, e o resto do caminho vira seção.
   Sem nenhuma entrada, a aba mostra "Nenhuma estrutura configurável ainda" com uma explicação.
+- Aba Criar (`scripts/ui/resource_spawner.gd`): um botão por tipo de objeto do mundo, por grupo.
+  Escolhido o tipo, um fantasma segue a mira (verde pode, vermelho não); o clique cria o objeto
+  (`ChunkManager.spawn_prop`, quebrável mas não salvo), a roda gira, e o botão direito, Esc ou
+  o mesmo botão saem. As abas ficam em duas linhas.
+- Com o painel aberto, a hotbar centraliza no resto da tela e a ajuda das teclas sobe acima
+  dela.
+
+### Mapa (M) e minimapa
+
+Arquivo: `scripts/ui/map_screen.gd`. As imagens vêm do ChunkManager, o mesmo do painel.
+
+- Minimapa redondo no canto de cima à direita, que gira com a câmera, com o "N". Os avisos de
+  item ficam embaixo dele.
+- M abre o mapa em tela cheia, com o norte para cima, a seta do jogador, zoom na roda e a
+  legenda dos biomas. M, Esc ou clicar fecham; a hotbar e a mira somem enquanto ele está aberto.
+- Os dois marcam o quero-quero (círculo claro; fora do minimapa, preso na borda apontando para
+  ele) e cada peça construída (quadradinho cor de madeira, `Builder.placed_positions`).
 
 ### Mira e câmera em terceira pessoa
 
@@ -856,8 +875,12 @@ Arquivo: `scripts/ui/crafting_panel.gd`, à direita do inventário, na mesma tel
 desenha as receitas de `Crafting` (`scripts/items/crafting.gd`, da Logística) e chama
 `Crafting.craft`.
 
-- Receitas por grupo (Ferramentas e Materiais), cada uma com o ícone e o nome do resultado e os
-  ingredientes com ícone e "tem/precisa", em vermelho o que falta.
+- Receitas por grupo (os da Logística: Materiais, Ferramentas, Fogo e um por estação), cada uma
+  com o ícone e o nome do resultado e os ingredientes com ícone e "tem/precisa", em vermelho o
+  que falta. As ferramentas que não se gastam ("tools", como o pilão) ficam numa linha embaixo.
+- As receitas de estação aparecem quando o jogador usa a estação mirando nela
+  (`scripts/ui/station_prompt.gd`: "E  usar bancada geral", com o nome da estação). A tela fecha
+  ao se afastar.
 - Botão Fabricar em laranja quando dá para fazer. Quando não dá, a receita fica apagada e o
   botão desativado mostra o motivo ("Falta material" ou "Inventário cheio").
 - O aviso "+1 Machado de pedra" vem do inventário, como na coleta.
@@ -876,10 +899,12 @@ Arquivo: `scripts/ui/hotbar.gd`.
 
 ### Ícones e estilo das telas
 
-- Os ícones dos 13 itens vêm da folha `fontes/icones/Ícones de Mineração e Recursos.png`,
+- Os ícones vêm da folha `fontes/icones/Ícones de Mineração e Recursos.png`,
   recortada por `fontes/icones/recortar_folha.gd` em `textures/itens/<id>.png` (128×128, fundo
   transparente). Cada desenho é copiado só com os próprios pixels, porque as caixas das
-  ferramentas se sobrepõem. O LEIAME de lá explica como pôr um item novo.
+  ferramentas se sobrepõem. O LEIAME de lá explica como pôr um item novo. Os de
+  fibra, lasca, argila, areia e minérios de cobre e estanho são avulsos em pixel art; corda,
+  engrenagem e fogueira são desenhados em código por `fontes/icones/desenhar_avulsos.gd`.
 - `scripts/ui/item_icons.gd` desenha o ícone e a quantidade no inventário, na hotbar, no craft e
   nos avisos. Item sem imagem mostra a inicial do nome num círculo.
 - `scripts/ui/ui_style.gd` guarda as cores e o tema do menu de pausa, usados também no
@@ -900,3 +925,11 @@ Arquivo: `scripts/ui/hotbar.gd`.
   na caixa de detalhes e ícones de todos os itens recortados da folha de ícones.
 - Mira no centro da tela, câmera em terceira pessoa deslocada para a esquerda e aba Estruturas
   no painel do desenvolvedor.
+
+### 2026-11-29
+
+- Mapa na tecla M e minimapa no canto, com o quero-quero e as construções marcados.
+- Aba Criar no painel do desenvolvedor; hotbar e ajuda das teclas desviam do painel aberto.
+- Menu de mundos com o tipo de terreno (normal ou plano) no novo mundo e no cartão.
+- Craft com a linha de ferramentas que não se gastam, estação aberta pela mira e ícones dos
+  itens novos. Caixa de detalhes do inventário com altura fixa e texto cortado em "…".

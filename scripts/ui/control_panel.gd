@@ -1,10 +1,13 @@
 class_name ControlPanel
 extends CanvasLayer
 ## Painel do desenvolvedor. Os controles são montados a partir de TerrainParams.schema(), em
-## quatro abas: terreno, vegetação, quero-quero e estruturas. Só aparece com o modo
-## desenvolvedor ligado no menu de pausa, e aí a tecla da ação "dev_panel" (F1) esconde e mostra.
+## quatro abas: terreno, vegetação, quero-quero e estruturas. A quinta, Criar, põe objetos no
+## mundo (scripts/ui/resource_spawner.gd). Só aparece com o modo desenvolvedor ligado no menu de
+## pausa, e aí a tecla da ação "dev_panel" (F1) esconde e mostra.
 
 const WIDTH := 372.0
+## Altura da ajuda das teclas acima do pé da tela com o painel aberto: passa da hotbar.
+const KEYS_ABOVE_HOTBAR := 96.0
 const FONT_SIZE := 13
 const NEIGHBOR_NAMES: Dictionary = {
 	Vector2i(0, -1): "N", Vector2i(1, 0): "L", Vector2i(0, 1): "S", Vector2i(-1, 0): "O",
@@ -23,6 +26,8 @@ const STRUCTURES_GROUP := "Estruturas"
 var params: TerrainParams
 var manager: ChunkManager
 var player: TestPlayer
+## Cria objetos no mundo (scripts/ui/resource_spawner.gd); a cena põe antes do setup.
+var spawner: ResourceSpawner
 
 var _root := PanelContainer.new()
 var _stats := Label.new()
@@ -44,6 +49,7 @@ var _checks: Dictionary = {}
 var _options: Dictionary = {}
 var _colors: Dictionary = {}
 var _keys_help := Label.new()
+var _keys_box := PanelContainer.new()
 var _dev_mode := false
 
 
@@ -60,6 +66,7 @@ func setup(terrain_params: TerrainParams, chunk_manager: ChunkManager, test_play
 func _unhandled_input(event: InputEvent) -> void:
 	if _dev_mode and event.is_action_pressed("dev_panel"):
 		_root.visible = not _root.visible
+		_place_keys_help()
 
 
 func is_open() -> bool:
@@ -73,6 +80,7 @@ func set_dev_mode(on: bool) -> void:
 	if not on:
 		_set_big_map_open(false)
 	refresh_keys_help()
+	_place_keys_help()
 
 
 ## A ajuda mostra as teclas atuais, que o jogador pode trocar no menu de pausa.
@@ -84,10 +92,11 @@ func refresh_keys_help() -> void:
 		"%s  descer no voo" % GameSettings.key_name("descend"),
 		"%s  ligar ou desligar o voo" % GameSettings.key_name("toggle_fly"),
 		"%s  voltar ao início" % GameSettings.key_name("respawn"),
-		"%s  montar no quero-quero / usar fornalha" % GameSettings.key_name("mount"),
+		"%s  montar no quero-quero / usar estação de trabalho" % GameSettings.key_name("mount"),
 		"%s  planar no quero-quero" % GameSettings.key_name("glide"),
 		"%s  golpear árvore ou pedra" % GameSettings.key_name("attack"),
 		"%s  inventário" % GameSettings.key_name("inventory"),
+		"%s  mapa" % GameSettings.key_name("map"),
 		"1 a 9 ou roda  espaço da hotbar",
 		"%s  usar item da hotbar" % GameSettings.key_name("use_item"),
 		"Botão direito  girar a câmera",
@@ -150,14 +159,18 @@ func _build() -> void:
 			_refresh_controls()
 			_apply_everything())
 
-	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 3)
+	# Duas linhas de abas: as cinco numa linha só não cabem na largura do painel.
+	var tabs := GridContainer.new()
+	tabs.columns = 3
+	tabs.add_theme_constant_override("h_separation", 3)
+	tabs.add_theme_constant_override("v_separation", 3)
 	column.add_child(tabs)
 	var tab_group := ButtonGroup.new()
 	var terrain_list := _add_tab(column, tabs, tab_group, "Terreno")
 	var vegetation_list := _add_tab(column, tabs, tab_group, "Vegetação")
 	var bird_list := _add_tab(column, tabs, tab_group, "Quero-quero")
 	var structures_list := _add_tab(column, tabs, tab_group, "Estruturas")
+	_build_spawner(_add_tab(column, tabs, tab_group, "Criar"))
 	tabs.get_child(0).button_pressed = true
 
 	for entry: Dictionary in TerrainParams.schema():
@@ -235,6 +248,38 @@ func _add_tab(column: Control, tabs: Control, group: ButtonGroup, title: String)
 	scroll.add_child(list)
 	button.toggled.connect(func(open: bool) -> void: scroll.visible = open)
 	return list
+
+
+## Aba Criar: um botão por tipo de objeto do mundo. O botão do tipo escolhido fica marcado
+## enquanto o fantasma está na mira; clicar de novo sai.
+func _build_spawner(body: Control) -> void:
+	var hint := _label("Escolha e clique no mundo para colocar. Não fica salvo.")
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.clip_text = false
+	hint.custom_minimum_size.x = 0
+	hint.add_theme_color_override("font_color", Color(0.68, 0.72, 0.78))
+	body.add_child(hint)
+	var buttons: Dictionary = {}
+	for group: Array in ResourceSpawner.GROUPS:
+		body.add_child(_label(group[0]))
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 3)
+		grid.add_theme_constant_override("v_separation", 3)
+		body.add_child(grid)
+		for kind: int in group[1]:
+			var button := Button.new()
+			button.text = ResourceSpawner.NAMES[kind]
+			button.toggle_mode = true
+			button.focus_mode = Control.FOCUS_NONE
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			button.add_theme_font_size_override("font_size", FONT_SIZE - 1)
+			button.pressed.connect(spawner.choose.bind(kind))
+			grid.add_child(button)
+			buttons[kind] = button
+	spawner.kind_changed.connect(func(chosen: int) -> void:
+		for kind: int in buttons:
+			(buttons[kind] as Button).set_pressed_no_signal(kind == chosen))
 
 
 ## Um botão por bioma, na cor dele no mapa.
@@ -325,7 +370,7 @@ func _show_notice(text: String) -> void:
 
 
 func _build_keys_help() -> void:
-	var box := PanelContainer.new()
+	var box := _keys_box
 	var background := StyleBoxFlat.new()
 	background.bg_color = Color(0.1, 0.12, 0.15, 0.6)
 	background.set_corner_radius_all(4)
@@ -342,6 +387,15 @@ func _build_keys_help() -> void:
 	_keys_help.add_theme_font_size_override("font_size", FONT_SIZE - 1)
 	box.add_child(_keys_help)
 	add_child(box)
+	_place_keys_help()
+
+
+## Com o painel aberto a hotbar vai para a direita (scripts/ui/hotbar.gd) e a ajuda sobe para
+## ficar acima dela.
+func _place_keys_help() -> void:
+	var lift := -KEYS_ABOVE_HOTBAR if _root.visible else -12.0
+	_keys_box.offset_top = lift
+	_keys_box.offset_bottom = lift
 
 
 ## Mapa grande por cima de tudo. Clicar fecha e a roda do mouse muda a escala.

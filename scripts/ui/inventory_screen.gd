@@ -262,7 +262,8 @@ func _build() -> void:
 	_toasts.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_toasts.offset_left = -16
 	_toasts.offset_right = -16
-	_toasts.offset_top = 16
+	# Abaixo do minimapa (scripts/ui/map_screen.gd), que fica no mesmo canto.
+	_toasts.offset_top = MapScreen.MINI_BOTTOM
 	_toasts.add_theme_constant_override("separation", 6)
 	_toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toasts.theme = theme

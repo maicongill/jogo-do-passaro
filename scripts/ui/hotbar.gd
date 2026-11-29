@@ -21,6 +21,13 @@ var _slots: Array[Control] = []
 var _name_tween: Tween
 
 
+## Largura ocupada à esquerda (o painel do desenvolvedor aberto): a hotbar centraliza no resto
+## da tela, para não ficar por cima dele.
+func set_left_inset(inset: float) -> void:
+	_root.offset_left = inset * 0.5
+	_root.offset_right = inset * 0.5
+
+
 func setup(target_inventory: Inventory) -> void:
 	inventory = target_inventory
 	layer = 4

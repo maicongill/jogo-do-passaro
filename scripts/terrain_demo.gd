@@ -25,6 +25,9 @@ var _crosshair := Crosshair.new()
 var _fps := FpsCounter.new()
 var _station_prompt := StationPrompt.new()
 var _chest_screen := ChestScreen.new()
+var _map_screen := MapScreen.new()
+## Criar objetos do mundo pelo painel do desenvolvedor.
+var _spawner := ResourceSpawner.new()
 ## Inventário do jogador; a interface lê daqui.
 var inventory := Inventory.new()
 var _harvester := Harvester.new()
@@ -85,6 +88,10 @@ func _ready() -> void:
 	_build_thumbnails.name = "BuildThumbnails"
 	add_child(_build_thumbnails)
 	_rig.snap()
+	# Antes do painel, que monta os botões dele. Só entra na árvore no fim do _ready.
+	_spawner.name = "ResourceSpawner"
+	_spawner.setup(_manager, _player)
+	_panel.spawner = _spawner
 	_panel.setup(params, _manager, _player)
 	_panel.set_dev_mode(settings.dev_mode)
 	settings.dev_mode_changed.connect(_panel.set_dev_mode)
@@ -127,6 +134,13 @@ func _ready() -> void:
 		_crosshair.visible = not open)
 	_build_menu.toggled.connect(func(open: bool) -> void: _crosshair.visible = not open)
 	# Depois do inventário e do menu de pausa: o Esc e a tecla do inventário fecham o baú primeiro.
+	# Depois do menu de pausa, pelo mesmo motivo: o Esc fecha o mapa antes.
+	_map_screen.name = "MapScreen"
+	add_child(_map_screen)
+	_map_screen.setup(_manager, _player, _builder)
+	_map_screen.toggled.connect(func(open: bool) -> void:
+		_hotbar.visible = not open
+		_crosshair.visible = not open)
 	_chest_screen.name = "ChestScreen"
 	add_child(_chest_screen)
 	_chest_screen.setup(_builder, inventory)
@@ -134,6 +148,10 @@ func _ready() -> void:
 		_hotbar.visible = not open
 		_crosshair.visible = not open)
 	_spawn_bird()
+	# Por último: o clique, a roda e o Esc chegam primeiro nele que no Harvester, no Builder, na
+	# hotbar e no menu de pausa.
+	add_child(_spawner)
+	_map_screen.bird = get_node("QueroQuero")
 	params.changed.connect(_on_param_changed)
 	_apply_visuals()
 	# Cobre o jogo até os objetos e o chão em volta do jogador estarem prontos.
@@ -258,12 +276,15 @@ func _process(_delta: float) -> void:
 	# O painel do desenvolvedor já mostra o FPS no mesmo canto.
 	_fps.visible = not _panel.is_open()
 	# Com o painel do desenvolvedor, o inventário ou o baú aberto o mouse fica livre para clicar.
-	_rig.mouse_locked = settings.mouse_lock and not _panel.is_open() \
+	# Em primeira pessoa ele trava sempre, mesmo com a opção do menu desligada.
+	var first_person := params.i("camera_mode") == OrbitCamera.Mode.FIRST_PERSON
+	_rig.mouse_locked = (settings.mouse_lock or first_person) and not _panel.is_open() \
 			and not _inventory_screen.is_open() and not _build_menu.is_open() \
-			and not _chest_screen.is_open()
+			and not _chest_screen.is_open() and not _map_screen.is_open()
 	_builder.blocked = _inventory_screen.is_open() or _build_menu.is_open() \
-			or _chest_screen.is_open()
+			or _chest_screen.is_open() or _map_screen.is_open()
 	_build_hud.left_inset = ControlPanel.WIDTH if _panel.is_open() else 0.0
+	_hotbar.set_left_inset(ControlPanel.WIDTH if _panel.is_open() else 0.0)
 	var view := _manager.view_distance() + maxf(_camera.global_position.y, 0.0)
 	var environment := _environment.environment
 	environment.fog_depth_begin = view * params.f("fog_start")
