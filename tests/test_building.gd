@@ -31,7 +31,7 @@ func _run() -> void:
 	await _test_blockers()
 	await _test_lift()
 	await _test_pillars_and_stairs()
-	await _test_furnace()
+	await _test_stations()
 	await _test_stairs_inside()
 	await _test_chest()
 	await _test_break()
@@ -84,6 +84,9 @@ func _build_world() -> void:
 	_inventory.add("plank", 100)
 	_inventory.add("stick", 20)
 	_inventory.add("stone_block", 50)
+	for item: Array in [["wood", 20], ["stone", 20], ["clay", 10], ["rope", 4], ["stone_saw", 1],
+			["wood_gear", 4]]:
+		_inventory.add(item[0], item[1])
 
 
 func _settle() -> void:
@@ -323,28 +326,69 @@ func _test_pillars_and_stairs() -> void:
 	await _settle()
 
 
-## A fornalha custa blocos de pedra (mesmo escolhendo madeira), é de pedra e conta como
-## estação só perto dela.
-func _test_furnace() -> void:
+## As estações (fornalha, bancada geral e mesa de corte) usam o modelo do Blender, custam os
+## itens próprios (mesmo escolhendo outro material) e contam como estação só perto delas.
+func _test_stations() -> void:
 	var start := _player.global_position
 	_player.global_position = Vector3(-60, 0.9, 60)
 	await _settle()
-	var blocks := _inventory.count_of("stone_block")
 	_builder.grid = false
-	var plan := _place("furnace", _hit(Vector3(-60, 0, 54), _ground), "wood")
-	var furnace := _last_piece()
-	_check(plan.valid and _inventory.count_of("stone_block") == blocks - 10,
-			"a fornalha gasta 10 blocos de pedra (%s)" % plan.reason)
-	_check(furnace.get_meta("material") == "stone"
+	var spots := {"furnace": Vector3(-60, 0, 54), "workbench": Vector3(-50, 0, 54),
+			"cutting_table": Vector3(-70, 0, 54)}
+	var placed := {}
+	for id: String in spots:
+		var tall: float = BuildPieces.MODELS[id][2]
+		var box := BuildPieces.mesh(id, "wood").get_aabb()
+		_check(absf(box.end.y - tall) < 0.01 and box.position.y > -0.05,
+				"%s tem a altura do modelo (%.2f m)" % [id, box.end.y])
+		var price := BuildPieces.cost(id, "wood")
+		var before := {}
+		for item: String in price:
+			before[item] = _inventory.count_of(item)
+		var plan := _place(id, _hit(spots[id], _ground), "wood")
+		var paid: bool = plan.valid
+		for item: String in price:
+			paid = paid and _inventory.count_of(item) == before[item] - price[item]
+		_check(paid, "%s gasta %s (%s)" % [id, price, plan.reason])
+		placed[id] = _last_piece()
+		var visual: MeshInstance3D = placed[id].find_children("*", "MeshInstance3D", true, false)[0]
+		_check(visual.mesh == BuildPieces.mesh(id, "wood"), "%s usa o modelo do Blender" % id)
+	_check(BuildPieces.cost("furnace", "wood") == {"stone": 12, "clay": 6},
+			"a fornalha custa pedra e argila")
+	_check(placed.furnace.get_meta("material") == "stone"
 			and BuildPieces.display_name("furnace", "wood") == "Fornalha",
 			"a fornalha é sempre de pedra")
 	await _settle()
-	_check(_builder.stations_near(Vector3(-60, 0.9, 51)) == ["furnace"],
-			"perto da fornalha há a estação furnace")
-	_check(_builder.stations_near(Vector3(-60, 0.9, 45)).is_empty(), "longe dela, nenhuma")
+	for id: String in spots:
+		_check(_builder.station_of(placed[id]) == id, "%s é a estação %s" % [id, id])
+		var middle: Vector3 = spots[id] + Vector3(0, BuildPieces.MODELS[id][2] * 0.5, 0)
+		var near: Vector3 = spots[id] + Vector3(0, 0.9, 2.5)
+		_check(await _aimed_station(near, middle) == placed[id],
+				"mirando no %s de perto, ele é a estação mirada" % id)
+		_check(await _aimed_station(near, near + Vector3(0, 0.3, 5)) == null,
+				"perto do %s, olhando para o outro lado, nenhuma" % id)
+		_check(await _aimed_station(spots[id] + Vector3(0, 0.9, 6), middle) == null,
+				"mirando no %s de longe, nenhuma" % id)
 	_builder.grid = true
 	_player.global_position = start
 	await _settle()
+
+
+## A estação que o Builder acha sob a mira com o jogador em `from` e a câmera olhando para
+## `target`. O Builder fica bloqueado e o jogador "montado" no resto do teste; aqui os dois
+## soltam só durante a conta.
+func _aimed_station(from: Vector3, target: Vector3) -> Node3D:
+	_player.global_position = from
+	await _settle()
+	var camera: Camera3D = _rig.get_node("Camera3D")
+	camera.global_position = from + Vector3(0, 0.7, 0)
+	camera.look_at(target)
+	_player.mount = null
+	_builder.blocked = false
+	_builder._process(0.0)
+	_builder.blocked = true
+	_player.mount = _root
+	return _builder.aimed_station
 
 
 ## Escada em cima da fundação e do piso, entre duas paredes, como dentro de uma casa.
@@ -476,13 +520,13 @@ func _test_break() -> void:
 	var second := _last_piece()
 	_builder.grid = true
 	await _settle()
-	_inventory.add("wood_axe", 1)
-	_select_hotbar("wood_axe")
-	for k in 3:
+	_inventory.add("stone_axe", 1)
+	_select_hotbar("stone_axe")
+	for k in 2:
 		_builder.strike(second)
-	_check(not second.is_queued_for_deletion(), "com o machado, três golpes não bastam")
+	_check(not second.is_queued_for_deletion(), "com o machado, dois golpes não bastam")
 	_builder.strike(second)
-	_check(second.is_queued_for_deletion(), "o machado quebra a parede em quatro golpes")
+	_check(second.is_queued_for_deletion(), "o machado de pedra quebra a parede em três golpes")
 	_select_hotbar("hammer")
 	_player.global_position = start
 	await _settle()

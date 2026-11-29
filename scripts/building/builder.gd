@@ -18,12 +18,16 @@ signal selection_changed
 signal chest_opened(chest: Inventory)
 ## O baú aberto ficou longe (ou foi desmontado): a tela dele fecha.
 signal chest_left(chest: Inventory)
+## Um golpe foi dado numa peça (para a animação da ferramenta).
+signal struck
 
 const HAMMER := "hammer"
 ## Distância máxima do jogador até a peça, em metros.
 const REACH := 12.0
-## Distância da borda de uma estação (fornalha) para o craft dela valer.
-const STATION_REACH := 3.0
+## Até onde a estação de craft (fornalha, bancada) abre mirando nela; a aberta fecha um pouco
+## além disso, como o baú.
+const STATION_REACH := 3.5
+const STATION_KEEP := STATION_REACH + 1.0
 ## Até onde a porta abre com o clique.
 const DOOR_REACH := 3.5
 ## Quebrar golpeando (sem o martelo): até onde o golpe alcança, um golpe a cada tanto segurando
@@ -79,6 +83,8 @@ var aimed_piece: Node3D = null
 var aimed_door: StaticBody3D = null
 ## O baú sob a mira, ao alcance do clique.
 var aimed_chest: Node3D = null
+## A estação de craft sob a mira, ao alcance da tecla de usar (scripts/ui/station_prompt.gd).
+var aimed_station: Node3D = null
 ## A peça (ou porta/janela) ao alcance do golpe sem o martelo, e o ponto mirado nela.
 var aimed_hit: Node3D = null
 var _hit_point := Vector3.ZERO
@@ -156,25 +162,20 @@ func form() -> Dictionary:
 	return {"upright": is_upright()} if can_tilt() else {}
 
 
-## As estações de craft (ids de Crafting.STATIONS, como "furnace") com uma peça a até
-## STATION_REACH da borda até `point`. A tela de craft passa isso para o Crafting.
-func stations_near(point: Vector3) -> Array:
-	var sphere := SphereShape3D.new()
-	sphere.radius = STATION_REACH
-	var query := PhysicsShapeQueryParameters3D.new()
-	query.shape = sphere
-	query.transform = Transform3D(Basis.IDENTITY, point)
-	query.collision_mask = BuildPieces.PIECE_LAYER
-	var found := []
-	for result: Dictionary in get_world_3d().direct_space_state.intersect_shape(query, 32):
-		var owner_piece := _piece_of(result.collider)
-		if owner_piece == null:
-			continue
-		var station: String = BuildPieces.info(owner_piece.get_meta("piece")).get("station", "")
-		if station != "" and not found.has(station):
-			assert(Crafting.STATIONS.has(station), "Estação sem receita: %s" % station)
-			found.append(station)
-	return found
+## A estação de craft da peça (id de Crafting.STATIONS, como "furnace"), ou "" se não for uma.
+func station_of(piece_body: Node3D) -> String:
+	var station: String = BuildPieces.info(piece_body.get_meta("piece")).get("station", "")
+	assert(station == "" or Crafting.STATIONS.has(station), "Estação sem receita: %s" % station)
+	return station
+
+
+## Posição de cada peça colocada (o mapa do jogador marca as construções).
+func placed_positions() -> PackedVector3Array:
+	var positions := PackedVector3Array()
+	for body: Node3D in _pieces.get_children():
+		if not body.is_queued_for_deletion():
+			positions.append(body.global_position)
+	return positions
 
 
 ## Peças colocadas no mundo (para testes e depuração).
@@ -277,6 +278,7 @@ func _process(delta: float) -> void:
 	aimed_piece = null
 	aimed_door = null
 	aimed_chest = null
+	aimed_station = null
 	aimed_hit = null
 	_ghost.visible = false
 	if blocked or player.mount != null:
@@ -291,6 +293,8 @@ func _process(delta: float) -> void:
 			aimed_door = hit.collider
 		if aimed != null and aimed.has_meta("chest") and distance <= CHEST_REACH:
 			aimed_chest = aimed
+		if aimed != null and station_of(aimed) != "" and distance <= STATION_REACH:
+			aimed_station = aimed
 		if aimed != null and distance <= HIT_REACH and not holding_hammer():
 			aimed_hit = aimed
 			_hit_point = hit.position
@@ -603,6 +607,7 @@ func break_progress(node: Node3D) -> float:
 ## Um golpe sem o martelo: a peça treme e solta lascas, e no último golpe desaba devolvendo
 ## BREAK_REFUND do que custou. Baú com itens não quebra (o painel mostra o motivo).
 func strike(node: Node3D) -> void:
+	struck.emit()
 	if remove_blocker(node) != "":
 		return
 	var toward := node.global_position - player.global_position

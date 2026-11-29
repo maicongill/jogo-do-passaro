@@ -2,8 +2,8 @@ class_name BuildPieces
 extends RefCounted
 ## As peças que o jogador constrói: nome, custo, encaixe, malha e colisão. Cada peça é feita de
 ## caixas (algumas inclinadas, como o telhado) que viram uma malha só, com cor por vértice no
-## prop_toon. A origem de toda peça fica no "nível" dela: o topo da fundação e do piso, o pé da
-## parede, a borda baixa do telhado. É esse ponto que encaixa nos níveis da grade.
+## prop_toon; as estações vêm do Blender (MODELS). A origem de toda peça fica no "nível" dela: o
+## topo da fundação e do piso, o pé da parede, a borda baixa do telhado. É esse ponto que encaixa nos níveis da grade.
 ##
 ## As peças são desenhadas em "unidades de desenho" (célula e parede de 2,5) e crescem por SCALE
 ## ao virar malha e colisão, com uma escala no chão (X e Z) e outra na altura (Y): mudar o
@@ -54,13 +54,14 @@ const MATERIALS := {
 ## Cores (sRGB) de cada material: o corpo, a estrutura (vigas, colunas) e os acabamentos.
 const TONES := {
 	"wood": {"main": Color(0.74, 0.56, 0.37), "dark": Color(0.47, 0.32, 0.2),
-			"light": Color(0.85, 0.7, 0.5), "fire": Color(1.0, 0.52, 0.12)},
+			"light": Color(0.85, 0.7, 0.5)},
 	"stone": {"main": Color(0.68, 0.69, 0.72), "dark": Color(0.48, 0.49, 0.54),
-			"light": Color(0.8, 0.81, 0.83), "fire": Color(1.0, 0.52, 0.12)},
+			"light": Color(0.8, 0.81, 0.83)},
 }
 
 ## Cada peça: nome, descrição, grupo do menu e o custo em unidades do material escolhido ("cost") ou em
-## itens fixos ("items", para porta, janela e fornalha, que têm material próprio: "material").
+## itens fixos ("items", para porta, janela e estações, que têm material próprio: "material").
+## As estações com modelo do Blender estão em MODELS.
 ## "station" é a estação de craft da peça (Crafting.STATIONS); "chest" ganha um Inventory próprio.
 ## "footprint" é o tamanho no chão (x ao longo da peça, z na espessura); uma medida pequena
 ## (parede, pilar) encaixa na linha da grade em vez do meio da célula.
@@ -114,16 +115,37 @@ const DATA := {
 	"half_floor": {"name": "Meio piso",
 			"description": "Metade de uma célula de piso, para sacadas e detalhes.",
 			"group": "Meias peças", "cost": 2, "footprint": Vector2(CELL, CELL * 0.5)},
+	"workbench": {"name": "Bancada geral",
+			"description": "Estação de trabalho: perto dela, o craft faz as ferramentas e peças "
+					+ "básicas.",
+			"group": "Estações e móveis", "items": {"wood": 6, "stone": 4, "rope": 2},
+			"material": "wood", "footprint": Vector2(CELL * 0.5, CELL * 0.25),
+			"station": "workbench"},
+	"cutting_table": {"name": "Mesa de corte",
+			"description": "Estação de serraria: perto dela, o craft corta troncos em tábuas e "
+					+ "peças de madeira.",
+			"group": "Estações e móveis", "items": {"wood": 8, "stone_saw": 1, "wood_gear": 2},
+			"material": "wood", "footprint": Vector2(CELL, CELL * 0.25),
+			"station": "cutting_table"},
 	"furnace": {"name": "Fornalha",
 			"description": "Estação de fundição: perto dela, o craft faz carvão e barras de ferro e "
 					+ "aço.",
-			"group": "Estações e móveis", "items": {"stone_block": 10}, "material": "stone",
-			"footprint": Vector2(CELL * 0.5, CELL * 0.5), "station": "furnace"},
+			"group": "Estações e móveis", "items": {"stone": 12, "clay": 6}, "material": "stone",
+			"footprint": Vector2(CELL, CELL * 0.5), "station": "furnace"},
 	"chest": {"name": "Baú",
 			"description": "Guarda até %d pilhas de itens. Sem o martelo, clique nele para abrir."
 					% Inventory.CHEST_SIZE,
 			"group": "Estações e móveis", "items": {"plank": 8}, "material": "wood",
 			"footprint": Vector2(CELL * 0.5, CELL * 0.5), "chest": true},
+}
+
+## As estações feitas no Blender (fontes/estacoes_anime): a cena, o padrão dos nós e a altura real
+## do topo, para PropMeshes._merged montar uma malha só com a cor no vértice. Em metros, com a
+## frente para -Z e a base em y = 0, como as outras peças.
+const MODELS := {
+	"workbench": [preload("res://models/bancada_geral.glb"), "Bancada_*", 1.612],
+	"cutting_table": [preload("res://models/mesa_de_corte.glb"), "MesaCorte_*", 1.549],
+	"furnace": [preload("res://models/fornalha.glb"), "Fornalha_*", 3.651],
 }
 
 static var _meshes := {}
@@ -139,7 +161,7 @@ static func is_insert(id: String) -> bool:
 	return info(id).has("insert")
 
 
-## O material da peça: o próprio (porta, janela, fornalha) ou o escolhido no menu.
+## O material da peça: o próprio (porta, janela, estações) ou o escolhido no menu.
 static func material_of(id: String, chosen: String) -> String:
 	return info(id).get("material", chosen)
 
@@ -175,7 +197,12 @@ static func mesh(id: String, material: String, form := {}) -> ArrayMesh:
 	var tone := material_of(id, material)
 	var key := "%s/%s/%s" % [id, tone, _form_key(form)]
 	if not _meshes.has(key):
-		_meshes[key] = _build_mesh(parts(id, form), TONES[tone])
+		if MODELS.has(id):
+			var model: Array = MODELS[id]
+			_meshes[key] = PropMeshes._merged(model[0], model[1], model[2], Color.WHITE)
+			_meshes[key].surface_set_material(0, material())
+		else:
+			_meshes[key] = _build_mesh(parts(id, form), TONES[tone])
 	return _meshes[key]
 
 
@@ -205,6 +232,8 @@ static func shapes(id: String, margin := 0.0, form := {}) -> Array:
 ## escada), tom de cor, se colide ("solid") e se aparece ("visual"). Porta: no espaço da
 ## dobradiça.
 static func parts(id: String, form := {}) -> Array[Dictionary]:
+	if MODELS.has(id):
+		return _model_parts(id)
 	var list := _design_parts(id, form)
 	for part in list:
 		part.at *= SCALE
@@ -219,6 +248,30 @@ static func parts(id: String, form := {}) -> Array[Dictionary]:
 		part.tilt = atan2(-along.y, along.z)
 		part.size = Vector3(part.size.x * SCALE.x, part.size.y * SCALE.y * SCALE.z / stretch,
 				part.size.z * stretch)
+	return list
+
+
+## Colisão das estações do Blender, já em metros e sem desenho (a malha é o modelo). Os enfeites
+## miúdos ficam de fora: ferramentas em cima do tampo, os degraus e o carvão da fornalha.
+static func _model_parts(id: String) -> Array[Dictionary]:
+	var list: Array[Dictionary] = []
+	match id:
+		"workbench":
+			# Tampo a 1 m, com as pernas e o caixote embaixo.
+			list.append(_box(Vector3(2.33, 1.0, 1.0), Vector3(0, 0.5, 0), "main", true, false))
+		"cutting_table":
+			# Tampo a 0,95 m, o disco da serra acima dele e o volante da manivela na ponta -X.
+			list.append(_box(Vector3(2.63, 0.95, 1.03), Vector3(0, 0.475, 0), "main", true, false))
+			list.append(_box(Vector3(0.1, 0.6, 0.8), Vector3(-0.28, 1.25, 0), "main", true, false))
+			list.append(_box(Vector3(0.24, 1.0, 1.0), Vector3(-1.43, 0.5, 0), "main", true, false))
+		"furnace":
+			# Corpo de pedra, a chaminé por cima e o barril de carvão no +X.
+			list.append(_box(Vector3(1.92, 2.9, 1.66), Vector3(0, 1.45, 0.01), "main", true, false))
+			list.append(_box(Vector3(1.1, 0.75, 1.1), Vector3(0, 3.27, 0.01), "main", true, false))
+			list.append(_box(Vector3(0.66, 0.68, 0.66), Vector3(1.25, 0.34, -0.55), "main", true,
+					false))
+		_:
+			assert(false, "Estação sem colisão: %s" % id)
 	return list
 
 
@@ -314,18 +367,6 @@ static func _design_parts(id: String, form: Dictionary) -> Array[Dictionary]:
 				part.size *= CHEST_SCALE
 				part.at *= CHEST_SCALE
 			list.append_array(chest)
-		"furnace":
-			# Bloco de pedra com a boca (brasa laranja) virada para o -Z, de frente para quem
-			# coloca, e a chaminé atrás.
-			list.append(_box(Vector3(1.2, 0.1, 1.2), Vector3(0, 0.05, 0), "dark", false))
-			list.append(_box(Vector3(1.1, 1.2, 1.1), Vector3(0, 0.6, 0), "main"))
-			list.append(_box(Vector3(1.2, 0.1, 1.2), Vector3(0, 1.25, 0), "light", false))
-			list.append(_box(Vector3(0.36, 0.7, 0.36), Vector3(0.2, 1.65, 0.2), "dark"))
-			list.append(_box(Vector3(0.6, 0.08, 0.06), Vector3(0, 0.59, -0.56), "light", false))
-			for x: float in [-0.26, 0.26]:
-				list.append(_box(Vector3(0.08, 0.44, 0.06), Vector3(x, 0.37, -0.56), "light", false))
-			list.append(_box(Vector3(0.44, 0.4, 0.02), Vector3(0, 0.35, -0.552), "dark", false))
-			list.append(_box(Vector3(0.36, 0.16, 0.02), Vector3(0, 0.23, -0.558), "fire", false))
 		"door":
 			# Folha de tábuas com duas travessas de cada lado e a maçaneta.
 			var width := DOOR_HALF * 2.0 - 0.04

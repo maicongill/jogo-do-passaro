@@ -1,14 +1,12 @@
 class_name StationPrompt
 extends CanvasLayer
-## Perto de uma estação de craft (a fornalha, peça da construção), mostra "E  usar fornalha" no pé
-## da tela, e a tecla abre a tela do inventário com o painel da estação. Ao se afastar, a tela
-## aberta pela estação fecha sozinha.
+## Mirando numa estação de craft (fornalha, bancada geral, mesa de corte: peças da construção)
+## ao alcance, mostra "E  usar fornalha" (ou o nome da estação) no pé da tela, e a tecla abre a
+## tela do inventário com o painel da estação. A mira é a do Builder (`aimed_station`), a mesma
+## do baú. Ao se afastar da estação aberta, a tela fecha sozinha.
 ##
 ## A tecla é a mesma de montar (ação "mount"). O quero-quero entra na árvore depois e recebe a
 ## tecla primeiro: perto dele, ela monta; só quando ele não usa a tecla ela chega aqui.
-
-## A busca de estações é uma consulta de física: poucas vezes por segundo basta.
-const CHECK_INTERVAL := 0.2
 
 var builder: Builder
 var player: TestPlayer
@@ -16,8 +14,8 @@ var screen: InventoryScreen
 
 var _box := PanelContainer.new()
 var _label := Label.new()
-var _near: Array = []
-var _timer := 0.0
+## A peça da estação com a tela aberta, para fechar quando o jogador se afasta.
+var _open_body: Node3D = null
 
 
 func setup(target_builder: Builder, target_player: TestPlayer, target_screen: InventoryScreen) -> void:
@@ -42,13 +40,14 @@ func setup(target_builder: Builder, target_player: TestPlayer, target_screen: In
 	add_child(_box)
 
 
-func _process(delta: float) -> void:
-	_timer -= delta
-	if _timer <= 0.0:
-		_timer = CHECK_INTERVAL
-		_near = builder.stations_near(player.global_position) if player.mount == null else []
-	if screen.station != "" and not _near.has(screen.station):
-		screen.set_open(false)
+func _process(_delta: float) -> void:
+	if screen.station == "":
+		_open_body = null
+	elif _open_body != null:
+		# Com a tela aberta o Builder não mira (fica bloqueado), então nada desmonta a estação.
+		assert(is_instance_valid(_open_body), "A estação aberta sumiu")
+		if player.global_position.distance_to(_open_body.global_position) > Builder.STATION_KEEP:
+			screen.set_open(false)
 	var station := _station()
 	_box.visible = station != "" and not screen.is_open()
 	if _box.visible:
@@ -64,8 +63,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	get_viewport().set_input_as_handled()
 	screen.open_station(station)
+	_open_body = builder.aimed_station
 
 
-## A primeira estação perto, ou "".
+## A estação sob a mira, ou "".
 func _station() -> String:
-	return _near[0] if not _near.is_empty() else ""
+	return builder.station_of(builder.aimed_station) if builder.aimed_station != null else ""

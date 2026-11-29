@@ -19,7 +19,7 @@ Arquivo: `scripts/building/build_pieces.gd`.
   tamanho de tudo é mudar só isso. Caixas inclinadas (telhado, escada) são recalculadas para a
   inclinação continuar certa com a escala diferente na altura.
 - Materiais: madeira (gasta tábuas) e pedra (gasta blocos de pedra). Porta, janela e baú são
-  sempre de madeira; a fornalha, sempre de pedra.
+  sempre de madeira; as estações têm custo e modelo próprios.
 - Grupos e peças, com o custo em unidades do material:
   - Base: fundação (6), piso (3), parede (4), pilar (2).
   - Aberturas: parede com vão de porta (3), parede com vão de janela (3), porta (4 tábuas e 2
@@ -27,15 +27,20 @@ Arquivo: `scripts/building/build_pieces.gd`.
     1,68 m com o peitoril a 1,28 m.
   - Telhado e escada: telhado (4), cumeeira (4), escada (5).
   - Meias peças: meia parede (2), meio piso (2).
-  - Estações e móveis: fornalha (10 blocos de pedra) e baú (8 tábuas), cada um em meia célula.
+  - Estações e móveis: bancada geral (6 troncos, 4 pedras e 2 cordas), mesa de corte (8
+    troncos, 1 serra de pedra e 2 engrenagens de madeira), fornalha (12 pedras e 6 argilas) e
+    baú (8 tábuas). A fornalha e o baú ficam em meia célula.
 - Porta e janela são peças separadas: a parede tem só o vão, que fica aberto ou recebe a peça.
 - O pilar fica em pé (nas quinas) ou deitado (nas linhas), encosta na face das paredes e tem
   altura escolhida.
 - A escada vai da borda da célula até o topo da peça logo depois da ponta de cima (sem peça, a
   altura de uma parede), de 0,5 a 5 m (45°, o máximo que o jogador sobe), com degraus de uns
   30 cm (pelo menos 8). O jogador sobe por uma rampa invisível pelo meio dos degraus.
-- Fornalha: estação de craft "furnace" (`Crafting.STATIONS`), boca com brasa laranja virada para
-  quem coloca e chaminé.
+- Estações de craft (`Crafting.STATIONS`): bancada geral (`workbench`), mesa de corte
+  (`cutting_table`) e fornalha (`furnace`). Os modelos vêm do Blender (`fontes/estacoes_anime/`,
+  `BuildPieces.MODELS`), montados numa malha só com a cor no vértice. A colisão é feita de
+  caixas (`BuildPieces.parts`), sem os enfeites miúdos: tampo e pernas da bancada, tampo e disco
+  da serra da mesa de corte, corpo e chaminé da fornalha.
 - Baú: cerca de 2 x 1 x 1,4 m (`CHEST_SCALE`), com tampa, cintas e fecho.
 
 ### Colocar e desmontar
@@ -69,8 +74,11 @@ Arquivos: `scripts/building/builder.gd` e `scripts/terrain_demo.gd`.
 - Porta: sem o martelo, o clique abre (para o lado de longe do jogador) e fecha.
 - Baú: sem o martelo, o clique abre (`chest_opened`, a tela é da UI); longe mais de 4,5 m, o
   Builder avisa (`chest_left`). Cada baú tem o próprio inventário de 24 espaços.
-- `Builder.stations_near(ponto)` devolve as estações com peça a até 3 m (ex.: ["furnace"]), para
-  a tela de craft.
+- Estação: mirando nela a até 3,5 m (`Builder.aimed_station`, a mesma mira do baú), a tecla de
+  usar abre a tela de craft dela; a tela fecha 1 m além disso. `station_of(peça)` diz a
+  estação de uma peça.
+- `struck` a cada golpe numa peça (para a animação da ferramenta na mão) e `placed_positions()`
+  para o mapa do jogador marcar as construções.
 
 ### Menu de peças e painel
 
@@ -103,7 +111,7 @@ Arquivo: `scripts/test_player.gd`.
 ### Testes
 
 - `tests/test_building.gd`: encaixe, custo e devolução, vãos, bloqueios, altura, pilar, escada
-  (altura medida, entre paredes), fornalha, baú, quebrar golpeando e save.
+  (altura medida, entre paredes), estações (modelo, custo e mira), baú, quebrar golpeando e save.
 - `tests/test_movement.gd`: o jogador passa por borda, pedrinha e degrau de 40 cm e para na parede
   de 1,2 m, com colisão de verdade.
 
@@ -115,3 +123,9 @@ Arquivo: `scripts/test_player.gd`.
   nos vãos, menu de peças e painel, fundação e pilar com altura, escada até o topo da peça à
   frente, fornalha, baú, desmontar e quebrar golpeando, save das peças e degrau do jogador.
   Commit conjunto com o trabalho pendente das outras sessões.
+
+### 2026-11-29
+
+- Bancada geral e mesa de corte entram como estações, e as três estações (com a fornalha) usam
+  os modelos do Blender, com colisão em caixas e custo dos itens novos. A estação abre mirando
+  nela, como o baú, em vez de pela distância.
