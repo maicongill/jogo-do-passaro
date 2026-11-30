@@ -17,6 +17,8 @@ var manager: ChunkManager
 var rig: OrbitCamera
 var flying := false
 var mount: Node3D = null
+## Corpo animado (models/jogador.glb); ele lê o estado daqui e escolhe a animação.
+@onready var body: PlayerBody = $Body
 
 var _spawn := Vector3.ZERO
 var _waiting_ground := true
@@ -67,8 +69,7 @@ func ride(new_mount: Node3D) -> void:
 
 ## Em primeira pessoa o corpo some da câmera, mas continua fazendo sombra no chão.
 func show_body(on: bool) -> void:
-	$Body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on \
-			else GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	body.set_shadow_only(not on)
 
 
 ## Direção do movimento no plano, com Y do mapa sendo o Z do mundo.

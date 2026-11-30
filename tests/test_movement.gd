@@ -66,6 +66,7 @@ func _walk_lane(x: float, name: String, should_pass: bool) -> void:
 	shape.height = 1.8
 	capsule.shape = shape
 	player.add_child(capsule)
+	player.add_child(PlayerBodyTest.make_body())
 	# Como em terrain_demo.tscn.
 	player.floor_snap_length = 0.6
 	player.position = Vector3(x, 0.95, 0)

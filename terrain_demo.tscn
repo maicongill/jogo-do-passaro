@@ -5,17 +5,12 @@
 [ext_resource type="Script" uid="uid://cbgqx8ndrioxx" path="res://scripts/test_player.gd" id="3"]
 [ext_resource type="Script" uid="uid://ch0b2jcr0vwhx" path="res://scripts/orbit_camera.gd" id="4"]
 [ext_resource type="Script" uid="uid://cd20tws8slnu3" path="res://scripts/ui/control_panel.gd" id="5"]
+[ext_resource type="PackedScene" path="res://models/jogador.glb" id="6"]
+[ext_resource type="Script" path="res://scripts/player/player_body.gd" id="7"]
 
 [sub_resource type="CapsuleShape3D" id="1"]
 radius = 0.45
 height = 1.8
-
-[sub_resource type="CapsuleMesh" id="2"]
-radius = 0.45
-height = 1.8
-
-[sub_resource type="StandardMaterial3D" id="3"]
-albedo_color = Color(0.95, 0.35, 0.2, 1)
 
 [node name="TerrainDemo" type="Node3D" unique_id=333832649]
 script = ExtResource("1")
@@ -35,9 +30,9 @@ script = ExtResource("3")
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Player" unique_id=284070638]
 shape = SubResource("1")
 
-[node name="Body" type="MeshInstance3D" parent="Player" unique_id=486020314]
-mesh = SubResource("2")
-surface_material_override/0 = SubResource("3")
+[node name="Body" parent="Player" unique_id=486020314 instance=ExtResource("6")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.9, 0)
+script = ExtResource("7")
 
 [node name="CameraRig" type="Node3D" parent="." unique_id=1195285040]
 script = ExtResource("4")

@@ -79,11 +79,13 @@ func _ready() -> void:
 	_player.add_child(_held_tool)
 	_held_tool.setup(inventory, params, _player, _camera)
 	_harvester.swung.connect(_held_tool.swing)
+	_harvester.swung.connect(_player.body.strike)
 	# Depois do Harvester: com o martelo na mão, o clique de ataque é do Builder.
 	_builder.name = "Builder"
 	add_child(_builder)
 	_builder.setup(_player, _rig, inventory, params)
 	_builder.struck.connect(_held_tool.swing)
+	_builder.struck.connect(_player.body.strike)
 	world.add_section("construcao", _builder.save_state, _builder.load_state)
 	_build_thumbnails.name = "BuildThumbnails"
 	add_child(_build_thumbnails)

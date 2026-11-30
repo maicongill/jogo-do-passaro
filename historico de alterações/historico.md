@@ -657,6 +657,24 @@ Arquivos: `fontes/lobo_guara_anime/` (scripts `lobo_guara_rig.py`, `lobo_guara_a
 - **12 princípios:** todas as animações foram revisadas por eles: antecipação, peso e impacto,
   continuidade, ação secundária, arcos e silhuetas pela câmera do jogo.
 
+### Jogador: corpo animado
+
+Arquivos: `fontes/jogador/` (`jogador_mixamo.py` e `LEIAME.md`), `models/jogador.glb`,
+`scripts/player/player_body.gd` e `shaders/jogador.gdshader`. Teste em
+`tests/test_player_body.gd`.
+
+- **Modelo:** rapaz de túnica clara, faixa marrom, calça larga e botas, com 1,70 m. A malha veio
+  do Tripo; o esqueleto (65 ossos) e as animações, do Mixamo. `jogador_mixamo.py` monta tudo no
+  Blender e exporta o glb, com as texturas em WebP.
+- **Animações:** parado, andar, correr, pular, no ar e aterrissar, com versões parado e em
+  movimento para o pulo, e o golpe. O ritmo de andar e correr acompanha a velocidade. Nos pulos a
+  subida do quadril foi tirada: quem sobe é a cápsula da física.
+- **No jogo:** o `PlayerBody` substitui a cápsula laranja dentro do jogador e só lê o estado dele
+  (velocidade, chão, voo, montaria) para escolher a animação. O golpe (`strike`, pelos sinais do
+  Harvester e do Builder) toca só da coluna para cima, acelerado para caber no intervalo entre
+  golpes. Em primeira pessoa o corpo vira só sombra. O material vira o toon do jogo com a
+  textura do Tripo.
+
 ## Registro
 
 ### 2026-11-11
@@ -686,6 +704,12 @@ Arquivos: `fontes/lobo_guara_anime/` (scripts `lobo_guara_rig.py`, `lobo_guara_a
   `models/lobo_guara_anime.glb`.
 - Revisão pelos 12 princípios da animação no lobo-guará e no quero-quero. O quero-quero agacha
   mais fundo e segura antes de decolar, e afunda e assenta ao pousar.
+
+### 2026-11-30
+
+- Corpo animado do jogador no lugar da cápsula: modelo do Tripo com esqueleto e animações do
+  Mixamo (parado, andar, correr, pulos e golpe por cima das pernas). Os arquivos de origem
+  pesados (`fontes/jogador/jogador.blend` e `origem/`) ficaram fora do git.
 
 # Sessão Mob Passivo
 
