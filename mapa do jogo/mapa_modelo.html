@@ -1,0 +1,673 @@
+<meta charset="utf-8">
+<title>Mapa do Jogo do Pássaro</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Atkinson+Hyperlegible:wght@400;700&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: uma coluna larga de seções; o mapa de itens é um grafo em colunas (passos de progressão) que rola de lado sozinho. */
+:root {
+  --bg: #edf1e7; --surface: #fbfcf8; --sunken: #e2e8db; --ink: #1c2a21; --muted: #56675b; --line: #cdd7c5;
+  --accent: #2c6a3d;
+  --c-mundo: #6b7a70; --c-mao: #a26d12; --c-bancada: #2f7d47; --c-corte: #8b5730; --c-fornalha: #c94b1f; --c-martelo: #3e64a8;
+  --warn-bg: #fbecd2; --warn-ink: #7a4a05; --bad-bg: #f8dcd3; --bad-ink: #8a2a10;
+  --f-display: "Baloo 2", "Trebuchet MS", system-ui, sans-serif;
+  --f-body: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111814; --surface: #19221d; --sunken: #0d130f; --ink: #e4ece2; --muted: #9aab9e; --line: #2b3a31;
+  --accent: #7fc790;
+  --c-mundo: #9aa89e; --c-mao: #e2b35a; --c-bancada: #74c68b; --c-corte: #cf9b6c; --c-fornalha: #f08a5d; --c-martelo: #8fb0ea;
+  --warn-bg: #3a2c12; --warn-ink: #f2c879; --bad-bg: #3d1e15; --bad-ink: #f4a68a; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #111814; --surface: #19221d; --sunken: #0d130f; --ink: #e4ece2; --muted: #9aab9e; --line: #2b3a31;
+  --accent: #7fc790;
+  --c-mundo: #9aa89e; --c-mao: #e2b35a; --c-bancada: #74c68b; --c-corte: #cf9b6c; --c-fornalha: #f08a5d; --c-martelo: #8fb0ea;
+  --warn-bg: #3a2c12; --warn-ink: #f2c879; --bad-bg: #3d1e15; --bad-ink: #f4a68a; color-scheme: dark }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.5; }
+.wrap { max-width: 1320px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 64px; }
+h1, h2, h3 { font-family: var(--f-display); line-height: 1.1; text-wrap: balance; margin: 0; }
+h2 { font-size: 30px; font-weight: 800; }
+h3 { font-size: 19px; font-weight: 700; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+.eyebrow { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+
+/* topo */
+header.hero { padding-block: 40px 20px; display: grid; gap: 14px; }
+.hero h1 { font-size: clamp(38px, 6vw, 64px); font-weight: 800; letter-spacing: -.01em; }
+.hero h1 span { color: var(--accent); }
+.hero .lead { max-width: 68ch; font-size: 17px; color: var(--muted); }
+.counts { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 6px; }
+.counts div { display: flex; align-items: baseline; gap: 6px; }
+.counts b { font-family: var(--f-display); font-size: 28px; line-height: 1; }
+nav.toc { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--bg); border-bottom: 1px solid var(--line); }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 30; background: var(--bg); }
+nav.toc .wrap { padding-block: 0; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+nav.toc a { color: var(--muted); text-decoration: none; font-weight: 700; font-size: 14px; padding: 10px 10px; white-space: nowrap; border-bottom: 2px solid transparent; }
+nav.toc a:hover, nav.toc a:focus-visible { color: var(--ink); border-bottom-color: var(--accent); outline: none; }
+
+section { padding-top: 44px; display: grid; gap: 16px; scroll-margin-top: 48px; }
+.sec-head { display: grid; gap: 4px; max-width: 75ch; }
+
+/* ciclo */
+.scroll-x { overflow-x: auto; }
+.loop svg { display: block; min-width: 760px; width: 100%; height: auto; }
+
+/* mapa de itens */
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 22px; height: 0; border-top: 3px solid; display: inline-block; }
+.legend i.dash { border-top-style: dashed; }
+.graph-box { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow-x: auto; }
+.graph { position: relative; margin: 16px; }
+.graph svg { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.graph svg path { fill: none; stroke-width: 1.6; opacity: .28; transition: opacity .15s; }
+.graph svg path.tool { stroke-dasharray: 4 4; stroke-width: 1.3; }
+.graph svg path.on { opacity: .95; stroke-width: 2.4; }
+.graph svg path.off { opacity: .05; }
+.colhead { position: absolute; top: 0; font-size: 12px; color: var(--muted); }
+.colhead b { display: block; color: var(--ink); font-family: var(--f-display); font-size: 15px; }
+.node { position: absolute; display: flex; align-items: center; gap: 7px; padding: 4px 8px 4px 5px; border-radius: 9px; background: var(--surface); border: 1.5px solid var(--line); color: var(--ink); font: inherit; font-size: 12.5px; line-height: 1.15; text-align: left; cursor: pointer; transition: opacity .15s, border-color .15s, transform .15s; }
+.node:hover { border-color: var(--muted); }
+.node:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.node.station { background: var(--sunken); border-style: dashed; border-color: var(--c-martelo); font-weight: 700; }
+.node.sel { border-color: var(--accent); border-width: 2.5px; transform: scale(1.04); z-index: 2; }
+.node.off { opacity: .28; }
+.node .ic, .ficha .ic, .chip .ic { flex: none; display: grid; place-items: center; border-radius: 7px; background: var(--sunken); overflow: hidden; }
+.node .ic { width: 34px; height: 34px; }
+.ic img { width: 100%; height: 100%; object-fit: contain; image-rendering: auto; }
+.ic.noicon { border: 1.5px dashed var(--muted); color: var(--muted); font-family: var(--f-display); font-weight: 800; }
+.node .flag { position: absolute; top: -6px; right: -6px; width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--surface); }
+.flag.warn { background: var(--c-mao); }
+.flag.bad { background: var(--c-fornalha); }
+
+.ficha { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; grid-template-columns: minmax(220px, 1.1fr) repeat(2, minmax(0, 1fr)); gap: 18px; }
+.ficha > div { min-width: 0; display: grid; gap: 8px; align-content: start; }
+.ficha .top { display: flex; gap: 12px; align-items: center; }
+.ficha .top .ic { width: 56px; height: 56px; font-size: 22px; }
+.ficha h3 { font-size: 22px; }
+.tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--sunken); color: var(--muted); }
+.tag.warn { background: var(--warn-bg); color: var(--warn-ink); }
+.tag.bad { background: var(--bad-bg); color: var(--bad-ink); }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.recipe { display: grid; gap: 6px; padding: 8px 10px; border-radius: 10px; background: var(--sunken); }
+.recipe .via { font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+.recipe .via i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px 2px 2px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); font: inherit; font-size: 13px; color: var(--ink); cursor: pointer; }
+.chip:hover { border-color: var(--muted); }
+.chip:focus-visible { outline: 2px solid var(--accent); }
+.chip .ic { width: 24px; height: 24px; font-size: 11px; border-radius: 6px; }
+.chip .n { font-family: var(--f-mono); font-size: 12px; color: var(--muted); }
+.chip.static { cursor: default; }
+
+/* cartões gerais */
+.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.card ul { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+.card li::marker { color: var(--muted); }
+kbd { font-family: var(--f-mono); font-size: 11.5px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--line); border-bottom-width: 2px; background: var(--sunken); }
+
+/* biomas */
+.biomes { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.biome { border-radius: 14px; overflow: hidden; background: var(--surface); border: 1px solid var(--line); display: grid; }
+.biome .sw { height: 46px; display: flex; align-items: end; padding: 6px 12px; color: #fff; font-family: var(--f-display); font-weight: 800; font-size: 20px; text-shadow: 0 1px 2px rgba(0,0,0,.45); }
+.biome .body { padding: 10px 12px 12px; display: grid; gap: 6px; }
+
+/* tabela de coleta */
+.table-box { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+table { border-collapse: collapse; width: 100%; min-width: 860px; font-size: 14px; }
+th, td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; background: var(--sunken); }
+tr:last-child td { border-bottom: 0; }
+td.hit { font-family: var(--f-mono); text-align: center; width: 62px; }
+th.hit { text-align: center; }
+td.hit.x { color: var(--muted); opacity: .6; }
+td.hit.best { color: var(--accent); font-weight: 700; }
+.inf { font-family: var(--f-mono); font-size: 12px; color: var(--accent); font-weight: 700; }
+
+/* construção */
+.pieces { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.pgroup h3 { font-size: 16px; margin-bottom: 6px; }
+.prow { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px dashed var(--line); font-size: 14px; }
+.prow:last-child { border-bottom: 0; }
+.prow .cost { font-family: var(--f-mono); font-size: 12.5px; color: var(--muted); text-align: right; }
+
+/* pontas soltas */
+.issues { display: grid; gap: 8px; }
+.issue { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: start; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.issue .tag { grid-row: span 2; margin-top: 2px; }
+.issue p { font-size: 14px; color: var(--muted); }
+.issue b { font-weight: 700; }
+
+footer { margin-top: 48px; font-size: 13px; color: var(--muted); }
+
+@media (max-width: 860px) {
+  .ficha { grid-template-columns: 1fr; }
+  h2 { font-size: 25px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<header class="wrap hero">
+  <div class="eyebrow">Mapa do desenvolvimento · retrato do código em 30/11/2026, commit fda593e</div>
+  <h1>Jogo do <span>Pássaro</span></h1>
+  <p class="lead">Tudo o que já está no jogo hoje: o mundo, os recursos, os itens e as receitas, a construção, o quero-quero e as telas. O que só existe no GDD ou no mapa de itens fica de fora. No fim da página estão as pontas soltas que apareceram no levantamento.</p>
+  <div class="counts" id="counts"></div>
+</header>
+
+<nav class="toc"><div class="wrap">
+  <a href="#ciclo">Ciclo</a><a href="#itens">Itens e receitas</a><a href="#mundo">Mundo</a><a href="#coleta">Coleta</a><a href="#construcao">Construção</a><a href="#quero">Quero-quero</a><a href="#telas">Telas e sistemas</a><a href="#pontas">Pontas soltas</a>
+</div></nav>
+
+<main class="wrap">
+
+<section id="ciclo">
+  <div class="sec-head"><div class="eyebrow">Visão geral</div><h2>O ciclo do jogo</h2>
+  <p class="muted">Como as mecânicas que já existem se ligam: cada volta do ciclo dá uma ferramenta mais forte, e com ela a coleta fica mais rápida.</p></div>
+  <div class="card loop scroll-x" style="padding:8px">
+    <svg viewBox="0 0 1000 250" role="img" aria-label="Ciclo: explorar, coletar, fabricar na mão, construir estações, fabricar nas estações, ferramentas melhores, de volta a coletar">
+      <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>
+      <g font-family="var(--f-body)" font-size="13" fill="var(--muted)">
+        <g id="loopnodes"></g>
+      </g>
+    </svg>
+  </div>
+</section>
+
+<section id="itens">
+  <div class="sec-head"><div class="eyebrow">Logística · scripts/items</div><h2>Itens e receitas</h2>
+  <p class="muted">Cada coluna é um passo da progressão: um item fica no passo seguinte ao mais avançado do que ele pede, contando a estação. Clique num item para ver de onde ele vem (para a esquerda) e o que ele libera (para a direita).</p></div>
+  <div class="legend" id="legend"></div>
+  <div class="ficha" id="ficha" aria-live="polite"></div>
+  <div class="graph-box"><div class="graph" id="graph"><svg id="edges"></svg></div></div>
+</section>
+
+<section id="mundo">
+  <div class="sec-head"><div class="eyebrow">Terreno, Vegetação, Estruturas · scripts/terrain</div><h2>O mundo</h2>
+  <p class="muted">Gerado da seed em chunks, como função pura: qualquer pedaço sai igual não importa a ordem. O mapa é dividido em regiões, e cada uma recebe um bioma pelo clima e pelas vizinhas.</p></div>
+  <div class="biomes" id="biomes"></div>
+  <div class="grid">
+    <div class="card"><h3>Água</h3><ul>
+      <li>Rede de rios: cada nascente procura o mar ou um lago</li>
+      <li>Rios que se encontram viram um só, com a largura somada</li>
+      <li>Cachoeiras com queda em lago, lago pequeno ou sem lago</li>
+      <li>Mar com faixa de praia</li></ul></div>
+    <div class="card"><h3>Relevo</h3><ul>
+      <li>Tipo de terreno ao criar o mundo: normal ou plano</li>
+      <li>Montanhas com linha de neve (sem pinheiro acima dela)</li>
+      <li>Morros, vales e ilhas</li>
+      <li>Parâmetros ajustáveis no painel do desenvolvedor</li></ul></div>
+    <div class="card"><h3>Vegetação</h3><ul>
+      <li>4 formas de árvore, pinheiro, arbusto de fibra e cacto, do Blender</li>
+      <li>Grama pintada perto do jogador, com a cor do chão</li>
+      <li>Folhas caindo das copas mais próximas</li>
+      <li>Impostores e níveis de detalhe para a floresta distante</li></ul></div>
+    <div class="card"><h3>Estruturas</h3><ul>
+      <li>Torres sorteadas por região, em chão firme, quase plano e longe de rio</li>
+      <li>O chão em volta é aplainado; sem grama, árvore ou pedra dentro</li>
+      <li>Aparecem e somem conforme o alcance de visão</li></ul></div>
+  </div>
+</section>
+
+<section id="coleta">
+  <div class="sec-head"><div class="eyebrow">scripts/items/harvester.gd</div><h2>Coleta no mundo</h2>
+  <p class="muted">Botão de ataque, alcance de 1,4 m, um golpe a cada 0,4 s segurando. Cada golpe balança o objeto e solta lascas; no último a árvore cai e o resto se desfaz. A tabela mostra quantos golpes cada ferramenta precisa (a mão dá 1 de dano, pedra 2, cobre 2,5, ferro 3, aço 4). Um traço quer dizer que não quebra.</p></div>
+  <div class="table-box"><table id="harvest"></table></div>
+</section>
+
+<section id="construcao">
+  <div class="sec-head"><div class="eyebrow">Construção · scripts/building</div><h2>Construção modular</h2>
+  <p class="muted">Com o martelo na hotbar, a mira mostra a peça como um fantasma, verde se pode colocar e vermelho se não. O clique coloca e gasta o material; desmontar devolve o que foi pago. As peças de base custam unidades do material escolhido no menu: tábua para madeira, bloco de pedra para pedra.</p></div>
+  <div class="pieces" id="pieces"></div>
+  <div class="grid">
+    <div class="card"><h3>Encaixe</h3><ul>
+      <li>Grade por células e níveis; paredes e pilares encaixam nas linhas</li>
+      <li>A primeira fundação pode subir até 2 m para nivelar no terreno</li>
+      <li>Pilar em pé nas quinas ou deitado, encostando nas paredes</li>
+      <li>Escada com altura de 0,5 m até uma célula (45°)</li></ul></div>
+    <div class="card"><h3>Uso das peças</h3><ul>
+      <li>Vãos recebem porta ou janela</li>
+      <li>Sem o martelo, clique na porta para abrir e fechar</li>
+      <li>Mire numa estação e aperte <kbd>E</kbd> para abrir o painel dela</li>
+      <li>Baú com 24 espaços</li></ul></div>
+    <div class="card"><h3>Menu e painel</h3><ul>
+      <li>Menu das peças por grupo, com miniatura e custo</li>
+      <li>Painel no canto: peça escolhida, custo contra o que você tem, se cabe onde a mira está</li>
+      <li>Miniaturas desenhadas ao abrir o jogo</li></ul></div>
+  </div>
+</section>
+
+<section id="quero">
+  <div class="sec-head"><div class="eyebrow">Mob passivo · scripts/mobs/quero_quero.gd</div><h2>Quero-quero e jogador</h2></div>
+  <div class="grid">
+    <div class="card"><h3>Quero-quero montável</h3><ul>
+      <li>Solto, passeia em volta de casa e para quando o jogador chega perto</li>
+      <li><kbd>E</kbd> monta</li>
+      <li>No chão: <kbd>WASD</kbd> anda na direção da câmera, <kbd>Shift</kbd> corre, <kbd>Espaço</kbd> decola</li>
+      <li>No ar: bate as asas, <kbd>Espaço</kbd> sobe, <kbd>Ctrl</kbd> desce, sem tecla fica pairando</li>
+      <li>A velocidade sobe e desce aos poucos, até um máximo</li></ul></div>
+    <div class="card"><h3>Jogador</h3><ul>
+      <li>Corpo animado (parado, andar, correr, pulos, golpe) que acompanha a velocidade</li>
+      <li>Anda, corre e pula; teclas configuráveis</li>
+      <li>Voo livre sem colisão e voltar ao início, para testes</li>
+      <li>Câmera em terceira pessoa orbital (botão direito gira, <kbd>Alt</kbd> + roda dá zoom)</li>
+      <li>Primeira pessoa na altura dos olhos</li>
+      <li>Machado e picareta de pedra aparecem ao lado dele e balançam a cada golpe, junto com o golpe do corpo</li></ul></div>
+  </div>
+</section>
+
+<section id="telas">
+  <div class="sec-head"><div class="eyebrow">UI · scripts/ui e scripts/save</div><h2>Telas e sistemas</h2></div>
+  <div class="grid">
+    <div class="card"><h3>Mundos e salvamento</h3><ul>
+      <li>Tela inicial com os mundos salvos, do último jogado ao mais antigo</li>
+      <li>Jogar, renomear e apagar (com confirmação)</li>
+      <li>Novo mundo: nome, seed opcional e tipo de terreno</li>
+      <li>Tela de carregamento com o céu do jogo e as etapas</li>
+      <li>Salvamento automático, ao fechar e pelo menu, com o aviso “Mundo salvo”</li></ul></div>
+    <div class="card"><h3>Inventário</h3><ul>
+      <li><kbd>Tab</kbd> abre; 24 espaços de mochila e 9 de hotbar</li>
+      <li>Arrastar troca ou junta pilhas; <kbd>Shift</kbd> + clique manda para o baú</li>
+      <li>Hotbar: <kbd>1</kbd>–<kbd>9</kbd> ou a roda; mostra o nome do item ao trocar</li>
+      <li>Avisos de item ganho</li></ul></div>
+    <div class="card"><h3>Fabricação</h3><ul>
+      <li>Painel de receitas ao lado do inventário, por grupo</li>
+      <li>Ingredientes em “tem/precisa”, em vermelho o que falta</li>
+      <li>Ferramentas que não se gastam (pilão) numa linha à parte</li>
+      <li>O botão diz o motivo: falta material, precisa de estação, inventário cheio</li>
+      <li>A tela da estação fecha sozinha ao se afastar</li></ul></div>
+    <div class="card"><h3>Mapa</h3><ul>
+      <li>Minimapa redondo no canto, que gira com a câmera</li>
+      <li><kbd>M</kbd> abre o mapa em tela cheia, norte para cima, seta do jogador</li>
+      <li>Zoom na roda e legenda dos biomas</li></ul></div>
+    <div class="card"><h3>Menu de pausa</h3><ul>
+      <li><kbd>Esc</kbd>: continuar, configurações, salvar, voltar aos mundos, sair</li>
+      <li>Configurações em abas: Gráficos, Câmera e Atalhos</li>
+      <li>V-Sync, mouse travado, distância de visão, grama, névoa</li>
+      <li>Liga o modo criativo e o modo desenvolvedor</li></ul></div>
+    <div class="card"><h3>Modos</h3><ul>
+      <li>Criativo: fabricar e construir sem gastar nada (a estação ainda é exigida)</li>
+      <li>Desenvolvedor: painel em <kbd>F1</kbd> com abas Terreno, Vegetação, Quero-quero, Estruturas e Criar</li>
+      <li>Criar põe árvores, pedras e depósitos no mundo, com fantasma na mira</li>
+      <li>Mira no centro e contador de FPS colorido</li></ul></div>
+  </div>
+</section>
+
+<section id="pontas">
+  <div class="sec-head"><div class="eyebrow">Achados do levantamento</div><h2>Pontas soltas</h2>
+  <p class="muted">Coisas que já estão no código ou nos arquivos mas ainda não fecham o ciclo. No mapa de itens, a bolinha laranja marca item sem uso e a vermelha marca item sem como conseguir.</p></div>
+  <div class="issues" id="issues"></div>
+</section>
+
+<footer>Levantado de scripts/items, scripts/building, scripts/terrain, scripts/mobs, scripts/ui, scripts/save e textures/itens. Ícones são os do jogo; quadrado tracejado com letra é item sem ícone.</footer>
+</main>
+
+<script>
+const ICONS = /*ICONS*/{};
+
+const ITEMS = {
+  wood: ["Tronco de madeira", "Tronco cortado de árvore.", 50],
+  plank: ["Tábua de madeira", "Tábua serrada do tronco.", 50],
+  stick: ["Galho", "Galho fino. Cai de árvores e moitas.", 50],
+  fiber: ["Fibra", "Fios tirados de plantas, para fazer corda.", 50],
+  rope: ["Corda", "Fibra trançada. Amarra a cabeça das ferramentas.", 50],
+  wood_gear: ["Engrenagem de madeira", "Peça das máquinas e da mesa de corte.", 50],
+  stone_saw: ["Serra de pedra", "Lâmina de lascas presa num cabo. Monta a mesa de corte.", 1],
+  pestle: ["Pilão", "Pedra e galho para moer minério. Não se gasta.", 1],
+  campfire: ["Fogueira", "Galhos e pedras para acender um fogo.", 10],
+  stone: ["Pedra", "Pedaço de rocha.", 50],
+  flint: ["Lasca de pedra", "Lasca afiada. Cai ao quebrar pedra.", 50],
+  clay: ["Argila", "Barro cavado dos depósitos, que nunca se esgotam.", 50],
+  sand: ["Areia", "Cavada dos depósitos da praia e do deserto, sem fim.", 50],
+  stone_block: ["Bloco de pedra", "Pedra lavrada em bloco.", 50],
+  coal: ["Carvão", "Tronco queimado na fornalha. Funde metal.", 50],
+  iron_ore: ["Minério de ferro", "Rocha com ferro, para fundir.", 50],
+  copper_ore: ["Minério de cobre", "Rocha com cobre, para fundir.", 50],
+  tin_ore: ["Minério de estanho", "Rocha com estanho, para fundir.", 50],
+  brick: ["Tijolo", "Argila cozida na fornalha.", 50],
+  glass: ["Vidro", "Areia derretida na fornalha.", 50],
+  bronze_mix: ["Mistura de bronze", "Cobre e estanho moídos no pilão, para fundir.", 50],
+  copper_bar: ["Barra de cobre", "Cobre fundido do minério.", 50],
+  bronze_bar: ["Barra de bronze", "Cobre e estanho fundidos juntos.", 50],
+  iron_bar: ["Barra de ferro", "Ferro fundido do minério.", 50],
+  steel_bar: ["Barra de aço", "Ferro refinado, mais duro.", 50],
+  hammer: ["Martelo", "Na hotbar, abre a construção: escolha a peça e clique para colocar.", 1],
+  stone_axe: ["Machado de pedra", "Corta árvores mais rápido.", 1, "axe", 2],
+  copper_axe: ["Machado de cobre", "Corta árvores mais rápido que o de pedra.", 1, "axe", 2.5],
+  iron_axe: ["Machado de ferro", "Corta árvores bem mais rápido.", 1, "axe", 3],
+  steel_axe: ["Machado de aço", "Derruba árvores quase de uma vez.", 1, "axe", 4],
+  stone_pickaxe: ["Picareta de pedra", "Quebra pedras mais rápido.", 1, "pickaxe", 2],
+  copper_pickaxe: ["Picareta de cobre", "Quebra pedras mais rápido que a de pedra.", 1, "pickaxe", 2.5],
+  iron_pickaxe: ["Picareta de ferro", "Quebra pedras bem mais rápido.", 1, "pickaxe", 3],
+  steel_pickaxe: ["Picareta de aço", "Quebra pedras quase de uma vez.", 1, "pickaxe", 4],
+};
+// Peças da construção que entram no mapa porque gastam itens ou destravam receitas.
+const PIECES = {
+  st_workbench: ["Bancada geral", "Estação: ferramentas de metal, serra, pilão e mistura de bronze."],
+  st_furnace: ["Fornalha", "Estação: carvão, barras de metal, tijolo e vidro."],
+  st_cutting: ["Mesa de corte", "Estação: serra o tronco em tábuas."],
+  st_chest: ["Baú", "Móvel com 24 espaços de itens."],
+  st_wood: ["Peças de madeira", "Fundação, piso, paredes, pilar, telhado, escada, meias peças, porta e janela, pagas em tábuas."],
+  st_stone: ["Peças de pedra", "As mesmas peças de base, pagas em blocos de pedra."],
+};
+const VIA = {
+  mundo: ["Coletado no mundo", "--c-mundo"],
+  mao: ["Feito na mão", "--c-mao"],
+  bancada: ["Na bancada geral", "--c-bancada"],
+  corte: ["Na mesa de corte", "--c-corte"],
+  fornalha: ["Na fornalha", "--c-fornalha"],
+  martelo: ["Construído com o martelo", "--c-martelo"],
+};
+const STATION_NODE = { bancada: "st_workbench", corte: "st_cutting", fornalha: "st_furnace", martelo: "hammer" };
+// [resultado, quantidade, onde, ingredientes, ferramentas que não se gastam]
+const RECIPES = [
+  ["rope", 1, "mao", { fiber: 3 }],
+  ["wood_gear", 1, "mao", { wood: 2 }],
+  ["stone_axe", 1, "mao", { stick: 2, flint: 2, rope: 1 }],
+  ["stone_pickaxe", 1, "mao", { stick: 2, flint: 2, rope: 1 }],
+  ["hammer", 1, "mao", { wood: 1, stone: 2 }],
+  ["campfire", 1, "mao", { stick: 4, stone: 4 }],
+  ["stone_saw", 1, "bancada", { stick: 2, flint: 3, rope: 1 }],
+  ["pestle", 1, "bancada", { stone: 2, stick: 1 }],
+  ["bronze_mix", 1, "bancada", { copper_ore: 3, tin_ore: 1 }, ["pestle"]],
+  ["copper_axe", 1, "bancada", { copper_bar: 3, stick: 2 }],
+  ["copper_pickaxe", 1, "bancada", { copper_bar: 3, stick: 2 }],
+  ["iron_axe", 1, "bancada", { iron_bar: 3, stick: 2 }],
+  ["iron_pickaxe", 1, "bancada", { iron_bar: 3, stick: 2 }],
+  ["steel_axe", 1, "bancada", { steel_bar: 3, stick: 2 }],
+  ["steel_pickaxe", 1, "bancada", { steel_bar: 3, stick: 2 }],
+  ["plank", 4, "corte", { wood: 1 }],
+  ["coal", 1, "fornalha", { wood: 1 }],
+  ["copper_bar", 1, "fornalha", { copper_ore: 2, coal: 1 }],
+  ["bronze_bar", 1, "fornalha", { bronze_mix: 1, coal: 1 }],
+  ["brick", 1, "fornalha", { clay: 1 }],
+  ["glass", 1, "fornalha", { sand: 1 }],
+  ["iron_bar", 1, "fornalha", { iron_ore: 2, coal: 1 }],
+  ["steel_bar", 1, "fornalha", { iron_bar: 2, coal: 1 }],
+  ["st_workbench", 1, "martelo", { wood: 6, stone: 4, rope: 2 }],
+  ["st_furnace", 1, "martelo", { stone: 12, clay: 6 }],
+  ["st_cutting", 1, "martelo", { wood: 8, stone_saw: 1, wood_gear: 2 }],
+  ["st_chest", 1, "martelo", { plank: 8 }],
+  ["st_wood", 1, "martelo", { plank: "2–6", stick: "2" }],
+  ["st_stone", 1, "martelo", { stone_block: "2–6" }],
+];
+const GAME_RECIPES = 23;
+// De onde vem cada item coletado: objeto do mundo e quanto solta.
+const SOURCES = {
+  wood: ["Árvore: 3", "Pinheiro: 4"],
+  stick: ["Árvore e pinheiro: 2", "Arbusto de fibra: 1"],
+  fiber: ["Arbusto de fibra: 2"],
+  flint: ["Lasca solta no chão: 1", "Pedra quebrada: 1"],
+  stone: ["Pedra: 3", "Depósito de pedra: 1, sem fim"],
+  clay: ["Depósito de argila: 1, sem fim"],
+  sand: ["Depósito de areia: 1, sem fim"],
+  iron_ore: ["Minério de ferro: 2"],
+  copper_ore: ["Minério de cobre: 2"],
+  tin_ore: ["Minério de estanho: 2"],
+};
+
+// ---------- grafo ----------
+const isPiece = id => id in PIECES;
+const nameOf = id => isPiece(id) ? PIECES[id][0] : ITEMS[id][0];
+const recipeOf = {};
+RECIPES.forEach(r => recipeOf[r[0]] = { out: r[0], n: r[1], via: r[2], needs: r[3], tools: r[4] || [] });
+const parents = {}, children = {};
+const nodes = [...Object.keys(ITEMS), ...Object.keys(PIECES)];
+nodes.forEach(id => { parents[id] = []; children[id] = []; });
+function link(from, to, kind, via) {
+  console.assert(from in parents, "nó desconhecido: " + from);
+  parents[to].push({ id: from, kind, via }); children[from].push({ id: to, kind, via });
+}
+RECIPES.forEach(([out, , via, needs, tools = []]) => {
+  Object.keys(needs).forEach(id => link(id, out, "item", via));
+  tools.forEach(id => link(id, out, "tool", via));
+  if (STATION_NODE[via]) link(STATION_NODE[via], out, "tool", via);
+});
+const depthMemo = {};
+function depth(id) {
+  if (id in depthMemo) return depthMemo[id];
+  const ps = parents[id];
+  return depthMemo[id] = ps.length ? 1 + Math.max(...ps.map(p => depth(p.id))) : 0;
+}
+nodes.forEach(depth);
+const noIcon = id => !isPiece(id) && !ICONS[id];
+const noUse = id => !isPiece(id) && children[id].length === 0 && !ITEMS[id][3];
+const noSource = id => !isPiece(id) && !recipeOf[id] && !SOURCES[id];
+
+// ---------- desenho ----------
+const COL_W = 150, GAP = 46, ROW = 54, NODE_H = 44, HEAD = 46;
+const graph = document.getElementById("graph"), svg = document.getElementById("edges");
+const cols = [];
+nodes.forEach(id => (cols[depthMemo[id]] ||= []).push(id));
+const ORDER0 = ["wood", "stick", "fiber", "flint", "stone", "clay", "sand", "copper_ore", "tin_ore", "iron_ore", "stone_block"];
+const pos = {};
+cols[0].sort((a, b) => ORDER0.indexOf(a) - ORDER0.indexOf(b));
+cols[0].forEach((id, i) => pos[id] = { x: 0, y: HEAD + i * ROW });
+let maxY = HEAD + (cols[0].length - 1) * ROW;
+for (let c = 1; c < cols.length; c++) {
+  const want = id => {
+    const ps = parents[id].filter(p => p.kind === "item");
+    const use = ps.length ? ps : parents[id];
+    return use.reduce((s, p) => s + pos[p.id].y, 0) / use.length;
+  };
+  const list = cols[c].map(id => ({ id, w: want(id) })).sort((a, b) => a.w - b.w);
+  let y = HEAD - ROW;
+  list.forEach(o => { y = Math.max(o.w, y + ROW); o.y = y; });
+  const over = y - maxY;
+  if (over > 0) { // empurra a coluna para cima sem passar do topo
+    let floor = maxY + ROW;
+    for (let i = list.length - 1; i >= 0; i--) { floor = Math.min(list[i].y, floor - ROW); list[i].y = Math.max(HEAD + i * ROW, floor); }
+  }
+  list.forEach(o => pos[o.id] = { x: c * (COL_W + GAP), y: o.y });
+}
+const width = cols.length * (COL_W + GAP) - GAP;
+const height = Math.max(...Object.values(pos).map(p => p.y)) + NODE_H;
+graph.style.width = width + "px"; graph.style.height = height + "px";
+svg.setAttribute("width", width); svg.setAttribute("height", height);
+
+const COL_NAMES = ["No mundo", "Mão", "Estações", "Primeiros produtos", "Metal e tábua", "Ferramentas", "Fim da linha"];
+cols.forEach((_, c) => {
+  const h = document.createElement("div");
+  h.className = "colhead"; h.style.left = c * (COL_W + GAP) + "px"; h.style.width = COL_W + "px";
+  h.innerHTML = `<b>Passo ${c}</b>${COL_NAMES[c] || ""}`;
+  graph.appendChild(h);
+});
+
+function iconHTML(id, letterSize) {
+  if (isPiece(id)) return `<span class="ic noicon" style="border-style:solid;border-color:var(--c-martelo);color:var(--c-martelo)">${letterSize ? "" : ""}⌂</span>`;
+  if (ICONS[id]) return `<span class="ic"><img src="${ICONS[id]}" alt=""></span>`;
+  return `<span class="ic noicon">${ITEMS[id][0][0]}</span>`;
+}
+const nodeEl = {};
+nodes.forEach(id => {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "node" + (isPiece(id) ? " station" : "");
+  b.style.left = pos[id].x + "px"; b.style.top = pos[id].y + "px"; b.style.width = COL_W + "px"; b.style.height = NODE_H + "px";
+  let flag = "";
+  if (noSource(id)) flag = `<span class="flag bad" title="Sem como conseguir"></span>`;
+  else if (noUse(id)) flag = `<span class="flag warn" title="Ainda sem uso"></span>`;
+  b.innerHTML = iconHTML(id) + `<span>${nameOf(id)}</span>` + flag;
+  b.addEventListener("click", () => select(id));
+  graph.appendChild(b); nodeEl[id] = b;
+});
+const edgeEls = [];
+nodes.forEach(to => parents[to].forEach(p => {
+  const a = pos[p.id], b = pos[to];
+  const x1 = a.x + COL_W, y1 = a.y + NODE_H / 2, x2 = b.x, y2 = b.y + NODE_H / 2, dx = Math.max(30, (x2 - x1) / 2);
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`);
+  path.setAttribute("stroke", `var(${VIA[p.via][1]})`);
+  if (p.kind === "tool") path.classList.add("tool");
+  svg.appendChild(path); edgeEls.push({ from: p.id, to, el: path });
+}));
+
+document.getElementById("legend").innerHTML =
+  ["mao", "bancada", "corte", "fornalha", "martelo"].map(v => `<span><i style="border-color:var(${VIA[v][1]})"></i>${VIA[v][0]}</span>`).join("") +
+  `<span><i class="dash" style="border-color:var(--muted)"></i>Estação ou ferramenta exigida, não se gasta</span>` +
+  `<span><span class="flag warn" style="position:static;display:inline-block"></span>Ainda sem uso</span>` +
+  `<span><span class="flag bad" style="position:static;display:inline-block"></span>Sem como conseguir</span>`;
+
+// ---------- seleção ----------
+function walk(id, dir, set = new Set()) {
+  (dir === "up" ? parents : children)[id].forEach(p => { if (!set.has(p.id)) { set.add(p.id); walk(p.id, dir, set); } });
+  return set;
+}
+function chip(id, n) {
+  return `<button type="button" class="chip" data-id="${id}">${iconHTML(id)}${nameOf(id)}${n != null ? ` <span class="n">×${n}</span>` : ""}</button>`;
+}
+function select(id) {
+  const up = walk(id, "up"), down = walk(id, "down");
+  nodes.forEach(n => {
+    nodeEl[n].classList.toggle("sel", n === id);
+    nodeEl[n].classList.toggle("off", n !== id && !up.has(n) && !down.has(n));
+  });
+  edgeEls.forEach(e => {
+    const on = ((e.to === id || up.has(e.to)) && up.has(e.from)) || ((e.from === id || down.has(e.from)) && down.has(e.to));
+    e.el.classList.toggle("on", on); e.el.classList.toggle("off", !on);
+  });
+  renderFicha(id);
+}
+function renderFicha(id) {
+  const piece = isPiece(id), it = ITEMS[id];
+  const tags = [];
+  tags.push(`<span class="tag">Passo ${depthMemo[id]}</span>`);
+  if (piece) tags.push(`<span class="tag">Peça da construção</span>`);
+  else if (it[3]) tags.push(`<span class="tag">${it[3] === "axe" ? "Machado" : "Picareta"} · força ${String(it[4]).replace(".", ",")}</span>`);
+  if (!piece) tags.push(`<span class="tag">Pilha de ${it[2]}</span>`);
+  if (noSource(id)) tags.push(`<span class="tag bad">Nenhuma receita nem coleta dá este item</span>`);
+  if (noUse(id)) tags.push(`<span class="tag warn">Ainda não é usado em nada</span>`);
+  if (noIcon(id)) tags.push(`<span class="tag warn">Sem ícone</span>`);
+  const r = recipeOf[id];
+  let como = "";
+  if (SOURCES[id]) como += `<div class="recipe"><div class="via"><i style="background:var(--c-mundo)"></i>${VIA.mundo[0]}</div><div class="chips">${SOURCES[id].map(s => `<span class="chip static" style="padding-left:8px">${s}</span>`).join("")}</div></div>`;
+  if (r) {
+    const st = STATION_NODE[r.via];
+    como += `<div class="recipe"><div class="via"><i style="background:var(${VIA[r.via][1]})"></i>${VIA[r.via][0]}${r.n > 1 ? ` · sai ${r.n}` : ""}</div>
+      <div class="chips">${Object.entries(r.needs).map(([k, v]) => chip(k, v)).join("")}</div>
+      ${(r.tools.length || st) ? `<div class="chips"><span class="muted" style="font-size:12px">Precisa ter:</span>${[st, ...r.tools].filter(Boolean).map(k => chip(k)).join("")}</div>` : ""}</div>`;
+  }
+  if (!como) como = `<p class="muted">Nenhuma forma de conseguir no jogo (só no modo criativo, para construir).</p>`;
+  const uses = children[id];
+  const usa = uses.length
+    ? `<div class="chips">${uses.map(u => chip(u.id)).join("")}</div>`
+    : `<p class="muted">${!piece && it[3] ? "Usado direto na coleta, para quebrar mais rápido." : piece ? "Fim da linha." : "Por enquanto nenhuma receita ou peça usa este item."}</p>`;
+  document.getElementById("ficha").innerHTML = `
+    <div><div class="top">${iconHTML(id).replace('class="ic', 'class="ic big')}<div><div class="eyebrow">${piece ? "Construção" : "Item"}</div><h3>${nameOf(id)}</h3></div></div>
+      <p class="muted">${piece ? PIECES[id][1] : it[1]}</p><div class="tags">${tags.join("")}</div></div>
+    <div><div class="eyebrow">Como conseguir</div>${como}</div>
+    <div><div class="eyebrow">Libera</div>${usa}</div>`;
+  document.querySelectorAll("#ficha .chip[data-id]").forEach(c => c.addEventListener("click", () => select(c.dataset.id)));
+}
+select("steel_pickaxe");
+
+// ---------- contagens ----------
+document.getElementById("counts").innerHTML = [
+  [Object.keys(ITEMS).length, "itens"], [GAME_RECIPES, "receitas"], [3, "estações"], [17, "peças de construção"], [5, "biomas"], [1, "mob montável"],
+].map(([n, t]) => `<div><b>${n}</b><span class="muted">${t}</span></div>`).join("");
+
+// ---------- ciclo ----------
+(function () {
+  const steps = [
+    ["Explorar", "biomas, rios, torres", "mapa e quero-quero"],
+    ["Coletar", "golpes com a mão", "ou ferramenta"],
+    ["Fabricar na mão", "corda, martelo,", "machado e picareta"],
+    ["Construir", "estações, casa e baú", "com o martelo"],
+    ["Fabricar nas estações", "barras, tábuas", "e ferramentas de metal"],
+  ];
+  const g = document.getElementById("loopnodes");
+  const W = 168, H = 86, gap = (1000 - 40 - steps.length * W) / (steps.length - 1), y = 40;
+  let s = "";
+  steps.forEach((st, i) => {
+    const x = 20 + i * (W + gap);
+    s += `<rect x="${x}" y="${y}" width="${W}" height="${H}" rx="14" fill="var(--sunken)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="${x + W / 2}" y="${y + 32}" text-anchor="middle" font-family="var(--f-display)" font-weight="800" font-size="18" fill="var(--ink)">${st[0]}</text>
+      <text x="${x + W / 2}" y="${y + 54}" text-anchor="middle">${st[1]}</text>
+      <text x="${x + W / 2}" y="${y + 71}" text-anchor="middle">${st[2]}</text>`;
+    if (i < steps.length - 1) s += `<line x1="${x + W + 4}" y1="${y + H / 2}" x2="${x + W + gap - 6}" y2="${y + H / 2}" stroke="var(--muted)" stroke-width="2" marker-end="url(#ah)"/>`;
+  });
+  const xl = 20 + 4 * (W + gap) + W / 2, xc = 20 + 1 * (W + gap) + W / 2;
+  s += `<path d="M${xl},${y + H + 4} C${xl},${y + H + 80} ${xc},${y + H + 80} ${xc},${y + H + 6}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-dasharray="6 5" marker-end="url(#ah)"/>
+    <text x="${(xl + xc) / 2}" y="${y + H + 72}" text-anchor="middle" fill="var(--accent)" font-weight="700" font-size="14">ferramenta mais forte: menos golpes, e o minério passa a quebrar</text>`;
+  g.innerHTML = s;
+})();
+
+// ---------- biomas ----------
+const BIOMES = [
+  ["Planície", "rgb(158,204,92)", ["Árvores", "arbusto de fibra", "lasca", "algumas pedras", "cobre", "pouco depósito de pedra", "argila nas baixadas"]],
+  ["Floresta", "rgb(41,128,61)", ["Muitas árvores", "alguns pinheiros", "arbusto de fibra", "pouca lasca", "folhas caindo"]],
+  ["Montanha", "rgb(143,138,140)", ["Pinheiros abaixo da neve", "pedras", "ferro, cobre e estanho", "lasca", "depósito de pedra", "argila nos vales"]],
+  ["Mar", "rgb(38,107,184)", ["Praia com depósito de areia", "destino dos rios", "ilhas"]],
+  ["Deserto", "rgb(237,204,128)", ["Cacto", "pedras", "um pouco de ferro", "areia", "lasca", "depósito de pedra"]],
+];
+document.getElementById("biomes").innerHTML = BIOMES.map(([n, c, list]) =>
+  `<div class="biome"><div class="sw" style="background:${c}">${n}</div><div class="body"><div class="muted" style="font-size:14px">${list.join(" · ")}</div></div></div>`).join("") +
+  `<div class="biome"><div class="sw" style="background:linear-gradient(90deg,rgb(38,107,184),rgb(150,110,80))">Beira d’água</div><div class="body"><div class="muted" style="font-size:14px">Depósito de argila perto de rios e lagos, em qualquer bioma</div></div></div>`;
+
+// ---------- coleta ----------
+const HARVEST = [
+  ["Árvore", "4 formas", "Floresta, planície", 4, "axe", "stone_axe", { wood: 3, stick: 2 }],
+  ["Pinheiro", "", "Montanha, floresta", 5, "axe", "stone_axe", { wood: 4, stick: 2 }],
+  ["Pedra", "7 formas", "Montanha, deserto, planície", 6, "pickaxe", "stone_pickaxe", { stone: 3, flint: 1 }],
+  ["Minério de ferro", "4 formas", "Montanha, deserto, raro na planície", 8, "pickaxe", "stone_pickaxe", { iron_ore: 2 }],
+  ["Minério de cobre", "2 formas", "Montanha, planície", 8, "pickaxe", "stone_pickaxe", { copper_ore: 2 }],
+  ["Minério de estanho", "2 formas", "Montanha", 8, "pickaxe", "stone_pickaxe", { tin_ore: 2 }],
+  ["Depósito de pedra", "sem fim", "Montanha, planície, deserto", 2, "pickaxe", "stone_pickaxe", { stone: 1 }],
+  ["Arbusto de fibra", "", "Planície, floresta", 1, "", "", { fiber: 2, stick: 1 }],
+  ["Lasca no chão", "", "Montanha, planície, deserto", 1, "", "", { flint: 1 }],
+  ["Depósito de argila", "sem fim", "Beira de rio e lago, baixadas", 1, "", "", { clay: 1 }],
+  ["Depósito de areia", "sem fim", "Praia, deserto", 1, "", "", { sand: 1 }],
+  ["Cacto", "", "Deserto", 0, "", "", {}],
+];
+const POWERS = [["Mão", 1], ["Pedra", 2], ["Cobre", 2.5], ["Ferro", 3], ["Aço", 4]];
+document.getElementById("harvest").innerHTML =
+  `<thead><tr><th>Objeto</th><th>Onde</th><th>Solta</th>${POWERS.map(([n]) => `<th class="hit">${n}</th>`).join("")}</tr></thead><tbody>` +
+  HARVEST.map(([n, sub, where, hits, tool, needs, drops]) => {
+    const cells = POWERS.map(([pn, p], i) => {
+      if (!hits) return `<td class="hit x">—</td>`;
+      const power = tool && i > 0 ? p : 1;
+      if (needs && power < 2) return `<td class="hit x">—</td>`;
+      const k = Math.ceil(hits / power - 0.01);
+
+      return `<td class="hit${k === 1 ? " best" : ""}">${k}</td>`;
+    }).join("");
+    const toolName = tool === "axe" ? "machado" : tool === "pickaxe" ? "picareta" : "";
+    const dropHTML = hits ? `<div class="chips">${Object.entries(drops).map(([k, v]) => chip(k, v)).join("")}${sub === "sem fim" ? `<span class="inf">∞ não some</span>` : ""}</div>` : `<span class="muted">Só tem colisão</span>`;
+    return `<tr><td><b>${n}</b>${sub && sub !== "sem fim" ? ` <span class="muted">· ${sub}</span>` : ""}${toolName ? `<div class="muted" style="font-size:12.5px">pede ${toolName}</div>` : ""}</td><td class="muted">${where}</td><td>${dropHTML}</td>${cells}</tr>`;
+  }).join("") + `</tbody>`;
+document.querySelectorAll("#harvest .chip[data-id]").forEach(c => c.addEventListener("click", () => {
+  select(c.dataset.id); document.getElementById("itens").scrollIntoView({ behavior: "smooth" });
+}));
+
+// ---------- peças ----------
+const PIECE_GROUPS = [
+  ["Base", [["Fundação", "6"], ["Piso", "3"], ["Parede", "4"], ["Pilar", "2"]]],
+  ["Aberturas", [["Parede com vão de porta", "3"], ["Parede com vão de janela", "3"], ["Porta", "4 tábuas + 2 galhos"], ["Janela", "2 tábuas + 2 galhos"]]],
+  ["Telhado e escada", [["Telhado", "4"], ["Cumeeira", "4"], ["Escada", "5"]]],
+  ["Meias peças", [["Meia parede", "2"], ["Meio piso", "2"]]],
+  ["Estações e móveis", [["Bancada geral", "6 troncos + 4 pedras + 2 cordas"], ["Mesa de corte", "8 troncos + serra + 2 engrenagens"], ["Fornalha", "12 pedras + 6 argilas"], ["Baú", "8 tábuas"]]],
+];
+document.getElementById("pieces").innerHTML = PIECE_GROUPS.map(([g, list]) =>
+  `<div class="card pgroup"><h3>${g}</h3>${list.map(([n, c]) => `<div class="prow"><span>${n}</span><span class="cost">${/^\d+$/.test(c) ? c + " do material" : c}</span></div>`).join("")}</div>`).join("");
+
+// ---------- pontas soltas ----------
+const missingIcons = Object.keys(ITEMS).filter(noIcon);
+const unused = Object.keys(ITEMS).filter(noUse);
+const ISSUES = [
+  ["bad", "Sem origem", `<b>Bloco de pedra</b> não sai de nenhuma receita nem coleta, então as peças de pedra só podem ser construídas no modo criativo.`, `Ver no mapa: clique em Bloco de pedra.`],
+  ["warn", "Sem uso", `<b>${unused.map(nameOf).join(", ")}</b> são fabricados, mas nenhuma receita ou peça usa.`, `A fogueira também não é uma peça da construção, então não dá para colocá-la no chão.`],
+  ...missingIcons.length ? [["warn", "Sem ícone", `${missingIcons.length} itens ainda não têm ícone em textures/itens: <b>${missingIcons.map(nameOf).join(", ")}</b>.`, `No mapa eles aparecem como um quadrado tracejado com a primeira letra.`]] : [],
+  ["warn", "Na mão", `Só o <b>machado e a picareta de pedra</b> têm modelo na mão. Os de cobre, ferro e aço funcionam, mas a mão fica vazia.`, `scripts/items/held_tool.gd, MODELS.`],
+  ["", "Arquivo parado", `Existem ícones e modelos de <b>machado e picareta de madeira</b> (wood_axe.png, machado_madeira.glb), mas nenhum item usa.`, `Hoje a primeira ferramenta é a de pedra.`],
+  ["", "Arquivo parado", `O <b>lobo-guará</b> tem modelo e referência de animação, mas ainda não está no jogo.`, `models/lobo_guara_anime.glb.`],
+  ["", "Na mão", `O <b>jogador</b> já tem corpo animado, mas a ferramenta ainda não fica presa na mão: flutua ao lado dele na terceira pessoa.`, `scripts/items/held_tool.gd, HAND.`],
+  ["", "Sem coleta", `O <b>cacto</b> só tem colisão: não quebra e não solta nada.`, ``],
+];
+document.getElementById("issues").innerHTML = ISSUES.map(([k, t, a, b]) =>
+  `<div class="issue"><span class="tag ${k}">${t}</span><div>${a}</div>${b ? `<p>${b}</p>` : "<p></p>"}</div>`).join("");
+</script>
