@@ -20,15 +20,12 @@ Para rodar de novo, da raiz do projeto:
 `avulsos/<id>.png` são ícones em pixel art, um por arquivo, já quadrados e com fundo
 transparente. Hoje: `wood`, `stone`, `plank`, `stick`, `stone_block`, `iron_ore`, `iron_bar`,
 `wood_axe`, `wood_pickaxe`, `stone_axe`, `stone_pickaxe`, `iron_axe`, `iron_pickaxe`, `hammer`, `fiber`, `flint`, `clay`, `sand`,
-`copper_ore` e `tin_ore` (os dois últimos são o `iron_ore` com outra cor), e `rope`, `wood_gear`
-e `campfire`. `wood_axe` e `wood_pickaxe` ficaram aqui, mas os itens saíram do jogo.
-`rope`, `wood_gear` e `campfire` são desenhados em código por `desenhar_avulsos.gd` (16x16);
-para mudar um deles, edite o script e rode de novo, antes de `recortar_avulsos.gd`:
-
-    godot --headless --script fontes/icones/desenhar_avulsos.gd
-
+`copper_ore` e `tin_ore` (os dois últimos são o `iron_ore` com outra cor), `rope`, `wood_gear`,
+`campfire`, `coal`, `stone_saw`, `pestle`, `bronze_mix`, `copper_bar`, `bronze_bar`, `steel_bar`,
+`brick` e `glass`. `chest` é o baú: não é item, é a peça da construção; aparece no menu de
+construção (`BuildThumbnails.ICONS`, no lugar da miniatura 3D) e na tela do baú. `wood_axe` e `wood_pickaxe` ficaram aqui, mas os itens saíram do jogo.
 As avulsas valem no lugar do desenho pintado da folha: `recortar_folha.gd` pula os ids que têm imagem
-avulsa. As ferramentas de aço e a barra de aço ainda usam a folha. `recortar_avulsos.gd` reduz cada um para
+avulsa. As ferramentas de aço ainda usam a folha. `recortar_avulsos.gd` reduz cada um para
 `textures/itens/<id>.png` (128×128) sem suavizar, para os pixels continuarem nítidos:
 
     godot --headless --script fontes/icones/recortar_avulsos.gd

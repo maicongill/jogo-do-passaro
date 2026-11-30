@@ -920,9 +920,13 @@ Arquivo: `scripts/ui/hotbar.gd`.
 - Os ícones vêm da folha `fontes/icones/Ícones de Mineração e Recursos.png`,
   recortada por `fontes/icones/recortar_folha.gd` em `textures/itens/<id>.png` (128×128, fundo
   transparente). Cada desenho é copiado só com os próprios pixels, porque as caixas das
-  ferramentas se sobrepõem. O LEIAME de lá explica como pôr um item novo. Os de
-  fibra, lasca, argila, areia e minérios de cobre e estanho são avulsos em pixel art; corda,
-  engrenagem e fogueira são desenhados em código por `fontes/icones/desenhar_avulsos.gd`.
+  ferramentas se sobrepõem. O LEIAME de lá explica como pôr um item novo. Os
+  itens novos têm ícone avulso em pixel art (`fontes/icones/avulsos/`): fibra, lasca, argila,
+  areia, minérios de cobre e estanho, corda, engrenagem, fogueira, carvão, serra de pedra, pilão,
+  mistura de bronze, barras de cobre, bronze e aço, tijolo e vidro. Faltam as ferramentas de
+  cobre.
+- O baú tem ícone próprio (`chest`), usado no menu de construção no lugar da miniatura 3D
+  (`BuildThumbnails.ICONS`) e no título da tela do baú.
 - `scripts/ui/item_icons.gd` desenha o ícone e a quantidade no inventário, na hotbar, no craft e
   nos avisos. Item sem imagem mostra a inicial do nome num círculo.
 - `scripts/ui/ui_style.gd` guarda as cores e o tema do menu de pausa, usados também no
@@ -951,3 +955,9 @@ Arquivo: `scripts/ui/hotbar.gd`.
 - Menu de mundos com o tipo de terreno (normal ou plano) no novo mundo e no cartão.
 - Craft com a linha de ferramentas que não se gastam, estação aberta pela mira e ícones dos
   itens novos. Caixa de detalhes do inventário com altura fixa e texto cortado em "…".
+
+### 2026-11-30
+
+- Ícones em pixel art de carvão, serra de pedra, pilão, mistura de bronze, barras de cobre,
+  bronze e aço, tijolo e vidro; corda, engrenagem, fibra e fogueira redesenhados à mão (saiu o
+  `desenhar_avulsos.gd`). Ícone do baú no menu de construção e na tela do baú.

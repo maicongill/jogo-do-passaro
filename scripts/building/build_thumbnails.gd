@@ -11,6 +11,9 @@ const SIZE := 160
 ## escada começa e o telhado é baixo).
 const VIEW_DIRECTION := Vector3(0.9, 0.8, -1.4)
 
+## Peças com desenho próprio em pixel art (fontes/icones/avulsos), usado no lugar da miniatura.
+const ICONS := {"chest": preload("res://textures/itens/chest.png")}
+
 var _textures := {}
 var _viewport := SubViewport.new()
 var _camera := Camera3D.new()
@@ -44,6 +47,8 @@ func _ready() -> void:
 
 ## A miniatura da peça, ou null enquanto ainda não foi desenhada.
 func texture(id: String, material: String) -> Texture2D:
+	if ICONS.has(id):
+		return ICONS[id]
 	return _textures.get(_key(id, material))
 
 

@@ -32,6 +32,14 @@ const TEXTURES := {
 	"rope": preload("res://textures/itens/rope.png"),
 	"wood_gear": preload("res://textures/itens/wood_gear.png"),
 	"campfire": preload("res://textures/itens/campfire.png"),
+	"coal": preload("res://textures/itens/coal.png"),
+	"stone_saw": preload("res://textures/itens/stone_saw.png"),
+	"pestle": preload("res://textures/itens/pestle.png"),
+	"bronze_mix": preload("res://textures/itens/bronze_mix.png"),
+	"copper_bar": preload("res://textures/itens/copper_bar.png"),
+	"bronze_bar": preload("res://textures/itens/bronze_bar.png"),
+	"brick": preload("res://textures/itens/brick.png"),
+	"glass": preload("res://textures/itens/glass.png"),
 }
 
 
