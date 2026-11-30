@@ -12,13 +12,15 @@ const NAMES: PackedStringArray = ["Árvore", "Pinheiro", "Cacto", "Pedra", "Árv
 		"Árvore larga", "Árvore torta", "Rochedo", "Grupo de pedras", "Pedrinhas",
 		"Minério de ferro", "Rochedo de ferro", "Grupo de ferro", "Pedrinhas de ferro", "Fibra",
 		"Argila", "Areia", "Minério de cobre", "Rochedo de cobre", "Minério de estanho",
-		"Rochedo de estanho", "Sílex", "Depósito de pedra"]
+		"Rochedo de estanho", "Sílex", "Depósito de pedra", "Menir", "Laje", "Lajes encostadas"]
 ## Ordem dos botões no painel, por grupo.
 const GROUPS := [
 	["Árvores", [ChunkBuilder.Prop.TREE, ChunkBuilder.Prop.TREE_TALL, ChunkBuilder.Prop.TREE_WIDE,
 			ChunkBuilder.Prop.TREE_BENT, ChunkBuilder.Prop.PINE, ChunkBuilder.Prop.CACTUS]],
 	["Pedras", [ChunkBuilder.Prop.ROCK, ChunkBuilder.Prop.ROCK_BOULDER,
-			ChunkBuilder.Prop.ROCK_GROUP, ChunkBuilder.Prop.ROCK_PEBBLES, ChunkBuilder.Prop.FLINT]],
+			ChunkBuilder.Prop.ROCK_GROUP, ChunkBuilder.Prop.ROCK_PEBBLES,
+			ChunkBuilder.Prop.ROCK_SPIRE, ChunkBuilder.Prop.ROCK_SLAB,
+			ChunkBuilder.Prop.ROCK_LEANING, ChunkBuilder.Prop.FLINT]],
 	["Minérios", [ChunkBuilder.Prop.ORE, ChunkBuilder.Prop.ORE_BOULDER, ChunkBuilder.Prop.ORE_GROUP,
 			ChunkBuilder.Prop.ORE_PEBBLES, ChunkBuilder.Prop.COPPER,
 			ChunkBuilder.Prop.COPPER_BOULDER, ChunkBuilder.Prop.TIN, ChunkBuilder.Prop.TIN_BOULDER]],

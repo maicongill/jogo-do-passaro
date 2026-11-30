@@ -29,18 +29,18 @@ const SKIRT_STEPS := 3.0
 ## sorteio escolhe "árvore", "rocha" ou "minério" e depois a forma (TREE_KINDS, ROCK_KINDS e
 ## ORE_KINDS). O minério usa os mesmos quatro montes da rocha. Os recursos soltos do mundo ficam
 ## no fim; o cobre e o estanho têm duas formas. A lasca e o depósito de pedra vieram
-## depois, por último.
+## depois, e por último mais três formas de pedra (menir, laje e lajes encostadas).
 enum Prop {
 	TREE, PINE, CACTUS, ROCK, TREE_TALL, TREE_WIDE, TREE_BENT,
 	ROCK_BOULDER, ROCK_GROUP, ROCK_PEBBLES,
 	ORE, ORE_BOULDER, ORE_GROUP, ORE_PEBBLES,
 	FIBER, CLAY, SAND, COPPER, COPPER_BOULDER, TIN, TIN_BOULDER,
-	FLINT, STONE_DEPOSIT,
+	FLINT, STONE_DEPOSIT, ROCK_SPIRE, ROCK_SLAB, ROCK_LEANING,
 }
-const PROP_COUNT := 23
+const PROP_COUNT := 26
 const TREE_KINDS: PackedInt32Array = [Prop.TREE, Prop.TREE_TALL, Prop.TREE_WIDE, Prop.TREE_BENT]
 const ROCK_KINDS: PackedInt32Array = [Prop.ROCK, Prop.ROCK_BOULDER, Prop.ROCK_GROUP,
-		Prop.ROCK_PEBBLES]
+		Prop.ROCK_PEBBLES, Prop.ROCK_SPIRE, Prop.ROCK_SLAB, Prop.ROCK_LEANING]
 const ORE_KINDS: PackedInt32Array = [Prop.ORE, Prop.ORE_BOULDER, Prop.ORE_GROUP, Prop.ORE_PEBBLES]
 const COPPER_KINDS: PackedInt32Array = [Prop.COPPER, Prop.COPPER_BOULDER]
 const TIN_KINDS: PackedInt32Array = [Prop.TIN, Prop.TIN_BOULDER]
@@ -53,17 +53,17 @@ const FLAT_KINDS: PackedInt32Array = [Prop.CLAY, Prop.SAND, Prop.STONE_DEPOSIT]
 ## formas usam os parâmetros do tipo base.
 const PROP_KEYS: PackedStringArray = ["tree", "pine", "cactus", "rock", "tree", "tree", "tree",
 		"rock", "rock", "rock", "ore", "ore", "ore", "ore", "fiber", "clay", "sand",
-		"copper", "copper", "tin", "tin", "flint", "stone_deposit"]
+		"copper", "copper", "tin", "tin", "flint", "stone_deposit", "rock", "rock", "rock"]
 ## Raio que cada tipo ocupa no chão, em metros na escala 1: dois objetos não ficam mais perto
 ## que a soma dos raios. Na árvore é o tronco com folga, não a copa: copas podem se tocar. Nos
 ## montes de pedra e de minério acompanha o tamanho de cada um.
 const PROP_CLEARANCE: PackedFloat32Array = [2.2, 2.2, 1.0, 2.4, 2.2, 2.2, 2.2, 2.6, 2.7, 1.5,
 		2.4, 2.6, 2.7, 1.5, 1.3, 2.4, 2.4, 2.4, 2.6, 2.4, 2.6,
-		0.5, 2.4]
+		0.5, 2.4, 1.6, 2.2, 2.7]
 ## Quem fica quando dois objetos disputam o lugar: o maior número. Empate vai pelo sorteio. Os
 ## recursos novos perdem dos antigos, para não apagar o que já existe nos mundos salvos.
 const PROP_RANK: PackedInt32Array = [2, 2, 1, 0, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0,
-		-2, -1, -1, -1, -1, -1, -1, -3, -4]
+		-2, -1, -1, -1, -1, -1, -1, -3, -4, 0, 0, 0]
 ## Quanto o objeto pode sair do centro da célula, em fração do espaçamento.
 const PROP_JITTER := 0.8
 ## A pedra acompanha só parte da inclinação do terreno e afunda o que sobra de vão.

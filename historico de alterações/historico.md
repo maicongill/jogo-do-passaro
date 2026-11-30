@@ -109,7 +109,7 @@ A sessão Vegetação é quem coloca os modelos no mapa.
 |---|---|---|---|
 | Árvore | `models/arvore_anime.glb` | `fontes/arvore_anime/` | Galhos em malha e copa em tufos de cartões com alpha, com a normal de esfera por tufo. |
 | Pinheiro | `models/pinheiro_anime.glb` | `fontes/pinheiro_anime/` | Mesma técnica da árvore, com cartões de agulhas. |
-| Pedras | `models/pedras_anime.glb` | `fontes/pedras_anime/` | Três pedras facetadas encostadas, com chanfro fino e AO por face. |
+| Pedras | `models/pedras_anime*.glb` (fora do jogo) | `fontes/pedras_anime/` | Montes de pedras facetadas, com chanfro fino e AO por face. Hoje só referência: o jogo gera as pedras por código. |
 | Cacto | `models/cacto_anime.glb` | `fontes/cacto_anime/` | Saguaro de 10 gomos, dois braços e um broto, com espinhos em tufos e uma flor rosa no topo. |
 
 Detalhes no jogo:
@@ -123,6 +123,19 @@ Detalhes no jogo:
     - desenha os dois lados, para os espinhos aparecerem também de trás.
   - `PropMeshes._merged` grava a peça no UV.x da malha.
   - O impostor de longe ainda usa a luz de dois tons comum.
+
+### Pedras geradas por código
+
+`scripts/terrain/rock_generator.gd` faz as pedras do mundo no lugar dos `pedras_anime*.glb`:
+- Cada pedra é um elipsoide cortado por 9 a 20 planos (espalhados em espiral, com lascas), com a
+  base reta enterrada. As faces saem grandes e planas.
+- Cada aresta ganha um plano a mais, que vira um chanfro fino e pega a luz.
+- A cor é o cinza-azulado `ROCK_BASE`, com ±5% de tom por face, como pincelada.
+- O AO vai na cor de vértice, por face: escurece perto do chão e onde uma pedra encosta na outra.
+- São sete montes (`RockGenerator.PILES`): rocha, rochedo, grupo, pedrinhas, menir, laje e lajes
+  encostadas. As alturas ficam em `PropMeshes.ROCK_HEIGHTS`.
+- Colisão, impostores e coleta são os mesmos das pedras de antes. O sorteio escolhe a forma
+  entre as sete, então as pedras dos mundos salvos mudam de forma, não de lugar.
 
 ## Registro
 
@@ -142,6 +155,11 @@ Detalhes no jogo:
 - **Commit `0499b2d`:** shader próprio do cacto (`prop_cactus`), com as rampas e o AO do
   Blender, no lugar do `prop_toon`.
 - **Criação deste documento.**
+
+### 2026-11-30
+
+- **Pedras geradas por código:** `RockGenerator` no lugar dos `pedras_anime*.glb`, com três
+  formas novas (menir, laje e lajes encostadas).
 
 ---
 

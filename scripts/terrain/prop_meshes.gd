@@ -1,6 +1,6 @@
 class_name PropMeshes
 extends RefCounted
-## Malhas da vegetação e das rochas, vindas do Blender, e dos recursos soltos (a lasca), facetados e feitos por código. A ordem segue ChunkBuilder.Prop.
+## Malhas da vegetação, vindas do Blender, e das rochas e dos recursos soltos (a lasca), facetadas e feitas por código. A ordem segue ChunkBuilder.Prop.
 
 const TRUNK := Color(0.3, 0.2, 0.14)
 ## Cacto anime do Blender: corpo, espinhos, flor e miolo, cada um com a cor do próprio
@@ -15,11 +15,7 @@ const CACTUS_PARTS := {
 	"Cacto_Miolo": [3, 0.8],
 }
 const CACTUS_AO_FLOOR := 0.45
-## Pedras anime do Blender: um grupo de pedras (Pedra_Grande, Pedra_Media...) que vira uma
-## malha só. A cor vem do material do arquivo e o AO, da cor por vértice.
-const ROCKS_SCENE := preload("res://models/pedras_anime.glb")
-const ROCK_HEIGHT := 3.0
-## Usada se o material do arquivo não tiver cor.
+## Cinza-azulado das pedras (RockGenerator) e da lasca.
 const ROCK_BASE := Color(0.62, 0.66, 0.74)
 ## Minérios (fontes/minerios/LEIAME.md): pedras lascadas com veios em relevo, nas quatro formas
 ## de lá. A forma é a mesma para os três minérios; cada um pinta os nós Minerio_Rocha e
@@ -46,19 +42,13 @@ const TIN_COLORS := {
 	"Minerio_Rocha": [Color(0.38, 0.39, 0.5), Color(0.5, 0.51, 0.6), Color(0.66, 0.67, 0.76)],
 	"Minerio_Veio": [Color(0.62, 0.7, 0.84), Color(0.84, 0.9, 0.98), Color(0.98, 1.0, 1.0)],
 }
-## Os outros montes (fontes/pedras_anime/LEIAME.md): pedregulho, grupo de quatro e punhado de
-## seis. O pedregulho mantém a diferença de tamanho que tem no Blender; o grupo e o punhado
-## ficam uma vez e meia maiores que no Blender, para não sumirem no chão.
-const ROCK_SHAPES := {
-	ChunkBuilder.Prop.ROCK_BOULDER: {
-		"scene": preload("res://models/pedras_anime_2.glb"), "height": 3.5,
-	},
-	ChunkBuilder.Prop.ROCK_GROUP: {
-		"scene": preload("res://models/pedras_anime_3.glb"), "height": 2.85,
-	},
-	ChunkBuilder.Prop.ROCK_PEBBLES: {
-		"scene": preload("res://models/pedras_anime_4.glb"), "height": 1.65,
-	},
+## Altura no jogo de cada monte de pedras gerado (RockGenerator.PILES): rocha, rochedo, grupo
+## de quatro, punhado de seis, menir, laje e lajes encostadas.
+const ROCK_HEIGHTS := {
+	ChunkBuilder.Prop.ROCK: 3.0, ChunkBuilder.Prop.ROCK_BOULDER: 3.5,
+	ChunkBuilder.Prop.ROCK_GROUP: 2.85, ChunkBuilder.Prop.ROCK_PEBBLES: 1.65,
+	ChunkBuilder.Prop.ROCK_SPIRE: 4.2, ChunkBuilder.Prop.ROCK_SLAB: 1.5,
+	ChunkBuilder.Prop.ROCK_LEANING: 3.0,
 }
 
 
@@ -133,15 +123,15 @@ static func build_all(vertex_color_material: Material) -> Array[Mesh]:
 	var meshes: Array[Mesh] = [
 		_foliage_tree(TREE, trunk_material), _foliage_tree(PINE, trunk_material),
 		_merged(CACTUS_SCENE, "Cacto*", CACTUS_HEIGHT, CACTUS_BASE, CACTUS_PARTS),
-		_merged(ROCKS_SCENE, "Pedra*", ROCK_HEIGHT, ROCK_BASE),
+		_rocks(ChunkBuilder.Prop.ROCK),
 	]
 	for kind: int in TREE_SHAPES:
 		assert(meshes.size() == kind, "TREE_SHAPES fora da ordem de ChunkBuilder.Prop")
 		meshes.append(_foliage_tree(TREE.merged(TREE_SHAPES[kind], true), trunk_material))
-	for kind: int in ROCK_SHAPES:
-		assert(meshes.size() == kind, "ROCK_SHAPES fora da ordem de ChunkBuilder.Prop")
-		var shape: Dictionary = ROCK_SHAPES[kind]
-		meshes.append(_merged(shape.scene, "Pedra*", shape.height, ROCK_BASE))
+	for kind: int in [ChunkBuilder.Prop.ROCK_BOULDER, ChunkBuilder.Prop.ROCK_GROUP,
+			ChunkBuilder.Prop.ROCK_PEBBLES]:
+		assert(meshes.size() == kind, "Montes de pedra fora da ordem de ChunkBuilder.Prop")
+		meshes.append(_rocks(kind))
 	# O ferro na ordem de ORE_KINDS: monte, pedregulho, grupo e punhado.
 	var ore_shapes: Array[Dictionary] = [ORE_MOUND, ORE_BIG, ORE_CLUSTER, ORE_HANDFUL]
 	for i in ChunkBuilder.ORE_KINDS.size():
@@ -149,6 +139,10 @@ static func build_all(vertex_color_material: Material) -> Array[Mesh]:
 		meshes.append(_ore(ore_shapes[i], IRON_COLORS))
 	meshes.append(_foliage_tree(TREE.merged(BUSH, true), trunk_material))
 	meshes.append_array(_resources())
+	for kind: int in [ChunkBuilder.Prop.ROCK_SPIRE, ChunkBuilder.Prop.ROCK_SLAB,
+			ChunkBuilder.Prop.ROCK_LEANING]:
+		assert(meshes.size() == kind, "Montes de pedra fora da ordem de ChunkBuilder.Prop")
+		meshes.append(_rocks(kind))
 	assert(meshes.size() == ChunkBuilder.PROP_COUNT, "Falta malha de algum tipo de Prop")
 	# Shader próprio com as rampas do Blender, e sem contorno.
 	var cactus_material := ShaderMaterial.new()
@@ -385,6 +379,10 @@ static func _merged(source_scene: PackedScene, pattern: String, height: float,
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
+
+
+static func _rocks(kind: int) -> ArrayMesh:
+	return RockGenerator.pile(kind, ROCK_HEIGHTS[kind], ROCK_BASE)
 
 
 ## Um minério numa das formas de ORE_*, com os tons da rocha e do veio.

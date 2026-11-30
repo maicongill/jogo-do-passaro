@@ -7,7 +7,7 @@ extends RefCounted
 ## um raio aproximado da base, para achar o objeto mais perto de um ponto.
 const RADIUS: PackedFloat32Array = [0.35, 0.45, 0.6, 1.6, 0.35, 0.35, 0.35, 1.8, 1.95, 1.2,
 		1.6, 1.8, 1.95, 1.2, 0.8, 1.6, 1.6, 1.6, 1.8, 1.6, 1.8,
-		0.45, 1.6]
+		0.45, 1.6, 1.0, 1.8, 1.8]
 ## Altura do cilindro do tronco nas árvores.
 const TRUNK_HEIGHT := 4.0
 

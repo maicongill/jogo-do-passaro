@@ -1,5 +1,10 @@
 # Pedras anime: o que vem em `models/pedras_anime*.glb`
 
+> **Fora do jogo.** As pedras do mundo (rocha, rochedo, grupo, pedrinhas, menir, laje e lajes
+> encostadas) agora são geradas por código em `scripts/terrain/rock_generator.gd`, no mesmo
+> estilo: faces planas, chanfro fino e AO por face na cor de vértice. Os montes ficam em `RockGenerator.PILES` e as alturas em
+> `PropMeshes.ROCK_HEIGHTS`. Estes modelos ficam só como referência.
+
 Montes do mesmo tipo de pedra estilizada. Cada pedra é o casco convexo de pontos em volta de um
 elipsoide, com as faces quase coplanares fundidas em faces grandes e um chanfro fino em todas as
 arestas. O sombreamento é facetado. Entre os montes mudam o tamanho, a quantidade de pedras e a
