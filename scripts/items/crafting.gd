@@ -7,6 +7,7 @@ extends RefCounted
 ## "station" (BuildPieces.DATA).
 const STATIONS := {
 	"workbench": "Bancada geral", "cutting_table": "Mesa de corte", "furnace": "Fornalha",
+	"anvil": "Bigorna",
 }
 
 ## Cada receita: o item que sai, quantos, o grupo na tela, os ingredientes (id -> quantidade),
@@ -57,6 +58,17 @@ const RECIPES: Array[Dictionary] = [
 			"station": "furnace"},
 	{"result": "steel_bar", "count": 1, "group": "Fornalha", "needs": {"iron_bar": 2, "coal": 1},
 			"station": "furnace"},
+	# Bigorna: o mapa marca tudo dela como custo alto (as forjas do nível 2 fazem mais barato).
+	{"result": "copper_plate", "count": 1, "group": "Bigorna", "needs": {"copper_bar": 2},
+			"station": "anvil"},
+	{"result": "iron_plate", "count": 1, "group": "Bigorna", "needs": {"iron_bar": 2},
+			"station": "anvil"},
+	{"result": "steel_plate", "count": 1, "group": "Bigorna", "needs": {"steel_bar": 2},
+			"station": "anvil"},
+	{"result": "nails", "count": 4, "group": "Bigorna", "needs": {"iron_bar": 1},
+			"station": "anvil"},
+	{"result": "iron_gear", "count": 1, "group": "Bigorna", "needs": {"iron_bar": 4},
+			"station": "anvil"},
 ]
 
 
