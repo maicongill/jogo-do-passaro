@@ -395,6 +395,41 @@ static func schema() -> Array[Dictionary]:
 			_num(g, k + "detail", "Manchas de cor no chão", 0.6, 0.0, 1.0, 0.01, v),
 			_num(g, k + "detail_size", "Tamanho das manchas (m)", biome[3], 2, 80, 1, v),
 		])
+	# Flores do campo no meio da grama (GrassField): nascem no lugar de alguns tufos, em
+	# manchas de uma espécie só. O tamanho das manchas segue a régua das clareiras.
+	g = "Vegetação e rochas/Flores"
+	list.append_array([
+		_flag(g, "flowers_on", "Flores", true, v),
+		_num(g, "flower_plains_density", "Flores por m² na planície", 1.5, 0.0, 8.0, 0.1, v),
+		_num(g, "flower_forest_density", "Flores por m² na floresta", 0.4, 0.0, 8.0, 0.1, v),
+		_num(g, "flower_patches", "Quanto do campo tem flores", 0.3, 0.0, 1.0, 0.01, v),
+		_num(g, "flower_patch_size", "Tamanho das manchas", 0.3, 0.05, 3.0, 0.05, v),
+		_num(g, "flower_scale", "Tamanho das flores", 1.0, 0.4, 2.5, 0.05, v),
+	])
+	# Peso de cada espécie no sorteio de cada bioma (GrassField.FLOWER_IDS): 0 tira a espécie
+	# do bioma, e uma em 2 sai duas vezes mais que uma em 1. Os vales da montanha usam os da
+	# floresta, como a grama. Na floresta, mais flores de sombra (dedaleira e genciana).
+	for biome: Array in [["plains", "na planície", [0.5, 0.7, 1.0, 1.0, 1.0, 0.5, 0.5]],
+			["forest", "na floresta e vales", [0.2, 0.5, 0.3, 0.6, 0.4, 1.0, 1.0]]]:
+		g = "Vegetação e rochas/Quantidade de cada flor " + biome[1]
+		var amounts: Array = biome[2]
+		var labels := ["Malva", "Tremoço", "Papoula", "Margarida", "Centáurea", "Dedaleira",
+				"Genciana"]
+		for k in labels.size():
+			list.append(_num(g, "flower_%s_amount_%s" % [biome[0], GrassField.FLOWER_IDS[k]],
+					labels[k], amounts[k], 0.0, 3.0, 0.05, v))
+	# Borboletas em volta das flores (GrassField, Butterflies): cada flor tem uma chance de
+	# ganhar uma, que voa em volta dela. Quantidade e tamanho refazem os blocos; o voo não.
+	g = "Vegetação e rochas/Borboletas"
+	list.append_array([
+		_flag(g, "butterflies_on", "Borboletas", true, v),
+		_num(g, "butterfly_per_100", "Borboletas a cada 100 flores", 1.0, 0.0, 10.0, 0.1, v),
+		_num(g, "butterfly_size", "Tamanho", 1.0, 0.5, 3.0, 0.05, v),
+		_num(g, "butterfly_radius", "Raio do voo (m)", 1.5, 0.3, 5.0, 0.1, v),
+		_num(g, "butterfly_height", "Altura do voo (m)", 0.7, 0.2, 3.0, 0.05, v),
+		_num(g, "butterfly_speed", "Velocidade do voo", 1.0, 0.2, 3.0, 0.05, v),
+		_num(g, "butterfly_flap", "Batida das asas", 14.0, 4.0, 30.0, 0.5, v),
+	])
 	g = "Vegetação e rochas/Folhas caindo"
 	list.append_array([
 		_flag(g, "leaves_on", "Folhas caindo", true, v),
