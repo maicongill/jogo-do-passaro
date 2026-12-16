@@ -15,6 +15,7 @@ const ZOOM_STEP := 1.12
 const EYE_HEIGHT := 0.7
 
 var params: TerrainParams
+## Terreno do mundo. Nulo na cena de teste do desenvolvedor, onde o chão é o plano em y = 0.
 var manager: ChunkManager
 var target: TestPlayer
 var yaw := 0.0
@@ -110,7 +111,8 @@ func _process(delta: float) -> void:
 			# direita do centro e a mira (scripts/ui/crosshair.gd) não cai em cima dele.
 			var aim := _pivot - look.x * distance * params.f("camera_shoulder")
 			var position_3d := aim + look.z * distance
-			var ground := maxf(manager.height_at(position_3d.x, position_3d.z), manager.world.sea_level)
+			var ground := 0.0 if manager == null else maxf(
+					manager.height_at(position_3d.x, position_3d.z), manager.world.sea_level)
 			position_3d.y = maxf(position_3d.y, ground + 0.8)
 			_camera.global_transform = Transform3D(Basis.IDENTITY, position_3d) \
 					.looking_at(aim, Vector3.UP)

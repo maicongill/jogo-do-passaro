@@ -13,6 +13,8 @@ const STEP_HEIGHT := 0.5
 const STEP_PROBE := 0.1
 
 var params: TerrainParams
+## Terreno do mundo. Nulo na cena de teste do desenvolvedor (dev_teste.tscn), onde o chão é
+## um plano só de física: aí o jogador começa com place_at().
 var manager: ChunkManager
 var rig: OrbitCamera
 var flying := false
@@ -30,6 +32,14 @@ func place_at_spawn() -> void:
 	global_position = _spawn + Vector3.UP * 60.0
 	velocity = Vector3.ZERO
 	_waiting_ground = true
+
+
+## Início num ponto fixo, sem terreno (manager nulo): o chão é o da física.
+func place_at(point: Vector3) -> void:
+	_spawn = point
+	global_position = point + Vector3.UP
+	velocity = Vector3.ZERO
+	_waiting_ground = false
 
 
 func teleport_to(point: Vector2) -> void:
@@ -115,23 +125,28 @@ func _fly(direction: Vector3, sprint: float) -> void:
 
 
 func _walk(direction: Vector3, sprint: float, delta: float) -> void:
-	var x := global_position.x
-	var z := global_position.z
-	# Sem colisão embaixo, espera o chunk carregar em vez de cair para sempre.
-	if not manager.ground_ready(x, z):
-		_waiting_ground = true
-		velocity = Vector3.ZERO
-		return
-	var ground := manager.height_at(x, z)
-	if _waiting_ground or global_position.y < ground - 0.5:
-		# Também cobre o caso do terreno ser regerado por cima do jogador.
-		_waiting_ground = false
-		global_position.y = ground + 1.5
-		velocity.y = 0.0
+	# Sem terreno (manager nulo) o chão é só o da física, sem chunks para esperar nem mar.
+	var sea := -INF
+	if manager != null:
+		var x := global_position.x
+		var z := global_position.z
+		# Sem colisão embaixo, espera o chunk carregar em vez de cair para sempre.
+		if not manager.ground_ready(x, z):
+			_waiting_ground = true
+			velocity = Vector3.ZERO
+			return
+		var ground := manager.height_at(x, z)
+		# Nas colunas esculpidas pode haver túnel embaixo da superfície mais alta.
+		var buried := global_position.y < ground - 0.5 and not manager.sculpt.is_sculpted(x, z)
+		if _waiting_ground or buried:
+			# Também cobre o caso do terreno ser regerado por cima do jogador.
+			_waiting_ground = false
+			global_position.y = ground + 1.5
+			velocity.y = 0.0
+		sea = manager.world.sea_level
 	var speed := params.f("walk_speed") * sprint
 	velocity.x = direction.x * speed
 	velocity.z = direction.z * speed
-	var sea := manager.world.sea_level
 	if global_position.y < sea - 0.8:
 		# Boia no mar.
 		velocity.y = move_toward(velocity.y, 3.0, params.f("gravity") * delta)

@@ -4,12 +4,38 @@ extends Control
 ## antigo. Cada um com Jogar, Renomear e Apagar (com confirmação); Novo mundo pede nome e, se
 ## quiser, a seed e o tipo de terreno (normal ou plano). Jogar põe o id em WorldSaves.current e abre a cena do jogo.
 ##
-## Uma página por vez dentro do mesmo painel (lista, novo, renomear, apagar); Esc volta para a
-## lista.
+## No pé da lista ficam os testes, cenas da sessão Terreno em chão plano em grade e sem save
+## (Esc lá dentro volta para cá): o Modo desenvolvedor (DEV_SCENE), sem nada gerado, para olhar
+## objetos de perto, e o Teste da construção (BUILD_TEST_SCENE), com a construção no criativo.
+## Protótipos abre uma página com os protótipos de visual (PROTOTYPES), cenas soltas com painel de
+## parâmetros; o Esc lá dentro também volta para cá.
+##
+## Uma página por vez dentro do mesmo painel (lista, novo, renomear, apagar, protótipos); Esc volta
+## para a lista.
 
 const GAME_SCENE := "res://terrain_demo.tscn"
+const DEV_SCENE := "res://dev_teste.tscn"
+const BUILD_TEST_SCENE := "res://dev_construcao.tscn"
+## Texto embaixo da lista; passar o mouse num botão de teste troca pela explicação dele.
+const TESTS_HINT := "Testes fora dos mundos. Nada é salvo."
+## Nome, descrição e cena de cada protótipo, na ordem da página.
+const PROTOTYPES := [
+	["Nuvens: malha 3D",
+		"Só nuvens de malha 3D, sem a camada plana.",
+		"res://prototipos/nuvens/painel_malha.tscn"],
+	["Nuvens: camada + cartões",
+		"A camada de nuvens de hoje com cartões pintados por cima.",
+		"res://prototipos/nuvens/painel_camada_cartoes.tscn"],
+	["Nuvens: híbrido",
+		"Camada no alto e nuvens pintadas no horizonte.",
+		"res://prototipos/nuvens/painel_hibrido.tscn"],
+	["Nuvens: volume",
+		"Nuvens com espessura, desenhadas por raymarch.",
+		"res://prototipos/nuvens/painel_volume.tscn"],
+]
 const PANEL_WIDTH := 660.0
-const LIST_HEIGHT := 320.0
+## Menor que o resto do painel deixa: sobra a linha da explicação dos testes.
+const LIST_HEIGHT := 288.0
 ## Altura fixa do painel: trocar de página (lista, novo, apagar) não move o título.
 const PANEL_HEIGHT := 470.0
 const SKY_TOP := Color(0.28, 0.56, 0.86)
@@ -38,6 +64,7 @@ var _form_error := Label.new()
 var _form_confirm := Button.new()
 var _delete_page := VBoxContainer.new()
 var _delete_text := Label.new()
+var _prototypes_page := VBoxContainer.new()
 ## Mundo da página de renomear ou apagar ("" na de novo mundo).
 var _target := ""
 
@@ -99,6 +126,7 @@ func _build() -> void:
 	_build_list_page(pages)
 	_build_form_page(pages)
 	_build_delete_page(pages)
+	_build_prototypes_page(pages)
 
 
 func _build_list_page(parent: Control) -> void:
@@ -119,8 +147,26 @@ func _build_list_page(parent: Control) -> void:
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list.add_theme_constant_override("separation", 8)
 	scroll.add_child(_list)
+	var tests_hint := Label.new()
+	tests_hint.text = TESTS_HINT
+	tests_hint.add_theme_color_override("font_color", UiStyle.TEXT_DIM)
+	tests_hint.add_theme_font_size_override("font_size", UiStyle.FONT_SIZE - 3)
+	_list_page.add_child(tests_hint)
 	var footer := HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 8)
 	_list_page.add_child(footer)
+	for test: Array in [
+			["Modo desenvolvedor", _open_dev,
+				"Modo desenvolvedor: sem vegetação nem nada gerado, para olhar objetos de perto."],
+			["Teste da construção", _open_build_test,
+				"Teste da construção: martelo, peças e modo criativo, com degraus e uma rampa."],
+			["Protótipos", _show_page.bind(_prototypes_page),
+				"Protótipos: testes de visual, como as nuvens, com parâmetros para mexer."]]:
+		var button := _button(test[0], test[1], false)
+		var explanation: String = test[2]
+		button.mouse_entered.connect(func() -> void: tests_hint.text = explanation)
+		button.mouse_exited.connect(func() -> void: tests_hint.text = TESTS_HINT)
+		footer.add_child(button)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(spacer)
@@ -218,8 +264,46 @@ func _build_delete_page(parent: Control) -> void:
 	buttons.add_child(confirm)
 
 
+func _build_prototypes_page(parent: Control) -> void:
+	_prototypes_page.add_theme_constant_override("separation", 12)
+	_prototypes_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(_prototypes_page)
+	var title := Label.new()
+	title.text = "Protótipos"
+	title.add_theme_font_size_override("font_size", 26)
+	_prototypes_page.add_child(title)
+	var hint := Label.new()
+	hint.text = "Testes de visual soltos do jogo, com um painel de parâmetros. Nada é salvo; " \
+			+ "Esc lá dentro volta para cá."
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_color_override("font_color", UiStyle.TEXT_DIM)
+	_prototypes_page.add_child(hint)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_prototypes_page.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 8)
+	scroll.add_child(list)
+	for prototype: Array in PROTOTYPES:
+		assert(ResourceLoader.exists(prototype[2]), "Protótipo sem cena: %s" % prototype[2])
+		var open := _open_scene.bind(prototype[2], prototype[0], "Abrindo o protótipo…")
+		var card := _card(open)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		card.add_child(row)
+		row.add_child(_card_texts(prototype[0], prototype[1]))
+		row.add_child(_button("Abrir", open, true))
+		list.add_child(card)
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_END
+	_prototypes_page.add_child(buttons)
+	buttons.add_child(_button("Voltar", _show_list, false))
+
+
 func _show_page(page: Control) -> void:
-	for other: Control in [_list_page, _form_page, _delete_page]:
+	for other: Control in [_list_page, _form_page, _delete_page, _prototypes_page]:
 		other.visible = other == page
 
 
@@ -305,15 +389,43 @@ func _confirm_form() -> void:
 ## até o mundo ficar pronto.
 func _play(id: String) -> void:
 	WorldSaves.current = id
+	_open_scene(GAME_SCENE, WorldSaves.info(id).name, "Abrindo o mundo…")
+
+
+func _open_dev() -> void:
+	_open_scene(DEV_SCENE, "Modo desenvolvedor", "Abrindo o chão de teste…")
+
+
+func _open_build_test() -> void:
+	_open_scene(BUILD_TEST_SCENE, "Teste da construção", "Abrindo o chão de teste…")
+
+
+func _open_scene(path: String, heading: String, stage: String) -> void:
 	var loading := LoadingScreen.new()
-	loading.show_world(WorldSaves.info(id).name, "Abrindo o mundo…")
+	loading.show_world(heading, stage)
 	add_child(loading)
 	await RenderingServer.frame_post_draw
-	var error := get_tree().change_scene_to_file(GAME_SCENE)
-	assert(error == OK, "Não abriu %s (erro %d)" % [GAME_SCENE, error])
+	var error := get_tree().change_scene_to_file(path)
+	assert(error == OK, "Não abriu %s (erro %d)" % [path, error])
 
 
 func _world_card(info: Dictionary) -> Control:
+	var card := _card(_play.bind(info.id))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	card.add_child(row)
+	row.add_child(_card_texts(info.name,
+			"Jogado %s  ·  %s" % [_when(info.played), _world_traits(info)]))
+	row.add_child(_button("Renomear", _show_rename.bind(info), false))
+	var delete := _button("Apagar", _show_delete.bind(info), false)
+	delete.add_theme_stylebox_override("hover", UiStyle.box(UiStyle.DANGER, 8))
+	row.add_child(delete)
+	row.add_child(_button("Jogar", _play.bind(info.id), true))
+	return card
+
+
+## Cartão das listas, que clareia sob o mouse; clique duplo nele faz a ação principal.
+func _card(double_click: Callable) -> PanelContainer:
 	var card := PanelContainer.new()
 	var normal := UiStyle.box(Color(0.15, 0.18, 0.22), 8)
 	normal.set_content_margin_all(12)
@@ -324,34 +436,29 @@ func _world_card(info: Dictionary) -> Control:
 	card.mouse_exited.connect(func() -> void:
 		if not card.get_global_rect().has_point(card.get_global_mouse_position()):
 			card.add_theme_stylebox_override("panel", normal))
-	# Clique duplo no cartão também joga.
 	card.gui_input.connect(func(event: InputEvent) -> void:
 		var button := event as InputEventMouseButton
 		if button != null and button.double_click and button.button_index == MOUSE_BUTTON_LEFT:
-			_play(info.id))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	card.add_child(row)
+			double_click.call())
+	return card
+
+
+## Nome em cima e uma linha apagada embaixo, ocupando o resto da linha do cartão.
+func _card_texts(heading: String, details_text: String) -> Control:
 	var texts := VBoxContainer.new()
 	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	texts.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(texts)
 	var name_label := Label.new()
-	name_label.text = info.name
+	name_label.text = heading
 	name_label.clip_text = true
 	name_label.add_theme_font_size_override("font_size", 19)
 	texts.add_child(name_label)
 	var details := Label.new()
-	details.text = "Jogado %s  ·  %s" % [_when(info.played), _world_traits(info)]
+	details.text = details_text
 	details.add_theme_color_override("font_color", UiStyle.TEXT_DIM)
 	details.add_theme_font_size_override("font_size", UiStyle.FONT_SIZE - 2)
 	texts.add_child(details)
-	row.add_child(_button("Renomear", _show_rename.bind(info), false))
-	var delete := _button("Apagar", _show_delete.bind(info), false)
-	delete.add_theme_stylebox_override("hover", UiStyle.box(UiStyle.DANGER, 8))
-	row.add_child(delete)
-	row.add_child(_button("Jogar", _play.bind(info.id), true))
-	return card
+	return texts
 
 
 func _empty_state() -> Control:
