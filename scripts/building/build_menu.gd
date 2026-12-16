@@ -6,12 +6,13 @@ extends CanvasLayer
 
 signal toggled(open: bool)
 
-const CARD_SIZE := Vector2(116, 164)
+const CARD_SIZE := Vector2(106, 164)
 const THUMB_SIZE := 84.0
 const COST_ICON := 20.0
 const LACKING := Color(1.0, 0.45, 0.4)
-## Os grupos de BuildPieces.GROUPS em cada linha do menu.
-const ROWS := [["Base", "Aberturas"], ["Telhado e escada", "Meias peças", "Estações e móveis"]]
+## Os grupos de BuildPieces.GROUPS em cada linha do menu: em cima a estrutura, embaixo o que
+## entra nela (aberturas, estações e móveis).
+const ROWS := [["Base", "Telhado e escada"], ["Aberturas", "Estações e móveis"]]
 
 var builder: Builder
 var inventory: Inventory
@@ -129,7 +130,7 @@ func _build() -> void:
 	var rows := VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 14)
 	column.add_child(rows)
-	# Duas linhas (oito e sete cartões), para caber numa tela de 1152.
+	# Duas linhas (sete e nove cartões), para caber numa tela de 1152.
 	for row_groups: Array in ROWS:
 		var groups := HBoxContainer.new()
 		groups.add_theme_constant_override("separation", 28)
@@ -162,7 +163,7 @@ func _make_group(group: String) -> Control:
 	heading.add_theme_color_override("font_color", UiStyle.ACCENT)
 	box.add_child(heading)
 	var cards := HBoxContainer.new()
-	cards.add_theme_constant_override("separation", 10)
+	cards.add_theme_constant_override("separation", 8)
 	box.add_child(cards)
 	for id: String in BuildPieces.DATA:
 		if BuildPieces.info(id).group == group:
@@ -228,13 +229,13 @@ func _make_card(id: String) -> Button:
 ## Custo centrado no cartão: ícone e quantidade de cada item, em vermelho se falta.
 func _draw_cost(control: Control, id: String) -> void:
 	var font := ThemeDB.fallback_font
-	if Crafting.creative:
+	var price := BuildPieces.cost(id, builder.material)
+	if Crafting.creative or price.is_empty():
 		var free := "Grátis"
 		var width := font.get_string_size(free, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 		control.draw_string(font, Vector2((control.size.x - width) * 0.5, 15), free,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UiStyle.TEXT_DIM)
 		return
-	var price := BuildPieces.cost(id, builder.material)
 	var entries: Array = []
 	var total := 0.0
 	for item: String in price:
@@ -274,5 +275,14 @@ func _update_info() -> void:
 		for item: String in price:
 			parts.append("%d %s (tem %d)" % [price[item], Items.info(item).name,
 					inventory.count_of(item)])
-		cost_text = "Custa " + ", ".join(parts) + "."
+		cost_text = "Custa " + ", ".join(parts) + "." if not price.is_empty() \
+				else "Não gasta material."
+		if BuildPieces.is_sized(id):
+			var item: String = price.keys()[0]
+			var per_meter: bool = BuildPieces.info(id).has("per_m")
+			var rate: float = BuildPieces.info(id).per_m if per_meter else BuildPieces.info(id).per_m2
+			cost_text = "Custa 1 %s a cada %s %s (tem %d). Uma de %s custa %d." % [
+					Items.info(item).name, String.num(snappedf(1.0 / rate, 0.01)).replace(".", ","),
+					"m" if per_meter else "m²", inventory.count_of(item),
+					BuildPieces.size_text(id, {}), price[item]]
 	_info_text.text = "%s\n%s" % [BuildPieces.info(id).description, cost_text]

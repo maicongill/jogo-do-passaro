@@ -43,14 +43,31 @@ func setup(target_builder: Builder, target_inventory: Inventory,
 
 ## As teclas mostradas são as atuais, que o jogador pode trocar no menu de pausa.
 func refresh_keys() -> void:
+	if BuildPieces.info(builder.piece).has("opening"):
+		_keys.text = "%s  grade      %s  peças\n%s  fechar o vão mirado" % [
+				GameSettings.key_name("build_grid"), GameSettings.key_name("build_menu"),
+				GameSettings.key_name("build_remove")]
+		return
+	if BuildPieces.is_sized(builder.piece):
+		# Esticada com o mouse: o giro só vira a grade de uma construção nova (no telhado, vira o
+		# lado que sobe; no piso, o sentido das tábuas).
+		var turning := "girar a grade"
+		if BuildPieces.sized_kind(builder.piece) == "roof":
+			turning = "virar o telhado"
+		elif builder.piece == "floor":
+			turning = "girar as tábuas"
+		_keys.text = "%s  %s      %s  grade      %s  peças" % [GameSettings.key_name("build_rotate"),
+				turning, GameSettings.key_name("build_grid"), GameSettings.key_name("build_menu")]
+		_keys.text += "\nBotão direito  voltar um passo"
+		if builder.piece == "stairs":
+			_keys.text += "\n%s %s  mais ou menos degraus" % [GameSettings.key_name("build_more"),
+					GameSettings.key_name("build_less")]
+		if builder.can_tilt():
+			_keys.text += "\n%s  %s" % [GameSettings.key_name("build_tilt"),
+					"deitar (viga)" if builder.is_upright() else "levantar (pilar)"]
+		return
 	_keys.text = "%s  girar      %s  grade      %s  peças" % [GameSettings.key_name("build_rotate"),
 			GameSettings.key_name("build_grid"), GameSettings.key_name("build_menu")]
-	if builder.can_lift():
-		_keys.text += "\n%s %s  altura" % [GameSettings.key_name("build_raise"),
-				GameSettings.key_name("build_lower")]
-	if builder.can_tilt():
-		_keys.text += "      %s  %s" % [GameSettings.key_name("build_tilt"),
-				"deitar" if builder.is_upright() else "levantar"]
 
 
 func _build() -> void:
@@ -120,11 +137,16 @@ func _refresh() -> void:
 	_thumb.texture = thumbnails.texture(builder.piece, builder.material)
 	_name.text = BuildPieces.display_name(builder.piece, builder.material)
 	_mode.text = "Grade ligada" if builder.grid else "Grade desligada (livre)"
+	if BuildPieces.is_sized(builder.piece):
+		var step := String.num(Builder.GRID_STEP).trim_suffix(".0")
+		_mode.text = "Grade ligada (%s m) · estique com o mouse" % step if builder.grid \
+				else "Grade desligada · tamanho livre"
+	if BuildPieces.info(builder.piece).has("opening"):
+		var step := String.num(Builder.HEIGHT_STEP).replace(".", ",")
+		_mode.text = "Grade ligada (%s m) · mire numa parede" % step if builder.grid \
+				else "Grade desligada · lugar livre"
 	if builder.can_tilt():
 		_mode.text += " · em pé" if builder.is_upright() else " · deitado"
-	if builder.can_lift():
-		_mode.text += "\nAltura: %s m %s" % [String.num(builder.lift, 2).replace(".", ","),
-				"acima da base" if builder.can_tilt() else "acima do chão"]
 	refresh_keys()
 	_cost.queue_redraw()
 
@@ -160,14 +182,17 @@ func _process(_delta: float) -> void:
 	_cost.queue_redraw()
 	var reason: String = builder.target.get("reason", "")
 	if reason == "":
-		_status.text = "%s  colocar" % GameSettings.key_name("attack")
+		_status.text = "%s  %s" % [GameSettings.key_name("attack"), builder.action_text()]
 		_status.add_theme_color_override("font_color", OK)
 	else:
 		_status.text = reason
 		_status.add_theme_color_override("font_color", BAD)
 	var aimed := builder.aimed_piece
-	_remove.visible = aimed != null
-	if aimed != null:
+	_remove.visible = aimed != null or builder.target.has("closing")
+	if builder.target.has("closing"):
+		_remove.text = "%s  fechar o vão" % GameSettings.key_name("build_remove")
+		_remove.add_theme_color_override("font_color", UiStyle.TEXT_DIM)
+	elif aimed != null:
 		var blocker := builder.remove_blocker(aimed)
 		_remove.text = blocker if blocker != "" else "%s  desmontar %s" % [
 				GameSettings.key_name("build_remove"),
@@ -182,7 +207,11 @@ func _draw_cost() -> void:
 		_cost.draw_string(font, Vector2(0, 16), "Grátis no modo criativo", HORIZONTAL_ALIGNMENT_LEFT,
 				-1, 14, UiStyle.TEXT_DIM)
 		return
-	var price := BuildPieces.cost(builder.piece, builder.material)
+	var price := BuildPieces.cost(builder.piece, builder.material, builder.target.get("form", {}))
+	if price.is_empty():
+		_cost.draw_string(font, Vector2(0, 16), "Não gasta material", HORIZONTAL_ALIGNMENT_LEFT,
+				-1, 14, UiStyle.TEXT_DIM)
+		return
 	var x := 0.0
 	for item: String in price:
 		var have := inventory.count_of(item)

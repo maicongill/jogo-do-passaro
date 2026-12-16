@@ -22,13 +22,25 @@ const THICK := 0.2 * SCALE.z
 ## Camada de física só das peças (a 5), além da 1 do terreno, para o jogador pisar nelas.
 const PIECE_LAYER := 16
 
+## Medidas da parede de tamanho livre, em metros: mínimo e máximo do comprimento e da altura, e
+## quanto o enchimento fica para dentro da moldura em cada face (a moldura fica rente às faces).
+const SIZED_MIN := 0.5
+const SIZED_MAX_LENGTH := 12.0
+const SIZED_MAX_HEIGHT := 8.0
+const PANEL_INSET := 0.05
+## Placas de tamanho livre: a grossura do piso, quanto a fundação entra no chão abaixo da altura
+## dela (para cobrir o desnível do terreno) e a altura padrão da fundação, em metros.
+const FLOOR_THICK := 0.32
+const BURY := 1.0
+const FOUNDATION_HEIGHT := 1.0
+## Telhado de tamanho livre: quanto ele passa da borda do retângulo esticado (o beiral, para
+## cobrir as paredes), a grossura da placa e a altura padrão, em metros.
+const OVERHANG := 0.3
+const ROOF_THICK := 0.2
+const ROOF_HEIGHT := LEVEL
+
 ## Quanto o baú cresce sobre o desenho dele (o usuário pediu maior).
 const CHEST_SCALE := 1.35
-## Medidas de desenho (multiplicadas por SCALE no fim).
-const D_CELL := 2.5
-const D_HEIGHT := 2.5
-const D_LEVEL := 1.25
-const D_THICK := 0.2
 ## Vão da porta: meia largura e altura (2 m x 3,2 m: folga para a cápsula de 0,9 m passar sem
 ## raspar e para a câmera em primeira pessoa, a uns 2,9 m do chão, não entrar no batente).
 const DOOR_HALF := 0.5
@@ -39,14 +51,22 @@ const WINDOW_BOTTOM := 0.8
 const WINDOW_TOP := 1.85
 ## Dobradiça da porta, no espaço da parede com vão de porta, em metros.
 const DOOR_HINGE := Vector3(-DOOR_HALF * SCALE.x, 0.0, 0.0)
+## Vãos abertos na parede: a folga mínima entre dois vãos e entre o vão e a coluna da ponta, e a
+## largura do batente em volta dele, em metros.
+const OPENING_GAP := 0.4
+const OPENING_TRIM := 0.16
 
-const GROUPS: Array[String] = ["Base", "Aberturas", "Telhado e escada", "Meias peças",
-		"Estações e móveis"]
-## Escada: a altura vai de RISE_MIN a RISE_MAX (45°, o máximo que o jogador sobe), e cada
-## degrau tem mais ou menos STEP_HEIGHT.
+const GROUPS: Array[String] = ["Base", "Aberturas", "Telhado e escada", "Estações e móveis"]
+## Escada: a altura mínima, a largura e mais ou menos a altura de cada degrau, em metros. A
+## altura vai até o comprimento (45°, o máximo que o jogador sobe).
 const RISE_MIN := 0.5
-const RISE_MAX := CELL
+const STAIRS_WIDTH := 2.0
 const STEP_HEIGHT := 0.3
+## Largura mínima e máxima da escada e quantos degraus ela pode ter.
+const STAIRS_WIDTH_MIN := 1.0
+const STAIRS_WIDTH_MAX := 8.0
+const STEPS_MIN := 2
+const STEPS_MAX := 40
 const MATERIALS := {
 	"wood": {"name": "Madeira", "adjective": "de madeira", "item": "plank"},
 	"stone": {"name": "Pedra", "adjective": "de pedra", "item": "stone_block"},
@@ -65,56 +85,81 @@ const TONES := {
 ## "station" é a estação de craft da peça (Crafting.STATIONS); "chest" ganha um Inventory próprio.
 ## "footprint" é o tamanho no chão (x ao longo da peça, z na espessura); uma medida pequena
 ## (parede, pilar) encaixa na linha da grade em vez do meio da célula.
-## "opening" marca a parede com vão; "insert" é a peça que entra num vão desse tipo. "lift" deixa
-## escolher a altura (Builder.lift) até esse máximo, em metros. "tilts" (o pilar) fica em pé ou
-## deitado, começa como "upright" diz, encosta na face das paredes e tem a grossura "thick" (em
-## unidades de desenho).
+## "opening" é a ferramenta que abre um vão desse tipo numa parede pronta, onde o jogador mirar; o
+## formato da parede guarda os vãos ("openings", cada um {"kind", "x" do meio, "y" do pé}).
+## "insert" é a peça que entra num vão desse tipo.
+## "tilts" (o pilar) fica em pé ou deitado, começa como "upright" diz e tem a grossura "thick"
+## (em unidades de desenho).
 ##
-## O formato ("form") muda a forma de algumas peças: {"upright": bool} levanta ou deita o pilar, e {"rise": metros} é a altura da escada. Sem formato, cada peça tem a forma padrão.
+## "sized" é a peça de tamanho livre, esticada com o mouse (Builder): "wall" é uma linha com
+## altura, o formato {"length", "height"}; "slab" é um retângulo no chão (piso e fundação), o
+## formato {"length" no X, "width" no Z} e, na fundação ("raise", a altura máxima), "height", o
+## quanto o topo fica acima do ponto mirado. "roof" é o telhado (piso no chão do retângulo, como a placa), o formato
+## {"length" ao longo do beiral (X), "width" na subida (Z), "height" da subida}; "ridge" sobe dos
+## dois lados até a cumeeira no meio. "post" é o pilar, o formato {"length", "upright"}
+## (em pé, o comprimento é a altura). "stairs" é a escada, o formato {"length" no chão, "height"
+## da subida, "width" opcional}, subindo ao longo do +Z. O custo é "per_m2" itens do material por
+## metro quadrado (da face da parede, do chão da placa, da rampa da escada) ou "per_m" por metro
+## (do pilar). Sem formato, cada peça tem a forma padrão.
 const DATA := {
 	"foundation": {"name": "Fundação",
-			"description": "Base maciça que nivela a construção no terreno. A primeira pode subir "
-					+ "acima do chão.",
-			"group": "Base", "cost": 6, "footprint": Vector2(CELL, CELL), "lift": 2.0},
+			"description": "Base maciça do tamanho que você esticar: clique num canto, estique até "
+					+ "o canto oposto, clique, suba a altura acima do chão e clique de novo.",
+			"group": "Base", "per_m2": 0.24, "sized": "slab", "raise": 2.0,
+			"footprint": Vector2(CELL, CELL)},
 	"floor": {"name": "Piso",
-			"description": "Piso de uma célula. Vai no meio da célula, no chão ou no alto das paredes.",
-			"group": "Base", "cost": 3, "footprint": Vector2(CELL, CELL)},
+			"description": "Piso do tamanho que você esticar: clique num canto e no canto oposto. "
+					+ "Vai no chão ou no alto das paredes.",
+			"group": "Base", "per_m2": 0.12, "sized": "slab", "footprint": Vector2(CELL, CELL)},
 	"wall": {"name": "Parede",
-			"description": "Parede inteira. Encaixa nas linhas da grade, na borda do piso.",
-			"group": "Base", "cost": 4, "footprint": Vector2(CELL, 0.0)},
+			"description": "Parede do tamanho que você esticar: clique no começo, estique o "
+					+ "comprimento, clique, suba a altura e clique de novo. As pontas encaixam "
+					+ "nas de outras paredes.",
+			"group": "Base", "per_m2": 0.2, "sized": "wall", "footprint": Vector2(CELL, 0.0)},
 	"pillar": {"name": "Pilar",
-			"description": "Coluna em pé nas quinas da grade ou deitada nas linhas. Também vai na "
+			"description": "Coluna ou viga do tamanho que você esticar. Em pé: clique e suba ou "
+					+ "desça a altura (embaixo de um piso, desce até o chão). Deitada: clique numa "
+					+ "ponta e estique até a outra. Vai no chão, em cima e embaixo das peças e na "
 					+ "face das paredes.",
-			"group": "Base", "cost": 2, "footprint": Vector2(CELL, 0.0), "tilts": true,
-			"upright": true, "thick": 0.3, "lift": WALL_HEIGHT},
-	"wall_door": {"name": "Parede com vão de porta",
-			"description": "Parede com um vão. Pode ficar aberto ou receber uma porta.",
-			"group": "Aberturas", "cost": 3, "footprint": Vector2(CELL, 0.0), "opening": "door"},
-	"wall_window": {"name": "Parede com vão de janela",
-			"description": "Parede com um vão no alto. Pode ficar aberto ou receber uma janela.",
-			"group": "Aberturas", "cost": 3, "footprint": Vector2(CELL, 0.0), "opening": "window"},
+			"group": "Base", "per_m": 0.5, "sized": "post", "tilts": true, "upright": true,
+			"thick": 0.3},
+	"wall_door": {"name": "Vão de porta",
+			"description": "Abre um vão de porta numa parede pronta: mire na parede, escolha o "
+					+ "lugar e clique. Depois pode receber uma porta.",
+			"group": "Aberturas", "items": {}, "material": "wood", "opening": "door"},
+	"wall_window": {"name": "Vão de janela",
+			"description": "Abre um vão de janela numa parede pronta: mire na parede, escolha o "
+					+ "lugar e a altura e clique. Depois pode receber uma janela.",
+			"group": "Aberturas", "items": {}, "material": "wood", "opening": "window"},
 	"door": {"name": "Porta",
-			"description": "Entra no vão de porta. Sem o martelo, clique nela para abrir e fechar.",
+			"description": "Entra num vão de porta. Sem o martelo, clique nela para abrir e fechar.",
 			"group": "Aberturas", "insert": "door", "items": {"plank": 4, "stick": 2},
 			"material": "wood"},
-	"window": {"name": "Janela", "description": "Grade com folhas que entra no vão de janela.",
+	"window": {"name": "Janela", "description": "Grade com folhas que entra num vão de janela.",
 			"group": "Aberturas", "insert": "window", "items": {"plank": 2, "stick": 2},
 			"material": "wood"},
 	"roof": {"name": "Telhado",
-			"description": "Uma água do telhado: sobe meia parede ao longo da célula.",
-			"group": "Telhado e escada", "cost": 4, "footprint": Vector2(CELL, CELL)},
+			"description": "Uma água do tamanho que você esticar: clique num canto, estique até o "
+					+ "canto oposto, clique, suba a altura e clique de novo. Sobe para longe de "
+					+ "você; T vira o lado que sobe. Os cantos encaixam nas quinas do topo das "
+					+ "paredes.",
+			"group": "Telhado e escada", "per_m2": 0.15, "sized": "roof"},
 	"roof_ridge": {"name": "Cumeeira",
-			"description": "Topo do telhado, com as duas águas. Fecha o encontro dos telhados.",
-			"group": "Telhado e escada", "cost": 4, "footprint": Vector2(CELL, CELL)},
+			"description": "Telhado de duas águas do tamanho que você esticar, com a cumeeira no "
+					+ "meio: clique num canto, no canto oposto e suba a altura. T vira a direção "
+					+ "da cumeeira.",
+			"group": "Telhado e escada", "per_m2": 0.15, "sized": "roof", "ridge": true},
+	"gable": {"name": "Oitão",
+			"description": "Parede em triângulo para fechar embaixo da cumeeira: clique numa "
+					+ "ponta, estique o comprimento, clique, suba a altura do meio e clique de novo. "
+					+ "As pontas encaixam nas do topo das paredes.",
+			"group": "Telhado e escada", "per_m2": 0.2, "sized": "wall"},
 	"stairs": {"name": "Escada",
-			"description": "Sobe ao longo da célula até o topo da peça à frente (ou uma parede).",
-			"group": "Telhado e escada", "cost": 5, "footprint": Vector2(CELL, CELL)},
-	"half_wall": {"name": "Meia parede",
-			"description": "Parede da metade da altura: muretas, parapeitos e apoio do telhado.",
-			"group": "Meias peças", "cost": 2, "footprint": Vector2(CELL, 0.0)},
-	"half_floor": {"name": "Meio piso",
-			"description": "Metade de uma célula de piso, para sacadas e detalhes.",
-			"group": "Meias peças", "cost": 2, "footprint": Vector2(CELL, CELL * 0.5)},
+			"description": "Escada do tamanho que você esticar: clique no pé, estique até onde ela "
+					+ "chega, clique, suba a altura e clique de novo; acerta sozinha o topo da peça "
+					+ "à frente. Ou clique na borda de uma fundação ou piso e mire no chão: ela "
+					+ "desce até lá.",
+			"group": "Telhado e escada", "per_m2": 0.25, "sized": "stairs"},
 	"workbench": {"name": "Bancada geral",
 			"description": "Estação de trabalho: perto dela, o craft faz as ferramentas e peças "
 					+ "básicas.",
@@ -132,6 +177,12 @@ const DATA := {
 					+ "aço.",
 			"group": "Estações e móveis", "items": {"stone": 12, "clay": 6}, "material": "stone",
 			"footprint": Vector2(CELL, CELL * 0.5), "station": "furnace"},
+	"anvil": {"name": "Bigorna",
+			"description": "Estação de ferraria: perto dela, o craft bate chapas, pregos e "
+					+ "engrenagens de ferro.",
+			"group": "Estações e móveis", "items": {"iron_bar": 5, "stone": 10, "wood_gear": 2},
+			"material": "stone", "footprint": Vector2(CELL * 0.5, CELL * 0.25),
+			"station": "anvil"},
 	"chest": {"name": "Baú",
 			"description": "Guarda até %d pilhas de itens. Sem o martelo, clique nele para abrir."
 					% Inventory.CHEST_SIZE,
@@ -157,8 +208,127 @@ static func info(id: String) -> Dictionary:
 	return DATA[id]
 
 
+## Peça de tamanho livre, esticada com o mouse.
+static func is_sized(id: String) -> bool:
+	return info(id).has("sized")
+
+
+## "wall" ou "slab", ou "" na peça de tamanho fixo.
+static func sized_kind(id: String) -> String:
+	return info(id).get("sized", "")
+
+
+## Comprimento, largura e altura da peça de tamanho livre. Sem formato, os de uma parede inteira,
+## de uma célula de piso e da fundação padrão; a altura do piso é a grossura dele.
+static func sized_length(form: Dictionary) -> float:
+	return form.get("length", CELL)
+
+
+static func sized_width(form: Dictionary) -> float:
+	return form.get("width", CELL)
+
+
+static func sized_height(id: String, form: Dictionary) -> float:
+	match id:
+		"wall", "stairs":
+			return form.get("height", WALL_HEIGHT)
+		"roof", "roof_ridge", "gable":
+			return form.get("height", ROOF_HEIGHT)
+		"foundation":
+			return form.get("height", FOUNDATION_HEIGHT)
+	return FLOOR_THICK
+
+
+## Largura da escada.
+static func stairs_width(form: Dictionary) -> float:
+	return form.get("width", STAIRS_WIDTH)
+
+
+## Quantos degraus a escada tem: os escolhidos ("steps" no formato) ou um a cada STEP_HEIGHT da
+## altura.
+static func stairs_steps(form: Dictionary) -> int:
+	if form.has("steps"):
+		return form.steps
+	return clampi(roundi(sized_height("stairs", form) / STEP_HEIGHT), STEPS_MIN, STEPS_MAX)
+
+
+## A fundação escolhe a altura; o piso tem a grossura fixa.
+static func raises(id: String) -> bool:
+	return info(id).has("raise")
+
+
+## Tamanho no chão de uma base (fundação ou piso): x no comprimento, y na largura.
+static func base_footprint(id: String, form: Dictionary) -> Vector2:
+	if sized_kind(id) == "slab":
+		return Vector2(sized_length(form), sized_width(form))
+	return info(id).footprint
+
+
+## As medidas da peça de tamanho livre, para o jogador: "3,5 × 4 m".
+static func size_text(id: String, form: Dictionary) -> String:
+	var length := _meters(sized_length(form))
+	match sized_kind(id):
+		"wall":
+			return "%s × %s m" % [length, _meters(sized_height(id, form))]
+		"post":
+			return "%s m" % length
+		"stairs":
+			return "%s m, %s m de altura, %s m de largura\n%d degraus" % [length,
+					_meters(sized_height(id, form)), _meters(stairs_width(form)), stairs_steps(form)]
+		"roof":
+			return "%s × %s m, %s m de altura" % [length, _meters(sized_width(form)),
+					_meters(sized_height(id, form))]
+	var text := "%s × %s m" % [length, _meters(sized_width(form))]
+	if raises(id):
+		text += ", %s m de altura" % _meters(sized_height(id, form))
+	return text
+
+
+static func _meters(value: float) -> String:
+	return String.num(snappedf(value, 0.01)).trim_suffix(".0").replace(".", ",")
+
+
 static func is_insert(id: String) -> bool:
 	return info(id).has("insert")
+
+
+## Os vãos abertos na parede, pelo formato dela.
+static func openings(form: Dictionary) -> Array:
+	return form.get("openings", [])
+
+
+## Largura e altura do vão de porta ou de janela, em metros.
+static func opening_size(kind: String) -> Vector2:
+	if kind == "door":
+		return Vector2(DOOR_HALF * 2.0 * SCALE.x, DOOR_TOP * SCALE.y)
+	return Vector2(WINDOW_HALF * 2.0 * SCALE.x, (WINDOW_TOP - WINDOW_BOTTOM) * SCALE.y)
+
+
+## A altura do pé do vão em que a porta e a janela foram desenhadas (a porta no chão).
+static func opening_bottom(kind: String) -> float:
+	return 0.0 if kind == "door" else WINDOW_BOTTOM * SCALE.y
+
+
+## O retângulo do vão na face da parede: x ao longo dela, y para cima.
+static func opening_rect(opening: Dictionary) -> Rect2:
+	var size := opening_size(opening.kind)
+	return Rect2(opening.x - size.x * 0.5, opening.y, size.x, size.y)
+
+
+## Altura das vigas de cima e de baixo da parede.
+static func wall_beam(height: float) -> float:
+	return minf(0.32, height * 0.25)
+
+
+## O fantasma do vão: uma caixa do tamanho dele, um pouco mais grossa que a parede para aparecer
+## nas duas faces, com a origem no meio do pé.
+static func opening_ghost(kind: String) -> ArrayMesh:
+	var key := "ghost/%s" % kind
+	if not _meshes.has(key):
+		var size := opening_size(kind)
+		_meshes[key] = _build_mesh([_box(Vector3(size.x, size.y, THICK + 0.1),
+				Vector3(0, size.y * 0.5, 0), "main")], TONES.wood)
+	return _meshes[key]
 
 
 ## O material da peça: o próprio (porta, janela, estações) ou o escolhido no menu.
@@ -184,18 +354,39 @@ static func display_name(id: String, material: String) -> String:
 	return "%s %s" % [piece.name, MATERIALS[material].adjective]
 
 
-## Itens gastos ao colocar: id do item -> quantidade.
-static func cost(id: String, material: String) -> Dictionary:
+## Itens gastos ao colocar: id do item -> quantidade. Na peça de tamanho livre, pela área do
+## formato (pelo menos 1).
+static func cost(id: String, material: String, form := {}) -> Dictionary:
 	var piece := info(id)
 	if piece.has("items"):
 		return piece.items
+	if piece.has("per_m"):
+		return {MATERIALS[material].item: maxi(1, ceili(sized_length(form) * piece.per_m - 0.001))}
+	if piece.has("per_m2"):
+		var area := sized_length(form) * sized_width(form)
+		match sized_kind(id):
+			"wall":
+				# O oitão é um triângulo: metade do retângulo.
+				area = sized_length(form) * sized_height(id, form) * (0.5 if id == "gable" else 1.0)
+			"stairs":
+				area = Vector2(sized_length(form), sized_height(id, form)).length() \
+						* stairs_width(form)
+			"roof":
+				# A área inclinada: na cumeeira, duas águas de meia largura.
+				var run := sized_width(form) * (0.5 if info(id).has("ridge") else 1.0)
+				var slope := Vector2(run, sized_height(id, form)).length()
+				area = sized_length(form) * slope * (2.0 if info(id).has("ridge") else 1.0)
+		return {MATERIALS[material].item: maxi(1, ceili(area * piece.per_m2 - 0.001))}
 	return {MATERIALS[material].item: piece.cost}
 
 
-## A malha da peça, montada uma vez por peça, material e formato.
+## A malha da peça, montada uma vez por peça e material (a de tamanho livre, a cada formato).
 static func mesh(id: String, material: String, form := {}) -> ArrayMesh:
 	var tone := material_of(id, material)
-	var key := "%s/%s/%s" % [id, tone, _form_key(form)]
+	# A de tamanho livre muda a cada quadro enquanto estica: não vai para o cache.
+	if is_sized(id):
+		return _build_mesh(parts(id, form), TONES[tone])
+	var key := "%s/%s" % [id, tone]
 	if not _meshes.has(key):
 		if MODELS.has(id):
 			var model: Array = MODELS[id]
@@ -204,10 +395,6 @@ static func mesh(id: String, material: String, form := {}) -> ArrayMesh:
 		else:
 			_meshes[key] = _build_mesh(parts(id, form), TONES[tone])
 	return _meshes[key]
-
-
-static func _form_key(form: Dictionary) -> String:
-	return "%s/%.2f" % [form.get("upright", "-"), form.get("rise", 0.0)]
 
 
 ## As formas de colisão da peça: [BoxShape3D, Transform3D] no espaço dela. Com `margin` > 0
@@ -221,9 +408,15 @@ static func shapes(id: String, margin := 0.0, form := {}) -> Array:
 		# Na conferência valem as caixas marcadas com "check" (na escada, os degraus no lugar da
 		# rampa, que entra meio degrau no chão e na peça embaixo dela).
 		if part.check if margin > 0.0 else part.solid:
-			var box := BoxShape3D.new()
 			var size: Vector3 = part.size
-			box.size = (size - Vector3.ONE * margin * 2.0).max(size * 0.5)
+			size = (size - Vector3.ONE * margin * 2.0).max(size * 0.5)
+			if part.get("wedge", false):
+				var wedge := ConvexPolygonShape3D.new()
+				wedge.points = PackedVector3Array(_wedge_corners(size * 0.5))
+				list.append([wedge, _part_transform(part)])
+				continue
+			var box := BoxShape3D.new()
+			box.size = size
 			list.append([box, _part_transform(part)])
 	return list
 
@@ -234,20 +427,254 @@ static func shapes(id: String, margin := 0.0, form := {}) -> Array:
 static func parts(id: String, form := {}) -> Array[Dictionary]:
 	if MODELS.has(id):
 		return _model_parts(id)
-	var list := _design_parts(id, form)
+	if info(id).has("opening"):
+		# A ferramenta do vão aparece como uma parede inteira com um vão no meio.
+		var kind: String = info(id).opening
+		return _wall_parts({"openings": [{"kind": kind, "x": 0.0, "y": opening_bottom(kind)}]})
+	if id == "gable":
+		return _gable_parts(form)
+	if sized_kind(id) == "wall":
+		return _wall_parts(form)
+	if sized_kind(id) == "slab":
+		return _slab_parts(id, form)
+	if sized_kind(id) == "post":
+		return _post_parts(id, form)
+	if sized_kind(id) == "stairs":
+		return _stairs_parts(form)
+	if sized_kind(id) == "roof":
+		return _roof_parts(id, form)
+	var list := _design_parts(id)
 	for part in list:
 		part.at *= SCALE
-		if part.tilt == 0.0:
-			part.size *= SCALE
+		part.size *= SCALE
+	return list
+
+
+## A parede de tamanho livre, já em metros: a origem no meio da base, o comprimento ao longo do
+## X. Colide o corpo inteiro menos os vãos; no desenho, a moldura (colunas das pontas e vigas de
+## cima e de baixo) tem a grossura da parede e fica rente às faces, e o enchimento fica um pouco
+## para dentro. A coluna é quadrada e centrada na ponta: onde duas paredes se encontram em quina,
+## ela fecha o canto de fora e as faces de fora ficam alinhadas. Cada vão tem um batente claro em
+## volta, e o de janela um peitoril.
+static func _wall_parts(form: Dictionary) -> Array[Dictionary]:
+	var length := sized_length(form)
+	var height := sized_height("wall", form)
+	var beam := wall_beam(height)
+	var holes: Array[Rect2] = []
+	for opening: Dictionary in openings(form):
+		holes.append(opening_rect(opening))
+	var list: Array[Dictionary] = []
+	# O corpo vai em faixas entre as bordas dos vãos: em cada faixa, de baixo a cima menos os vãos
+	# que passam por ela.
+	var cuts: Array[float] = [-length * 0.5, length * 0.5]
+	for hole in holes:
+		cuts.append_array([hole.position.x, hole.end.x])
+	cuts.sort()
+	for k in cuts.size() - 1:
+		var x0 := cuts[k]
+		var x1 := cuts[k + 1]
+		if x1 - x0 < 0.001:
 			continue
-		# Caixa inclinada (telhado, escada): esticar a altura muda a inclinação. O comprimento
-		# segue a direção esticada e a espessura guarda a área do corte, para as faces de cima
-		# e de baixo continuarem no mesmo plano da peça esticada.
-		var along: Vector3 = Basis(Vector3.RIGHT, part.tilt).z * SCALE
-		var stretch := along.length()
-		part.tilt = atan2(-along.y, along.z)
-		part.size = Vector3(part.size.x * SCALE.x, part.size.y * SCALE.y * SCALE.z / stretch,
-				part.size.z * stretch)
+		var middle := (x0 + x1) * 0.5
+		var crossing := holes.filter(func(hole: Rect2) -> bool:
+				return hole.position.x < middle and middle < hole.end.x)
+		crossing.sort_custom(func(a: Rect2, b: Rect2) -> bool: return a.position.y < b.position.y)
+		var spans: Array[Vector2] = []
+		var y := 0.0
+		for hole: Rect2 in crossing:
+			spans.append(Vector2(y, hole.position.y))
+			y = hole.end.y
+		spans.append(Vector2(y, height))
+		for span in spans:
+			if span.y - span.x < 0.001:
+				continue
+			var at := Vector3(middle, (span.x + span.y) * 0.5, 0)
+			list.append(_box(Vector3(x1 - x0, span.y - span.x, THICK), at, "main", true, false))
+			list.append(_box(Vector3(x1 - x0, span.y - span.x, THICK - PANEL_INSET * 2.0), at,
+					"main", false))
+		# A viga de baixo para no vão de porta.
+		if spans[0].y - spans[0].x > 0.001:
+			list.append(_box(Vector3(x1 - x0, beam, THICK), Vector3(middle, beam * 0.5, 0), "dark",
+					false))
+	for x: float in [-length * 0.5, length * 0.5]:
+		list.append(_box(Vector3(THICK, height, THICK), Vector3(x, height * 0.5, 0), "dark",
+				false))
+	list.append(_box(Vector3(length, beam, THICK), Vector3(0, height - beam * 0.5, 0), "dark",
+			false))
+	var trim := OPENING_TRIM
+	var depth := THICK + 0.08
+	for hole in holes:
+		for x: float in [hole.position.x - trim * 0.5, hole.end.x + trim * 0.5]:
+			list.append(_box(Vector3(trim, hole.size.y, depth), Vector3(x, hole.get_center().y, 0),
+					"light", false))
+		list.append(_box(Vector3(hole.size.x + trim * 2.0, trim, depth),
+				Vector3(hole.get_center().x, hole.end.y + trim * 0.5, 0), "light", false))
+		if hole.position.y > 0.001:
+			list.append(_box(Vector3(hole.size.x + trim * 2.0 + 0.08, 0.13, THICK + 0.24),
+					Vector3(hole.get_center().x, hole.position.y - 0.065, 0), "light", false))
+	return list
+
+
+## Piso ou fundação de tamanho livre, já em metros: a origem no meio do topo, o comprimento no X
+## e a largura no Z, com as faces rentes à borda (a parede da borda fica rente a elas). A
+## fundação desce a altura dela mais BURY, com o tampo de tábuas ou lajes por cima; o piso é uma
+## placa com as juntas das tábuas no topo e vigotas por baixo.
+static func _slab_parts(id: String, form: Dictionary) -> Array[Dictionary]:
+	var length := sized_length(form)
+	var width := sized_width(form)
+	var list: Array[Dictionary] = []
+	if id == "foundation":
+		var total := sized_height(id, form) + BURY
+		list.append(_box(Vector3(length, total, width), Vector3(0, -total * 0.5, 0), "dark", true,
+				false))
+		list.append(_box(Vector3(length, 0.2, width), Vector3(0, -0.1, 0), "main", false))
+		list.append(_box(Vector3(length, total - 0.2, width), Vector3(0, -0.2 - (total - 0.2) * 0.5,
+				0), "dark", false))
+		return list
+	list.append(_box(Vector3(length, FLOOR_THICK, width), Vector3(0, -FLOOR_THICK * 0.5, 0),
+			"main"))
+	# As tábuas correm ao longo da largura (Z), ou do comprimento (X) com "across" no formato: o
+	# desenho é feito com as tábuas no Z e, no outro sentido, os eixos X e Z trocam.
+	var across: bool = form.get("across", false)
+	var span := width if across else length
+	var run := length if across else width
+	var lines: Array[Dictionary] = []
+	# Juntas das tábuas a cada metro.
+	var x := -span * 0.5 + 1.0
+	while x < span * 0.5 - 0.1:
+		lines.append(_box(Vector3(0.05, 0.02, run), Vector3(x, 0.01, 0), "dark", false))
+		x += 1.0
+	# Vigotas nas pontas e a cada 2,5 m, por baixo, no mesmo sentido das tábuas.
+	var beams := maxi(1, ceili((span - 0.6) / 2.5))
+	for i in beams + 1:
+		var at := lerpf(-span * 0.5 + 0.2, span * 0.5 - 0.2, float(i) / beams)
+		lines.append(_box(Vector3(0.26, 0.3, run), Vector3(at, -FLOOR_THICK - 0.15, 0), "dark",
+				false))
+	for part in lines:
+		if across:
+			part.size = Vector3(part.size.z, part.size.y, part.size.x)
+			part.at = Vector3(part.at.z, part.at.y, part.at.x)
+		list.append(part)
+	return list
+
+
+## O oitão, já em metros: um triângulo com a base ao longo do X (a origem no meio dela) e o bico
+## no meio, na altura do formato. Colide a cunha inteira; no desenho, a cunha fica um pouco para
+## dentro, com a viga de baixo e o montante do meio na grossura da parede.
+static func _gable_parts(form: Dictionary) -> Array[Dictionary]:
+	var length := sized_length(form)
+	var height := sized_height("gable", form)
+	var list: Array[Dictionary] = []
+	var body := _box(Vector3(length, height, THICK), Vector3(0, height * 0.5, 0), "main", true,
+			false)
+	body.wedge = true
+	list.append(body)
+	var panel := _box(Vector3(length, height, THICK - PANEL_INSET * 2.0),
+			Vector3(0, height * 0.5, 0), "main", false)
+	panel.wedge = true
+	list.append(panel)
+	var beam := wall_beam(height)
+	list.append(_box(Vector3(length, beam, THICK), Vector3(0, beam * 0.5, 0), "dark", false))
+	# O montante vai até onde o triângulo ainda tem a largura dele.
+	var post := height * (1.0 - THICK / length) - beam
+	if post > 0.05:
+		list.append(_box(Vector3(THICK, post, THICK), Vector3(0, beam + post * 0.5, 0), "dark",
+				false))
+	return list
+
+
+## Telhado de tamanho livre, já em metros: a origem no meio do retângulo, na altura do beiral; a
+## água sobe ao longo do +Z de -width/2 até width/2 (na cumeeira, dos dois lados até o meio),
+## passando OVERHANG da borda, com fileiras de telhas por cima.
+static func _roof_parts(id: String, form: Dictionary) -> Array[Dictionary]:
+	var length := sized_length(form)
+	var width := sized_width(form)
+	var height := sized_height(id, form)
+	var list: Array[Dictionary] = []
+	if info(id).has("ridge"):
+		_add_roof_slope(list, length, -width * 0.5, 0.0, height, false)
+		_add_roof_slope(list, length, width * 0.5, 0.0, height, false)
+		list.append(_box(Vector3(length + OVERHANG * 2.0, 0.2, 0.36),
+				Vector3(0, height + ROOF_THICK + 0.05, 0), "dark", false))
+	else:
+		_add_roof_slope(list, length, -width * 0.5, width * 0.5, height, true)
+	return list
+
+
+## Uma água: a placa que sobe da borda em z = `low` (no beiral) até z = `high` com a altura
+## `height`, com a face de baixo nessa linha, mais o beiral na ponta baixa (e na alta, se
+## `both_ends`). Telhas em fileiras ao longo do X.
+static func _add_roof_slope(list: Array[Dictionary], length: float, low: float, high: float,
+		height: float, both_ends: bool) -> void:
+	var run := high - low
+	var slope := Vector2(absf(run), height).length()
+	# Inclinação em volta de X que leva o +Z da caixa a apontar da ponta baixa para a alta.
+	var tilt := -atan2(height, absf(run)) * signf(run)
+	var basis := Basis(Vector3.RIGHT, tilt)
+	var up := basis.y
+	var along := basis.z * signf(run)
+	var extra := OVERHANG * (2.0 if both_ends else 1.0)
+	var middle := Vector3(0, height * 0.5, (low + high) * 0.5)
+	if not both_ends:
+		middle -= along * OVERHANG * 0.5
+	var plate := Vector3(length + OVERHANG * 2.0, ROOF_THICK, slope + extra)
+	list.append(_box(plate, middle + up * ROOF_THICK * 0.5, "main", true, true, tilt))
+	var rows := maxi(2, floori((slope + extra) / 0.7))
+	for k in rows:
+		var offset := lerpf(-0.5, 0.5, (k + 0.5) / rows) * (slope + extra - 0.2)
+		list.append(_box(Vector3(plate.x + 0.04, 0.05, 0.12), middle + along * offset
+				+ up * (ROOF_THICK + 0.025), "dark", false, true, tilt))
+
+
+## Pilar de tamanho livre, já em metros: em pé, a origem no meio do pé; deitado (a viga), no meio
+## da face de baixo, com o comprimento no X. Capitéis claros nas pontas.
+static func _post_parts(id: String, form: Dictionary) -> Array[Dictionary]:
+	var length := sized_length(form)
+	var side := section(id)
+	var cap := Vector3(side + 0.16, 0.19, side + 0.16)
+	var list: Array[Dictionary] = []
+	if is_upright(id, form):
+		list.append(_box(Vector3(side, length, side), Vector3(0, length * 0.5, 0), "dark"))
+		for y: float in [0.1, length - 0.1]:
+			list.append(_box(cap, Vector3(0, y, 0), "light", false))
+		return list
+	list.append(_box(Vector3(length, side, side), Vector3(0, side * 0.5, 0), "dark"))
+	for x: float in [-length * 0.5 + 0.1, length * 0.5 - 0.1]:
+		list.append(_box(Vector3(cap.y, cap.x, cap.z), Vector3(x, side * 0.5, 0), "light", false))
+	return list
+
+
+## Escada de tamanho livre, já em metros: a origem no meio da borda do pé, subindo ao longo do +Z
+## até o comprimento, com a largura no X. Os degraus aparecem e contam na conferência; quem colide
+## é uma rampa invisível pelo meio dos degraus, para o jogador subir deslizando (o
+## CharacterBody3D não sobe degrau).
+static func _stairs_parts(form: Dictionary) -> Array[Dictionary]:
+	var run := sized_length(form)
+	var rise := sized_height("stairs", form)
+	var width := stairs_width(form)
+	var steps := stairs_steps(form)
+	var step := rise / steps
+	var depth := run / steps
+	var list: Array[Dictionary] = []
+	for i in steps:
+		var top := step * (i + 1)
+		var middle := Vector3(0, top * 0.5, depth * (i + 0.5))
+		var block := _box(Vector3(width, top, depth), middle, "main" if i % 2 == 0 else "light",
+				false)
+		block.check = true
+		list.append(block)
+	var slope := atan2(rise, run)
+	var basis := Basis(Vector3.RIGHT, -slope)
+	var length := Vector2(run, rise).length()
+	# O topo da rampa passa no meio da altura dos degraus.
+	var center := Vector3(0, rise * 0.5 + step * 0.5, run * 0.5)
+	list.append(_box(Vector3(width, 0.3, length), center - basis.y * 0.15, "main", true, false,
+			-slope))
+	list[-1].check = false
+	# Longarinas dos lados, por baixo da diagonal dos degraus.
+	for x: float in [-width * 0.5 + 0.06, width * 0.5 - 0.06]:
+		list.append(_box(Vector3(0.12, 0.25, length - 0.12), Vector3(x, rise * 0.5, run * 0.5)
+				- basis.y * 0.13, "dark", false, true, -slope))
 	return list
 
 
@@ -275,82 +702,9 @@ static func _model_parts(id: String) -> Array[Dictionary]:
 	return list
 
 
-static func _design_parts(id: String, form: Dictionary) -> Array[Dictionary]:
-	var h := D_HEIGHT
-	var edge := D_CELL * 0.5
+static func _design_parts(id: String) -> Array[Dictionary]:
 	var list: Array[Dictionary] = []
 	match id:
-		"foundation":
-			list.append(_box(Vector3(D_CELL, 1.5, D_CELL), Vector3(0, -0.75, 0), "dark", true, false))
-			list.append(_box(Vector3(D_CELL, 1.3, D_CELL), Vector3(0, -0.85, 0), "dark", false))
-			list.append(_box(Vector3(D_CELL + 0.06, 0.2, D_CELL + 0.06), Vector3(0, -0.1, 0), "main",
-					false))
-		"floor", "half_floor":
-			var depth := D_CELL if id == "floor" else D_CELL * 0.5
-			list.append(_box(Vector3(D_CELL, 0.2, depth), Vector3(0, -0.1, 0), "main"))
-			for x: float in [-0.625, 0.0, 0.625]:
-				list.append(_box(Vector3(0.03, 0.01, depth), Vector3(x, 0.005, 0), "dark", false))
-			for x: float in [-0.9, 0.9]:
-				list.append(_box(Vector3(0.16, 0.2, depth), Vector3(x, -0.3, 0), "dark", false))
-		"wall", "half_wall":
-			var height := h if id == "wall" else D_LEVEL
-			list.append(_box(Vector3(D_CELL, height, D_THICK), Vector3(0, height * 0.5, 0), "main",
-					true, false))
-			_add_frame(list, height)
-			list.append(_panel(-1.01, 1.01, 0.16, height - 0.2))
-		"wall_door":
-			var gap := DOOR_HALF
-			list.append(_solid(-edge, -gap, 0.0, h))
-			list.append(_solid(gap, edge, 0.0, h))
-			list.append(_solid(-gap, gap, DOOR_TOP, h))
-			_add_frame(list, h, gap)
-			list.append(_panel(-1.01, -gap, 0.16, h - 0.2))
-			list.append(_panel(gap, 1.01, 0.16, h - 0.2))
-			list.append(_panel(-gap, gap, DOOR_TOP, h - 0.2))
-			for x: float in [-gap - 0.04, gap + 0.04]:
-				list.append(_box(Vector3(0.08, DOOR_TOP, 0.24), Vector3(x, DOOR_TOP * 0.5, 0), "light",
-						false))
-			list.append(_box(Vector3(gap * 2.0 + 0.16, 0.1, 0.24), Vector3(0, DOOR_TOP + 0.05, 0),
-					"light", false))
-		"wall_window":
-			var half := WINDOW_HALF
-			var bottom := WINDOW_BOTTOM
-			var top := WINDOW_TOP
-			list.append(_solid(-edge, -half, 0.0, h))
-			list.append(_solid(half, edge, 0.0, h))
-			list.append(_solid(-half, half, 0.0, bottom))
-			list.append(_solid(-half, half, top, h))
-			_add_frame(list, h)
-			list.append(_panel(-1.01, -half, 0.16, h - 0.2))
-			list.append(_panel(half, 1.01, 0.16, h - 0.2))
-			list.append(_panel(-half, half, 0.16, bottom))
-			list.append(_panel(-half, half, top, h - 0.2))
-			list.append(_box(Vector3(half * 2.0 + 0.2, 0.08, 0.32), Vector3(0, bottom - 0.02, 0),
-					"light", false))
-			for x: float in [-half - 0.04, half + 0.04]:
-				list.append(_box(Vector3(0.08, top - bottom, 0.24), Vector3(x, (bottom + top) * 0.5, 0),
-						"light", false))
-			list.append(_box(Vector3(half * 2.0 + 0.16, 0.08, 0.24), Vector3(0, top + 0.04, 0),
-					"light", false))
-		"pillar":
-			# Em pé, da altura de uma parede, ou deitado ao longo do X; capitéis nas pontas.
-			if is_upright(id, form):
-				list.append(_box(Vector3(0.3, h, 0.3), Vector3(0, h * 0.5, 0), "dark"))
-				for y: float in [0.06, h - 0.06]:
-					list.append(_box(Vector3(0.38, 0.12, 0.38), Vector3(0, y, 0), "light", false))
-			else:
-				list.append(_box(Vector3(D_CELL, 0.3, 0.3), Vector3(0, 0.15, 0), "dark"))
-				for x: float in [-edge + 0.06, edge - 0.06]:
-					list.append(_box(Vector3(0.12, 0.38, 0.38), Vector3(x, 0.15, 0), "light", false))
-		"roof":
-			_add_slope(list, -edge, 0.0, edge, D_LEVEL)
-		"roof_ridge":
-			_add_slope(list, -edge, 0.0, 0.0, D_LEVEL * 0.5)
-			_add_slope(list, edge, 0.0, 0.0, D_LEVEL * 0.5)
-			list.append(_box(Vector3(D_CELL + 0.1, 0.12, 0.24), Vector3(0, D_LEVEL * 0.5 + 0.08, 0),
-					"dark", false))
-		"stairs":
-			_add_stairs(list, form.get("rise", WALL_HEIGHT) / SCALE.y)
 		"chest":
 			# Caixa com tampa, duas cintas e o fecho virado para o -Z, de frente para quem coloca.
 			# Desenhada pequena e ampliada por CHEST_SCALE (cerca de 2 x 1 x 1,3 m no jogo).
@@ -367,6 +721,15 @@ static func _design_parts(id: String, form: Dictionary) -> Array[Dictionary]:
 				part.size *= CHEST_SCALE
 				part.at *= CHEST_SCALE
 			list.append_array(chest)
+		"anvil":
+			# Provisória, até o modelo do Blender: cepo, cintura, mesa com o chifre no -X e o
+			# tampo claro. Cerca de 1,3 x 1 x 0,6 m no jogo, com a frente para -Z.
+			list.append(_box(Vector3(0.66, 0.62, 0.3), Vector3(-0.04, 0.31, 0), "dark", true, false))
+			list.append(_box(Vector3(0.36, 0.3, 0.26), Vector3(0, 0.15, 0), "dark", false))
+			list.append(_box(Vector3(0.18, 0.14, 0.14), Vector3(0, 0.37, 0), "main", false))
+			list.append(_box(Vector3(0.5, 0.12, 0.2), Vector3(0, 0.5, 0), "main", false))
+			list.append(_box(Vector3(0.5, 0.02, 0.2), Vector3(0, 0.57, 0), "light", false))
+			list.append(_box(Vector3(0.16, 0.08, 0.1), Vector3(-0.33, 0.52, 0), "main", false))
 		"door":
 			# Folha de tábuas com duas travessas de cada lado e a maçaneta.
 			var width := DOOR_HALF * 2.0 - 0.04
@@ -402,88 +765,6 @@ static func _box(size: Vector3, at: Vector3, tone: String, solid := true, visual
 			"check": solid}
 
 
-## Colisão de um retângulo da parede (de x0 a x1, de y0 a y1), sem desenho.
-static func _solid(x0: float, x1: float, y0: float, y1: float) -> Dictionary:
-	return _box(Vector3(x1 - x0, y1 - y0, D_THICK), Vector3((x0 + x1) * 0.5, (y0 + y1) * 0.5, 0),
-			"main", true, false)
-
-
-## Enchimento da parede entre as colunas e vigas, só desenho.
-static func _panel(x0: float, x1: float, y0: float, y1: float) -> Dictionary:
-	return _box(Vector3(x1 - x0, y1 - y0, D_THICK), Vector3((x0 + x1) * 0.5, (y0 + y1) * 0.5, 0),
-			"main", false)
-
-
-## Colunas nas pontas, viga de cima e viga de baixo (cortada no vão da porta, se houver).
-static func _add_frame(list: Array[Dictionary], height: float, door_gap := 0.0) -> void:
-	var edge := D_CELL * 0.5
-	for x: float in [-edge + 0.12, edge - 0.12]:
-		list.append(_box(Vector3(0.24, height, 0.26), Vector3(x, height * 0.5, 0), "dark", false))
-	list.append(_box(Vector3(D_CELL, 0.2, 0.26), Vector3(0, height - 0.1, 0), "dark", false))
-	if door_gap == 0.0:
-		list.append(_box(Vector3(D_CELL, 0.16, 0.26), Vector3(0, 0.08, 0), "dark", false))
-		return
-	var side := edge - door_gap
-	for x: float in [-(door_gap + side * 0.5), door_gap + side * 0.5]:
-		list.append(_box(Vector3(side, 0.16, 0.26), Vector3(x, 0.08, 0), "dark", false))
-
-
-## Uma água do telhado: placa inclinada que sobe de (z0, y0) a (z1, y1), com três fileiras de
-## telhas por cima.
-static func _add_slope(list: Array[Dictionary], z0: float, y0: float, z1: float, y1: float) -> void:
-	var run := z1 - z0
-	var rise := y1 - y0
-	var length := Vector2(run, rise).length()
-	# Inclinação em volta de X que leva o +Z da caixa a apontar de (z0, y0) para (z1, y1).
-	var tilt := -atan2(rise, absf(run)) * signf(run)
-	var basis := Basis(Vector3.RIGHT, tilt)
-	var up := basis.y
-	var along := basis.z * signf(run)
-	var middle := Vector3(0, (y0 + y1) * 0.5, (z0 + z1) * 0.5)
-	var thick := 0.14
-	list.append(_box(Vector3(D_CELL + 0.1, thick, length + 0.12), middle + up * thick * 0.5, "main",
-			true, true, tilt))
-	for step: float in [-0.3, 0.05, 0.4]:
-		var at := middle + along * (step * length) + up * (thick + 0.02)
-		list.append(_box(Vector3(D_CELL + 0.12, 0.04, 0.1), at, "dark", false, true, tilt))
-
-
-## Degraus subindo da borda da célula até `rise` (em unidades de desenho), e uma rampa invisível
-## pelo meio dos degraus para o jogador subir deslizando (o CharacterBody3D não sobe degrau).
-static func _add_stairs(list: Array[Dictionary], rise: float) -> void:
-	# Pelo menos oito: na escada baixa os degraus ficam rasos, e a rampa pouco passa da célula.
-	var steps := maxi(8, roundi(rise * SCALE.y / STEP_HEIGHT))
-	var step := rise / steps
-	var run := D_CELL / steps
-	for i in steps:
-		var top := step * (i + 1)
-		var z0 := -D_CELL * 0.5 + run * i
-		list.append(_box(Vector3(2.2, top, run), Vector3(0, top * 0.5, z0 + run * 0.5),
-				"main" if i % 2 == 0 else "light", false))
-		# Na conferência, o degrau para a meia espessura de parede das pontas da célula: a
-		# parede fica no meio da linha e entra nela, e a escada pode encostar nas duas.
-		var inner := D_CELL * 0.5 - D_THICK * 0.5
-		var a := maxf(z0, -inner)
-		var b := minf(z0 + run, inner)
-		if b > a:
-			var check := _box(Vector3(2.2, top, b - a), Vector3(0, top * 0.5, (a + b) * 0.5),
-					"main", false, false)
-			check.check = true
-			list.append(check)
-	var slope := atan2(rise, D_CELL)
-	var basis := Basis(Vector3.RIGHT, -slope)
-	var length := Vector2(D_CELL, rise).length()
-	# A linha do meio dos degraus passa pelo meio da altura meio degrau antes do centro.
-	var middle := Vector3(0, rise * 0.5, -run * 0.5)
-	var ramp := _box(Vector3(2.2, 0.3, length), middle - basis.y * 0.15, "main", true, false, -slope)
-	ramp.check = false
-	list.append(ramp)
-	# Longarinas dos lados, por baixo da diagonal dos degraus e dentro da célula.
-	for x: float in [-1.15, 1.15]:
-		list.append(_box(Vector3(0.12, 0.25, length - 0.12), Vector3(x, rise * 0.5, 0)
-				- basis.y * 0.13, "dark", false, true, -slope))
-
-
 static func _part_transform(part: Dictionary) -> Transform3D:
 	return Transform3D(Basis(Vector3.RIGHT, part.tilt), part.at)
 
@@ -492,7 +773,9 @@ static func _build_mesh(list: Array[Dictionary], tones: Dictionary) -> ArrayMesh
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for part: Dictionary in list:
-		if part.visual:
+		if part.visual and part.get("wedge", false):
+			_add_wedge(tool, _part_transform(part), part.size * 0.5, tones[part.tone])
+		elif part.visual:
 			_add_box(tool, _part_transform(part), part.size * 0.5, tones[part.tone])
 	tool.set_material(material())
 	return tool.commit()
@@ -517,6 +800,47 @@ static func _add_box(tool: SurfaceTool, place: Transform3D, half: Vector3, color
 				tool.set_color(color)
 				tool.set_normal(world_normal)
 				tool.add_vertex(place * corners[k])
+
+
+## Os seis cantos da cunha ("wedge") com a meia medida `half`: o triângulo no plano XY (a base
+## embaixo, o bico em cima no meio), na frente e atrás.
+static func _wedge_corners(half: Vector3) -> Array[Vector3]:
+	var corners: Array[Vector3] = []
+	for z: float in [-half.z, half.z]:
+		corners.append_array([Vector3(-half.x, -half.y, z), Vector3(half.x, -half.y, z),
+				Vector3(0, half.y, z)])
+	return corners
+
+
+## As faces da cunha: os dois triângulos, a base e as duas rampas.
+static func _add_wedge(tool: SurfaceTool, place: Transform3D, half: Vector3, color: Color) -> void:
+	var c := _wedge_corners(half)
+	var slope := Vector2(half.y * 2.0, half.x).normalized()
+	var faces := [
+		[[c[3], c[4], c[5]], Vector3(0, 0, 1)],
+		[[c[0], c[1], c[2]], Vector3(0, 0, -1)],
+		[[c[0], c[1], c[4], c[3]], Vector3(0, -1, 0)],
+		[[c[0], c[2], c[5], c[3]], Vector3(-slope.x, slope.y, 0)],
+		[[c[1], c[2], c[5], c[4]], Vector3(slope.x, slope.y, 0)],
+	]
+	for face: Array in faces:
+		var points: Array = face[0]
+		var normal: Vector3 = face[1]
+		var world_normal := (place.basis * normal).normalized()
+		for k in range(1, points.size() - 1):
+			var a: Vector3 = points[0]
+			var b: Vector3 = points[k]
+			var d: Vector3 = points[k + 1]
+			# Na Godot a frente do triângulo gira no sentido horário: o produto vetorial aponta para
+			# dentro.
+			if (b - a).cross(d - a).dot(normal) > 0.0:
+				var swap := b
+				b = d
+				d = swap
+			for point: Vector3 in [a, b, d]:
+				tool.set_color(color)
+				tool.set_normal(world_normal)
+				tool.add_vertex(place * point)
 
 
 ## O mesmo prop_toon das rochas e da torre, com o contorno só na silhueta (sem uma linha em

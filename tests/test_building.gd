@@ -27,11 +27,12 @@ func _run() -> void:
 	await _settle()
 	await _test_grid()
 	await _test_openings()
-	await _test_corner()
 	await _test_blockers()
-	await _test_lift()
+	await _test_sized_slab()
 	await _test_pillars_and_stairs()
 	await _test_stations()
+	await _test_sized_wall()
+	await _test_roof()
 	await _test_stairs_inside()
 	await _test_chest()
 	await _test_break()
@@ -109,6 +110,18 @@ func _place(id: String, hit: Dictionary, material := "wood") -> Dictionary:
 	return plan
 
 
+## Pilar em pé de tamanho livre, com o pé em `foot`.
+func _place_post(foot: Vector3, height: float, material := "wood") -> Dictionary:
+	_builder.select("pillar", material)
+	_builder.set_upright(true)
+	_builder._grid_frame = Transform3D(Basis.IDENTITY, foot)
+	var plan := _builder.plan_post(foot, foot, height)
+	if plan.valid:
+		_builder.target = plan
+		_builder._place()
+	return plan
+
+
 func _last_piece() -> Node3D:
 	var pieces := _builder.get_node("Pecas")
 	return pieces.get_child(pieces.get_child_count() - 1)
@@ -155,60 +168,117 @@ func _test_grid() -> void:
 	_check(_inventory.count_of("plank") == plank_before + 6, "desmontar devolve as 6 tábuas")
 	await _settle()
 
-	var stone := _place("pillar", _hit(Vector3(-5, 0, -3), _ground), "stone")
+	var stone := _place_post(Vector3(3, 0, -10), 4.0, "stone")
 	_check(stone.valid and _inventory.count_of("stone_block") == 48,
-			"pilar de pedra gasta 2 blocos de pedra")
+			"pilar de pedra de 4 m gasta 2 blocos de pedra")
 	await _settle()
 
 
 func _test_openings() -> void:
-	var miss := _place("door", _hit(Vector3(4, 0, -9), _ground))
+	var start := _player.global_position
+	_player.global_position = Vector3(20, 0.9, -30)
+	_builder.grid = true
+	_builder._grid_frame = Transform3D.IDENTITY
+	await _settle()
+	var miss := _place("door", _hit(Vector3(24, 0, -30), _ground))
 	_check(not miss.valid, "porta fora de um vão não vale (%s)" % miss.reason)
-	_place("wall_door", _hit(Vector3(4, 0, -9), _ground))
-	var host := _last_piece()
+	_builder.select("wall", "wood")
+	_builder.target = _builder.plan_wall(Vector3(16, 0, -33), Vector3(24, 0, -33), 4.0)
+	_builder._place()
+	var wall := _last_piece()
+	var place := wall.global_transform
 	await _settle()
+
+	# O vão segue a mira: a porta no pé, no passo de 0,5 m da grade; a janela também na altura.
+	_builder.select("wall_door", "wood")
+	var planks := _inventory.count_of("plank")
+	var door_cut := _builder._plan_opening(_hit(place * Vector3(2.1, 1.5, -0.2), wall,
+			place.basis.z))
+	_check(door_cut.valid and is_equal_approx(door_cut.opening.x, 2.0)
+			and is_equal_approx(door_cut.opening.y, 0.0),
+			"o vão de porta fica onde a mira está, no chão (%s %s)" % [door_cut.reason,
+			door_cut.get("opening")])
+	_builder.target = door_cut
+	_builder._place()
+	_check(_inventory.count_of("plank") == planks, "abrir o vão não gasta material")
+	_check(BuildPieces.openings(wall.get_meta("form")).size() == 1, "a parede guarda o vão")
+	await _settle()
+	var space := _builder.get_world_3d().direct_space_state
+	var through := PhysicsRayQueryParameters3D.create(place * Vector3(2, 1.5, -2),
+			place * Vector3(2, 1.5, 2), BuildPieces.PIECE_LAYER)
+	_check(space.intersect_ray(through).is_empty(), "dá para passar pelo vão")
+	var beside := PhysicsRayQueryParameters3D.create(place * Vector3(-2, 1.5, -2),
+			place * Vector3(-2, 1.5, 2), BuildPieces.PIECE_LAYER)
+	_check(not space.intersect_ray(beside).is_empty(), "do lado do vão a parede continua")
+	var edge := _builder._plan_opening(_hit(place * Vector3(3.1, 1, -0.2), wall, place.basis.z))
+	_check(edge.has("closing"), "mirando perto do vão aberto, é para fechar ele")
+
+	_builder.select("wall_window", "wood")
+	var window_cut := _builder._plan_opening(_hit(place * Vector3(-1.4, 2.3, 0.2), wall,
+			-place.basis.z))
+	_check(window_cut.valid and is_equal_approx(window_cut.opening.x, -1.5)
+			and is_equal_approx(window_cut.opening.y, 1.5),
+			"a janela segue a mira na altura também (%s %s)" % [window_cut.reason,
+			window_cut.get("opening")])
+	var close := _builder._plan_opening(_hit(place * Vector3(0.3, 2.3, 0.2), wall, -place.basis.z))
+	_check(not close.valid and close.reason == "Muito perto de outro vão",
+			"vão encostado em outro não vai (%s)" % close.reason)
+	_builder.grid = false
+	var free := _builder.fit_opening("window", wall.get_meta("form"), Vector3(-1.37, 2.33, 0))
+	_check(is_equal_approx(free.opening.x, -1.37), "sem a grade, o vão fica onde mirou")
+	var high := _builder.fit_opening("window", wall.get_meta("form"), Vector3(-1.5, 9, 0))
+	_check(high.reason == "" and high.opening.y + 1.68 < 4.0 - 0.32,
+			"mirando acima da parede, a janela para embaixo da viga")
+	_builder.grid = true
+	_builder.target = window_cut
+	_builder._place()
+	await _settle()
+	var short := _builder.fit_opening("door", {"length": 2.0, "height": 4.0}, Vector3.ZERO)
+	_check(short.reason.begins_with("Parede curta"), "parede curta não cabe vão (%s)" % short.reason)
+	var low := _builder.fit_opening("door", {"length": 5.0, "height": 3.0}, Vector3.ZERO)
+	_check(low.reason.begins_with("Parede baixa"), "parede baixa não cabe porta (%s)" % low.reason)
+
+	# A porta e a janela entram no vão do tipo delas, mirando na parede ou pelo buraco.
 	var sticks := _inventory.count_of("stick")
-	var door := _place("door", _hit(host.global_position + Vector3.UP, host))
-	_check(door.valid and host.has_node("Insert"), "porta entra no vão de porta")
+	var door := _place("door", _hit(place * Vector3(2.8, 1, -0.2), wall, place.basis.z))
+	var inserted := _builder._insert_at(wall, 0)
+	_check(door.valid and inserted != null, "porta entra no vão de porta (%s)" % door.reason)
 	_check(_inventory.count_of("stick") == sticks - 2, "a porta gastou 2 gravetos")
-	var twice := _place("door", _hit(host.global_position + Vector3.UP, host))
+	_check(inserted.position.is_equal_approx(Vector3(2, 0, 0)), "a porta fica no vão escolhido")
+	var twice := _place("door", _hit(place * Vector3(2, 1, -0.2), wall, place.basis.z))
 	_check(not twice.valid, "o vão ocupado não aceita outra porta (%s)" % twice.reason)
-	var window := _place("window", _hit(host.global_position + Vector3.UP, host))
-	_check(not window.valid, "janela não entra no vão de porta (%s)" % window.reason)
+	var wrong := _place("window", _hit(place * Vector3(2, 1, -0.2), wall, place.basis.z))
+	_check(not wrong.valid, "janela não entra no vão de porta (%s)" % wrong.reason)
+	var eye := place * Vector3(-1.5, 2.3, -3)
+	var ground := place * Vector3(-1.5, 0, 6)
+	var window := _place("window", _hit(ground, _ground, Vector3.UP, (ground - eye).normalized()))
+	_check(window.valid and _builder._insert_at(wall, 1) != null,
+			"a janela entra mirando pelo buraco do vão (%s)" % window.reason)
 	await _settle()
-	var pivot := host.get_node("Insert/Pivot") as Node3D
+	var pivot := inserted.get_node("Pivot") as Node3D
 	_builder._toggle_door(pivot.get_child(0))
 	_check(pivot.get_meta("open"), "a porta abre")
-	var planks := _inventory.count_of("plank")
-	_builder._remove(host)
-	_check(_inventory.count_of("plank") == planks + 3 + 4 and _inventory.count_of("stick") == sticks,
-			"desmontar a parede devolve ela e a porta")
-	await _settle()
 
-
-## Duas paredes com vão de janela na mesma quina e outra em linha com elas: encostar vale.
-func _test_corner() -> void:
-	Crafting.creative = true
-	var base := _place("foundation", _hit(Vector3(-6, 0, -10), _ground))
-	_check(base.valid, "fundação da quina")
-	var foundation := _last_piece()
+	# Fechar o vão devolve a porta; a janela passa a ser o vão 0.
+	_builder.select("wall_door", "wood")
+	planks = _inventory.count_of("plank")
+	var shut := _builder._plan_opening(_hit(place * Vector3(2, 1, -0.2), wall, place.basis.z))
+	_check(shut.has("closing"), "mirando no vão aberto, a ferramenta fecha")
+	_builder.target = shut
+	_builder._close_opening(shut.host, shut.closing)
+	_check(BuildPieces.openings(wall.get_meta("form")).size() == 1
+			and _inventory.count_of("plank") == planks + 4
+			and _inventory.count_of("stick") == sticks - 2,
+			"fechar o vão devolve a porta (a janela fica com os gravetos dela)")
+	_check(_builder._insert_at(wall, 0) != null and _builder._insert_at(wall, 0).get_meta("piece")
+			== "window", "a janela continua no vão dela")
 	await _settle()
-	var half := BuildPieces.CELL * 0.45
-	var first := _place("wall_window", _hit(foundation.global_position + Vector3(0, 0, half),
-			foundation))
-	_check(first.valid, "primeira parede com janela (%s)" % first.reason)
+	_check(not space.intersect_ray(through).is_empty(), "o vão fechado volta a bloquear")
+	planks = _inventory.count_of("plank")
+	_builder._remove(wall)
+	_check(_inventory.count_of("plank") == planks + 7 + 2, "desmontar a parede devolve ela e a janela")
+	_player.global_position = start
 	await _settle()
-	_builder.turn = PI * 0.5
-	var corner := _place("wall_window", _hit(foundation.global_position + Vector3(half, 0, 0),
-			foundation))
-	_check(corner.valid, "parede com janela na mesma quina (%s)" % corner.reason)
-	_builder.turn = 0.0
-	await _settle()
-	var beside := _place("wall_window", _hit(foundation.global_position
-			+ Vector3(BuildPieces.CELL, 0, half), _ground))
-	_check(beside.valid, "parede com janela em linha com a outra (%s)" % beside.reason)
-	await _settle()
-	Crafting.creative = false
 
 
 func _test_blockers() -> void:
@@ -230,31 +300,129 @@ func _test_blockers() -> void:
 	await _settle()
 
 
-## A fundação de uma construção nova sobe a altura escolhida, e a vizinha mirada no chão fica
-## no mesmo nível dela.
-func _test_lift() -> void:
+## Fundação e piso de tamanho livre: retângulo alinhado à grade entre dois cantos, custo pela
+## área, a fundação com o topo na altura escolhida, cantos que encaixam nos de outra placa, os
+## três cliques e a meia parede e o meio piso dos saves antigos.
+func _test_sized_slab() -> void:
 	Crafting.creative = true
-	_builder.select("foundation", "wood")
-	for k in 20:
-		_builder.lift = minf(_builder.lift + Builder.LIFT_STEP, _builder.lift_max())
-	_check(_builder.lift == 2.0, "a altura da fundação para em 2 m")
-	_builder.lift = 1.0
-	# Longe das peças dos outros testes, para a fundação começar uma construção nova.
 	var start := _player.global_position
 	_player.global_position = Vector3(40, 0.9, 40)
 	await _settle()
-	var raised := _place("foundation", _hit(Vector3(40, 0, 45), _ground))
-	var first := _last_piece()
-	_check(raised.valid and absf(first.global_position.y - 1.0) < 0.001,
-			"a fundação nova fica 1 m acima do chão (%.2f)" % first.global_position.y)
+	_builder.select("foundation", "wood")
+	_builder.grid = true
+	_builder._grid_frame = Transform3D(Basis.IDENTITY, Vector3(40, 0, 40))
+	var plan := _builder.plan_slab(Vector3(38, 0, 44), Vector3(42, 0, 47), 1.0)
+	_check(plan.valid and plan.transform.origin.is_equal_approx(Vector3(40, 1, 45.5)),
+			"fundação de 4 x 3 m com o topo 1 m acima (%s %s)" % [plan.reason, plan.transform.origin])
+	_check(BuildPieces.cost("foundation", "wood", plan.form) == {"plank": 3},
+			"12 m² de fundação custam 3 tábuas")
+	_check(BuildPieces.size_text("foundation", plan.form) == "4 × 3 m, 1 m de altura",
+			"medidas da fundação (%s)" % BuildPieces.size_text("foundation", plan.form))
+	_builder.target = plan
+	_builder._place()
+	var base := _last_piece()
+	var box := (base.find_children("*", "CollisionShape3D", true, false)[0] as CollisionShape3D)
+	_check((box.shape as BoxShape3D).size.is_equal_approx(Vector3(4, 1 + BuildPieces.BURY, 3)),
+			"a colisão vai do topo até 1 m abaixo do chão (%s)" % (box.shape as BoxShape3D).size)
 	await _settle()
-	var beside := _place("foundation", _hit(Vector3(40 + BuildPieces.CELL * 0.8, 0, 45), _ground))
-	_check(beside.valid and absf(_last_piece().global_position.y - 1.0) < 0.001,
-			"a vizinha mirada no chão segue o nível (%s)" % beside.reason)
+	_check(_builder._snap_end(Vector3(42.3, 1, 44.2)).is_equal_approx(Vector3(42, 1, 44)),
+			"o canto encaixa no canto do topo de outra fundação")
+	_builder._drag_start = Vector3(42, 0, 44)
+	_check(is_equal_approx(_builder._snap_top(0.85, Vector3(44, 0, 45)), 1.0),
+			"a altura acerta com o topo da fundação vizinha")
+	var thin := _builder.plan_slab(Vector3(30, 0, 40), Vector3(30.3, 0, 44), 0.0)
+	_check(not thin.valid, "estreita demais não vai (%s)" % thin.reason)
+	var over := _builder.plan_slab(Vector3(39, 0, 45), Vector3(41, 0, 47), 1.0)
+	_check(not over.valid and over.reason == "Já tem uma peça aqui",
+			"fundação em cima de outra é bloqueada")
+
+	# Os três cliques da fundação: canto, canto oposto e altura.
+	var count := _builder.placed_count()
+	_builder.target = {"valid": true, "reason": "", "form": {"height": 0.5},
+			"transform": Transform3D(Basis.IDENTITY, Vector3(48, 0.5, 40))}
+	_builder.drag = Builder.Drag.START
+	_builder._advance_drag()
+	_check(_builder.drag == Builder.Drag.LENGTH
+			and _builder._drag_start.is_equal_approx(Vector3(48, 0, 40)),
+			"o 1º clique marca o canto no pé da fundação")
+	_builder.target = _builder.plan_slab(Vector3(48, 0, 40), Vector3(51, 0, 42), 0.5)
+	_builder._advance_drag()
+	_check(_builder.drag == Builder.Drag.HEIGHT
+			and _builder._drag_end.is_equal_approx(Vector3(51, 0, 42)),
+			"o 2º clique marca o canto oposto")
+	_builder.target = _builder.plan_slab(Vector3(48, 0, 40), Vector3(51, 0, 42), 0.75)
+	_builder._advance_drag()
+	_check(_builder.drag == Builder.Drag.START and _builder.placed_count() == count + 1
+			and is_equal_approx(_builder.height_of("foundation"), 0.75),
+			"o 3º clique coloca, e a próxima começa com a mesma altura")
+
+	# O piso tem dois cliques e a grossura fixa.
+	_builder.select("floor", "wood")
+	var floor_plan := _builder.plan_slab(Vector3(30, 0, 36), Vector3(32, 0, 39), 3.0)
+	_check(floor_plan.valid and is_equal_approx(floor_plan.transform.origin.y, 0.0)
+			and not floor_plan.form.has("height"), "o piso não sobe (%s)" % floor_plan.reason)
+	_check(BuildPieces.cost("floor", "wood", floor_plan.form) == {"plank": 1},
+			"6 m² de piso custam 1 tábua")
+	_builder.target = {"valid": true, "reason": "", "form": {},
+			"transform": Transform3D(Basis.IDENTITY, Vector3(30, 0, 36))}
+	_builder.drag = Builder.Drag.START
+	_builder._advance_drag()
+	_builder.target = floor_plan
+	_builder._advance_drag()
+	_check(_builder.drag == Builder.Drag.START and _builder.placed_count() == count + 2,
+			"o 2º clique já coloca o piso")
+	_check(BuildPieces.mesh("floor", "wood", floor_plan.form).get_aabb().size.x < 2.01,
+			"a malha do piso não passa da borda")
+
+	# Piso no alto de uma parede: encaixa nas quinas de fora do topo e, esticado até ela, passa
+	# para a face de lá, dos dois lados.
 	_builder.select("wall", "wood")
-	var wall := _builder._plan(_hit(Vector3(30, 0, 40), _ground))
-	_check(absf(wall.transform.origin.y) < 0.001, "a altura só vale para a fundação")
-	_builder.lift = 0.0
+	_builder._grid_frame = Transform3D.IDENTITY
+	_builder.target = _builder.plan_wall(Vector3(30, 0, 33), Vector3(34, 0, 33), 3.0)
+	_builder._place()
+	var tall := _last_piece()
+	await _settle()
+	_builder.select("floor", "wood")
+	var face := BuildPieces.THICK * 0.5
+	var level := 3.0 + BuildPieces.FLOOR_THICK
+	_check(_builder._snap_end(Vector3(34.4, level, 32.6)).is_equal_approx(Vector3(34 + face,
+			level, 33 - face)), "o piso encaixa na quina de fora do topo da parede, por cima dela")
+	_builder._drag_start = Vector3(32, level, 30)
+	_check(_builder._past_wall(Vector3(32.5, level, 32.8), tall).is_equal_approx(Vector3(32.5,
+			level, 33 + face)), "vindo de um lado, a borda passa para a face de lá")
+	_builder._drag_start = Vector3(32, level, 36)
+	_check(_builder._past_wall(Vector3(32.5, level, 33.2), tall).is_equal_approx(Vector3(32.5,
+			level, 33 - face)), "vindo do outro lado, também")
+	_check(_builder._past_wall(Vector3(40, level, 33.2), tall).x < 34 + face + 0.001,
+			"e não passa da ponta da parede")
+	# Mirando na face da parede, o canto fica rente à face mirada, na altura mirada, e o piso
+	# cabe dos dois lados.
+	_builder.grid = false
+	var side_a := _builder._onto_face(Vector3(32, 1.7, 33), tall, Vector3(32, 1.7, 33 - face))
+	_check(side_a.is_equal_approx(Vector3(32, 1.7, 33 - face)),
+			"canto na face de um lado, na altura mirada (%s)" % side_a)
+	var side_b := _builder._onto_face(Vector3(32, 1.7, 33), tall, Vector3(32, 1.7, 33 + face))
+	_check(side_b.is_equal_approx(Vector3(32, 1.7, 33 + face)), "e do outro lado (%s)" % side_b)
+	_check(_builder.plan_slab(side_a, side_a + Vector3(2, 0, -2), 0.0).valid,
+			"piso na face de um lado")
+	_check(_builder.plan_slab(side_b, side_b + Vector3(2, 0, 2), 0.0).valid,
+			"piso na face do outro lado")
+	_builder.grid = true
+	var stepped := _builder._onto_face(Vector3(32, 0, 33), tall, Vector3(32, 1.7, 33 + face))
+	_check(is_equal_approx(stepped.y, 1.5), "com a grade, a altura vai de 0,5 em 0,5 m")
+	var cover := _builder.plan_slab(Vector3(30 - face, level, 33 - face),
+			Vector3(34 + face, level, 36), 0.0)
+	_check(cover.valid, "piso apoiado no topo da parede, cobrindo ela (%s)" % cover.reason)
+
+	# Saves antigos: a meia parede e o meio piso viram parede e piso.
+	_builder.load_state({"pieces": [{"piece": "half_wall", "material": "wood",
+			"transform": Transform3D(Basis.IDENTITY, Vector3(30, 0, 30)),
+			"frame": Transform3D.IDENTITY, "paid": {}, "form": {}}]})
+	var half := _last_piece()
+	_check(half.get_meta("piece") == "wall"
+			and is_equal_approx(BuildPieces.sized_height("wall", half.get_meta("form")),
+			BuildPieces.LEVEL), "a meia parede do save vira parede da metade da altura")
+	_builder.select("wall", "wood")
 	Crafting.creative = false
 	_player.global_position = start
 	await _settle()
@@ -267,8 +435,15 @@ func _test_pillars_and_stairs() -> void:
 	var start := _player.global_position
 	_player.global_position = Vector3(84, 0.9, 90)
 	await _settle()
-	_builder.lift = 1.0
-	_place("foundation", _hit(Vector3(80, 0, 84), _ground))
+	# Fundação de uma célula com o topo 1 m acima do chão, com a grade num canto dela, como as
+	# peças de grade fixa esperam.
+	_builder.select("foundation", "wood")
+	var facing := Basis(Vector3.UP, _rig.yaw + PI + _builder.turn)
+	var middle := Vector3(80, 0, 84)
+	var corner := facing * Vector3(BuildPieces.CELL * 0.5, 0, BuildPieces.CELL * 0.5)
+	_builder._grid_frame = Transform3D(facing, middle + corner)
+	_builder.target = _builder.plan_slab(middle - corner, middle + corner, 1.0)
+	_builder._place()
 	var foundation := _last_piece()
 	await _settle()
 	var wall_plan := _place("wall", _hit(Vector3(80, 1.0, 82), foundation))
@@ -277,50 +452,234 @@ func _test_pillars_and_stairs() -> void:
 	await _settle()
 
 	var face := wall.global_basis.z.normalized()
+	var top := wall.global_position.y + BuildPieces.sized_height("wall", wall.get_meta("form"))
+
+	# Pilar em pé: marca o pé e já sobe a altura (sem o passo do comprimento).
 	_builder.select("pillar", "wood")
-	_check(_builder.is_upright(), "o pilar começa em pé")
-	_builder.set_upright(false)
-	_builder.lift = 2.0
-	var pillar_plan := _place("pillar", _hit(wall.global_position + face * BuildPieces.THICK * 0.5
-			+ Vector3.UP * 2.0, wall, face))
-	var lying := _last_piece()
-	var pillar_local := wall.global_transform.affine_inverse() * lying.global_position
-	_check(pillar_plan.valid and not lying.get_meta("form").upright,
-			"pilar deitado na face da parede (%s)" % pillar_plan.reason)
-	_check(absf(pillar_local.y - 2.0) < 0.01 and absf(absf(pillar_local.z)
-			- (BuildPieces.THICK + BuildPieces.section("pillar")) * 0.5) < 0.01,
-			"o pilar encosta na face, 2 m acima do pé da parede (%s)" % pillar_local)
-	_check(BuildPieces.mesh("pillar", "wood", {"upright": false}).get_aabb().size.x
-			> BuildPieces.CELL - 0.01, "o pilar deitado tem o comprimento da célula")
-	await _settle()
-	_builder.lift = 0.5
-	var low_plan := _place("pillar", _hit(wall.global_position + face * BuildPieces.THICK * 0.5
-			+ Vector3.UP * 0.5, wall, face))
-	_check(low_plan.valid, "outro pilar deitado na mesma face, mais baixo (%s)" % low_plan.reason)
-	await _settle()
-
 	_builder.set_upright(true)
-	_builder.lift = 0.0
-	var standing := _place("pillar", _hit(foundation.global_position + Vector3(1.0, 0, 1.0),
+	_check(_builder.is_upright(), "o pilar começa em pé")
+	var foot_plan := _builder._plan_sized(_hit(foundation.global_position + Vector3(1.3, 0, 1.2),
 			foundation))
+	_check(foot_plan.valid, "marca o pé do pilar na fundação (%s)" % foot_plan.reason)
+	_builder.target = foot_plan
+	_builder._advance_drag()
+	_check(_builder.drag == Builder.Drag.HEIGHT, "o pilar em pé vai direto para a altura")
+	var standing := _builder.plan_post(_builder._drag_start, _builder._drag_start, 3.0)
+	_check(standing.valid and is_equal_approx(standing.form.length, 3.0),
+			"pilar em pé de 3 m (%s)" % standing.reason)
+	_builder.target = standing
+	_builder._advance_drag()
 	var post := _last_piece()
-	_check(standing.valid and post.get_meta("form").get("upright", false),
-			"pilar em pé na fundação (%s)" % standing.reason)
-	_check(BuildPieces.mesh("pillar", "wood", {"upright": true}).get_aabb().size.y
-			> BuildPieces.WALL_HEIGHT - 0.01, "o pilar em pé tem a altura da parede")
+	_check(_builder.drag == Builder.Drag.START and post.get_meta("piece") == "pillar"
+			and post.get_meta("form").upright, "o 2º clique coloca o pilar em pé")
+	var post_box := (post.get_node("Visual") as MeshInstance3D).mesh.get_aabb()
+	_check(absf(post_box.size.y - 3.0) < 0.1, "o pilar tem a altura esticada (%s)" % post_box.size)
 	await _settle()
+	_builder._drag_start = post.global_position
+	_check(is_equal_approx(_builder._snap_post_top(top - post.global_position.y - 0.15),
+			top - post.global_position.y), "a altura do pilar encaixa no topo da parede perto")
 
-	var stairs := _place("stairs", _hit(Vector3(80, 0, 89), _ground))
+	# Na face da parede, o pilar encosta nela na altura mirada.
+	var on_wall := _builder._plan_sized(_hit(wall.global_position + face * BuildPieces.THICK * 0.5
+			+ wall.global_basis.x * 1.0 + Vector3.UP * 2.0, wall, face))
+	var wall_local: Vector3 = wall.global_transform.affine_inverse() * on_wall.transform.origin
+	_check(on_wall.valid and absf(wall_local.y - 2.0) < 0.01 and absf(absf(wall_local.z)
+			- (BuildPieces.THICK + BuildPieces.section("pillar")) * 0.5) < 0.01,
+			"o pilar encosta na face, na altura mirada (%s %s)" % [on_wall.reason, wall_local])
+	# A viga começa na face e corre rente a ela.
+	_builder.set_upright(false)
+	var beam_start := _builder._plan_sized(_hit(wall.global_position
+			+ face * BuildPieces.THICK * 0.5 - wall.global_basis.x * 2.0 + Vector3.UP * 2.0, wall,
+			face))
+	_builder.target = beam_start
+	_builder._advance_drag()
+	_check(_builder.drag == Builder.Drag.LENGTH and _builder._drag_wall == wall,
+			"a viga marca a ponta na face da parede")
+	var loose := wall.global_position + wall.global_basis.x * 1.7 + face * 1.5 + Vector3.UP * 2.0
+	var along := _builder._along_face(loose, wall)
+	var along_local := wall.global_transform.affine_inverse() * along
+	var start_local := wall.global_transform.affine_inverse() * _builder._drag_start
+	_check(absf(along_local.z - start_local.z) < 0.01 and absf(along_local.y - 2.0) < 0.01,
+			"a outra ponta fica rente à face, na mesma altura (%s)" % along_local)
+	var beam := _builder.plan_post(_builder._drag_start, along)
+	_check(beam.valid and absf(beam.form.length - absf(along_local.x - start_local.x)) < 0.01,
+			"viga esticada ao longo da face (%s)" % beam.reason)
+	_builder.target = beam
+	_builder._advance_drag()
+	var lying := _last_piece()
+	_check(not lying.get_meta("form").upright and _builder.drag == Builder.Drag.START,
+			"o 2º clique coloca a viga deitada")
+	await _settle()
+	var wall_end := wall.global_transform * Vector3(BuildPieces.sized_length(wall.get_meta("form"))
+			* 0.5, BuildPieces.sized_height("wall", wall.get_meta("form")), 0)
+	_check(_builder._snap_end(wall_end + Vector3(0.2, 0.1, 0.2)).is_equal_approx(wall_end),
+			"a ponta da viga encaixa na ponta de cima da parede")
+	_check(BuildPieces.cost("pillar", "wood", {"length": 3.0}) == {"plank": 2},
+			"o pilar custa 1 tábua a cada 2 m")
+	_builder.set_upright(true)
+
+	# Escada do chão até o topo da fundação erguida (1 m), acertando a altura sozinha.
+	_builder.select("stairs", "wood")
+	var stairs_foot := Vector3(80, 0, 90.5)
+	var stairs_end := Vector3(80, 0, 86.5)
+	var rise := _builder._top_ahead(stairs_foot, stairs_end)
+	_check(absf(rise - 1.0) < 0.01, "a escada mede o topo da fundação à frente (%.2f)" % rise)
+	var steep := _builder.plan_stairs(stairs_foot, stairs_foot + Vector3(0, 0, -1.5), 2.0)
+	_check(not steep.valid and steep.reason.begins_with("Íngreme"),
+			"mais de 45° não vai (%s)" % steep.reason)
+	var stairs := _builder.plan_stairs(stairs_foot, stairs_end, rise)
+	_check(stairs.valid, "escada de 4 m até a fundação (%s)" % stairs.reason)
+	_builder.target = stairs
+	_builder._place()
 	var steps := _last_piece()
-	var rise: float = stairs.form.get("rise", 0.0)
-	_check(stairs.valid and absf(rise - 1.0) < 0.01,
-			"a escada mede a altura da fundação erguida (%.2f)" % rise)
 	_check(absf(steps.global_position.y + rise - foundation.global_position.y) < 0.01,
 			"o fim da escada coincide com o topo da fundação")
-	var box := BuildPieces.mesh("stairs", "wood", {"rise": rise}).get_aabb()
-	_check(box.end.y < rise + 0.05 and box.size.z < BuildPieces.CELL + 0.05,
-			"a malha da escada não passa do topo nem da célula (%s)" % box)
-	_builder.lift = 0.0
+	var box := (steps.get_node("Visual") as MeshInstance3D).mesh.get_aabb()
+	_check(box.end.y < rise + 0.05 and absf(box.size.z - 4.0) < 0.1,
+			"a malha da escada vai do pé até o fim, sem passar do topo (%s)" % box)
+	await _settle()
+	var climb := steps.global_transform * Vector3(0, 0, 2.0)
+	var down := PhysicsRayQueryParameters3D.create(climb + Vector3.UP * 3.0, climb,
+			BuildPieces.PIECE_LAYER)
+	var ramp := _builder.get_world_3d().direct_space_state.intersect_ray(down)
+	_check(not ramp.is_empty() and absf(ramp.position.y - 0.5) < 0.2,
+			"a rampa invisível acompanha os degraus (%s)" % ramp.get("position"))
+
+	# De cima para baixo: começando no topo da fundação e mirando no chão, a escada sai reta da
+	# borda (do lado da mira) e desce até o chão.
+	_builder.grid = true
+	_builder._grid_frame = foundation.get_meta("frame")
+	var place := foundation.global_transform
+	_builder._drag_start = place * Vector3(1.2, 0, 0.6)
+	var ground_aim := place * Vector3(5.8, 0, 1.4)
+	ground_aim.y = 0.0
+	var descent := _builder.plan_stairs_down(ground_aim)
+	var foot_local: Vector3 = place.affine_inverse() * descent.transform.origin
+	var top_local: Vector3 = place.affine_inverse() * (descent.transform * Vector3(0, descent.form.height,
+			descent.form.length))
+	_check(descent.valid and descent.get("down", false) and absf(descent.form.height - 1.0) < 0.01,
+			"escada descendo do topo da fundação até o chão (%s)" % descent.reason)
+	# O ponto marcado é a quina: o meio da escada fica meia largura ao lado dele.
+	var half_width := BuildPieces.stairs_width(descent.form) * 0.5
+	_check(absf(top_local.x - 2.5) < 0.01 and absf(absf(top_local.z - 0.6) - half_width) < 0.01
+			and absf(top_local.y) < 0.01, "o topo dela fica rente à borda (%s)" % top_local)
+	_check(absf(foot_local.x - 5.5) < 0.01 and absf(absf(foot_local.z - 0.6) - half_width) < 0.01,
+			"o pé fica no chão, reto da borda, a 3 m dela (%s)" % foot_local)
+	_builder.target = descent
+	_builder._place()
+	await _settle()
+	var close_aim := place * Vector3(2.9, 0, -1.0)
+	close_aim.y = 0.0
+	_builder._drag_start = place * Vector3(1.2, 0, -1.0)
+	var steep_down := _builder.plan_stairs_down(close_aim)
+	_check(not steep_down.valid, "perto demais da borda, íngreme demais (%s)" % steep_down.reason)
+	# A escada que desce passa do 2º clique para a largura, com o pé no chão.
+	_builder.select("stairs", "wood")
+	_builder.drag = Builder.Drag.LENGTH
+	_builder._drag_start = place * Vector3(1.2, 0, 1.8)
+	var wide_aim := place * Vector3(5.8, 0, 1.8)
+	wide_aim.y = 0.0
+	_builder.target = _builder.plan_stairs_down(wide_aim)
+	_builder._advance_drag()
+	_check(_builder.drag == Builder.Drag.WIDTH and absf(_builder._drag_start.y) < 0.01
+			and absf(_builder._drag_height - 1.0) < 0.01,
+			"a escada que desce vai para o passo da largura, do chão (%s)" % _builder._drag_start)
+	_builder.drag = Builder.Drag.START
+	# Largura e degraus escolhidos.
+	_builder.stairs_steps = 0
+	var plain := _builder.plan_stairs(Vector3(90, 0, 96), Vector3(90, 0, 92), 2.0)
+	_check(BuildPieces.stairs_steps(plain.form) == 7 and not plain.form.has("steps"),
+			"sem escolher, um degrau a cada 0,3 m (%d)" % BuildPieces.stairs_steps(plain.form))
+	var more := InputEventAction.new()
+	more.action = "build_more"
+	more.pressed = true
+	_builder.target = plain
+	var was_mount := _player.mount
+	var was_blocked := _builder.blocked
+	_player.mount = null
+	_builder.blocked = false
+	_select_hotbar("hammer")
+	_builder._unhandled_input(more)
+	_player.mount = was_mount
+	_builder.blocked = was_blocked
+	_check(_builder.stairs_steps == 8, "a tecla de mais degraus soma um (%d)" % _builder.stairs_steps)
+	var wide := _builder.plan_stairs(Vector3(90, 0, 96), Vector3(90, 0, 92), 2.0, 3.5)
+	var treads := BuildPieces.parts("stairs", wide.form).filter(
+			func(part: Dictionary) -> bool: return part.check)
+	_check(wide.valid and treads.size() == 8 and is_equal_approx(treads[0].size.x, 3.5),
+			"escada de 3,5 m de largura com 8 degraus (%s %d)" % [wide.reason, treads.size()])
+	# A largura abre da quina marcada para um lado só, como o comprimento da parede.
+	for side: float in [1.0, -1.0]:
+		_builder.stairs_side = side
+		var sided := _builder.plan_stairs(Vector3(90, 0, 96), Vector3(90, 0, 92), 2.0, 3.0)
+		var shift: Vector3 = sided.transform.origin - Vector3(90, 0, 96)
+		_check(shift.is_equal_approx(Vector3(1.5 * side, 0, 0)),
+				"a escada abre para o lado %+d da quina (%s)" % [side, shift])
+	_builder.stairs_side = 1.0
+	_builder.stairs_steps = 0
+	# Na lateral da fundação (face vertical), o ponto marcado é o topo da escada, na borda de cima;
+	# a marca tem sempre o mesmo tamanho e desce da face.
+	_builder.drag = Builder.Drag.START
+	_builder.stairs_width = 3.5
+	var out := place.basis.x
+	var on_side := _builder._plan_sized(_hit(place * Vector3(2.5, -0.6, -1.0), foundation, out))
+	_check(absf(on_side.start.y - foundation.global_position.y) < 0.01
+			and on_side.face.is_equal_approx(out),
+			"na lateral da fundação, o topo da escada vai para a borda de cima (%s)" % on_side.start)
+	_check(is_equal_approx(on_side.form.width, Builder.STAIRS_MARK.z)
+			and on_side.transform.basis.z.is_equal_approx(-out),
+			"a marca tem sempre o mesmo tamanho e sobe para a face (%s)" % on_side.form)
+	# A marca fica com o ponto marcado na quina, do mesmo lado em que a escada abre.
+	var mark_foot: Vector3 = on_side.start + out * Builder.STAIRS_MARK.x \
+			- Vector3.UP * Builder.STAIRS_MARK.y
+	var mark_shift: Vector3 = on_side.transform.origin - mark_foot
+	_check(mark_shift.is_equal_approx((-out).cross(Vector3.UP) * Builder.STAIRS_MARK.z * 0.5),
+			"a marca da escada tem o ponto marcado na quina (%s)" % mark_shift)
+	var on_top := _builder._plan_sized(_hit(place * Vector3(1.0, 0, 0), foundation))
+	_check(not on_top.has("face") and absf(on_top.start.y - foundation.global_position.y) < 0.01
+			and is_equal_approx(on_top.transform.origin.distance_to(on_top.start),
+			Builder.STAIRS_MARK.z * 0.5),
+			"em cima da fundação, o ponto marcado é o pé")
+	_builder.stairs_width = BuildPieces.STAIRS_WIDTH
+	# Da face, a escada sai reta dela até o chão mirado.
+	_builder.target = on_side
+	_builder._advance_drag()
+	var side_aim := place * Vector3(6.3, 0, 0.4)
+	side_aim.y = 0.0
+	var from_face := _builder.plan_stairs_down(side_aim)
+	var face_foot: Vector3 = place.affine_inverse() * (from_face.edge[0] as Vector3)
+	_check(absf(face_foot.x - 6.5) < 0.01 and absf(face_foot.z + 1.0) < 0.01
+			and absf(from_face.form.height - 1.0) < 0.01,
+			"da face, o pé fica reto dela no chão, a 4 m (%s %s)" % [face_foot, from_face.reason])
+	_builder.drag = Builder.Drag.START
+	_builder._stairs_face = Vector3.ZERO
+
+	# Pilar para baixo: marcado no alto, desce até o chão e encaixa nele.
+	_builder.select("pillar", "wood")
+	_builder.set_upright(true)
+	_builder._grid_frame = Transform3D.IDENTITY
+	_builder._drag_start = Vector3(86, 3.0, 87)
+	var hanging := _builder.plan_post_reach(-2.8)
+	_check(hanging.valid and is_equal_approx(hanging.form.length, 3.0)
+			and hanging.transform.origin.is_equal_approx(Vector3(86, 0, 87)),
+			"o pilar desce do ponto marcado e o pé encaixa no chão (%s %s)" % [hanging.reason,
+			hanging.transform.origin])
+	var short_down := _builder.plan_post_reach(-1.2)
+	_check(is_equal_approx(short_down.form.length, 1.0)
+			and short_down.transform.origin.is_equal_approx(Vector3(86, 2.0, 87)),
+			"longe do chão, desce só o mirado (%s)" % short_down.transform.origin)
+	# Embaixo da viga deitada na face da parede: a marca fica pendurada e o pilar desce dela.
+	var beam_bottom := lying.global_position
+	var under := _builder._plan_sized(_hit(beam_bottom, lying, Vector3.DOWN))
+	_check(under.valid and under.transform.origin.y < beam_bottom.y - 0.1,
+			"mirando embaixo da viga, a marca fica pendurada (%s)" % under.reason)
+	_builder.target = under
+	_builder._advance_drag()
+	var support := _builder.plan_post_reach(-(beam_bottom.y - foundation.global_position.y))
+	_check(support.valid and absf(support.transform.origin.y - foundation.global_position.y) < 0.01
+			and absf(support.transform.origin.y + support.form.length - beam_bottom.y) < 0.01,
+			"pilar embaixo da viga até a fundação (%s)" % support.reason)
+	_builder.drag = Builder.Drag.START
 	Crafting.creative = false
 	_player.global_position = start
 	await _settle()
@@ -358,6 +717,21 @@ func _test_stations() -> void:
 	_check(placed.furnace.get_meta("material") == "stone"
 			and BuildPieces.display_name("furnace", "wood") == "Fornalha",
 			"a fornalha é sempre de pedra")
+	# A bigorna ainda não tem modelo do Blender: é desenhada com caixas, como o baú.
+	_inventory.add("iron_bar", 5)
+	_inventory.add("stone", 10)
+	_inventory.add("wood_gear", 2)
+	var gears := _inventory.count_of("wood_gear")
+	var anvil_spot := Vector3(-56, 0, 64)
+	var anvil_plan := _place("anvil", _hit(anvil_spot, _ground), "wood")
+	_check(anvil_plan.valid and _inventory.count_of("wood_gear") == gears - 2,
+			"a bigorna gasta barras de ferro, pedra e engrenagens (%s)" % anvil_plan.reason)
+	var anvil := _last_piece()
+	await _settle()
+	_check(anvil.get_meta("material") == "stone" and _builder.station_of(anvil) == "anvil",
+			"a bigorna é a estação anvil, sempre de pedra")
+	_check(await _aimed_station(anvil_spot + Vector3(0, 0.9, 2.5), anvil_spot + Vector3(0, 0.6, 0))
+			== anvil, "mirando na bigorna de perto, ela é a estação mirada")
 	await _settle()
 	for id: String in spots:
 		_check(_builder.station_of(placed[id]) == id, "%s é a estação %s" % [id, id])
@@ -391,13 +765,254 @@ func _aimed_station(from: Vector3, target: Vector3) -> Node3D:
 	return _builder.aimed_station
 
 
+## Parede de tamanho livre: o tamanho vem do começo, do fim e da altura, o custo da área, as
+## pontas encaixam nas de outra parede e a quina fecha sem bloquear.
+func _test_sized_wall() -> void:
+	var start := _player.global_position
+	var was_creative := Crafting.creative
+	Crafting.creative = false
+	_player.global_position = Vector3(60, 0.9, -60)
+	await _settle()
+	_builder.select("wall", "wood")
+	_builder._grid_frame = Transform3D.IDENTITY
+	_inventory.add("plank", 10)
+	var a := Vector3(56, 0, -64)
+	var b := Vector3(59, 0, -64)
+	var planks := _inventory.count_of("plank")
+	var plan := _builder.plan_wall(a, b, 2.0)
+	_check(plan.valid and is_equal_approx(plan.form.length, 3.0), "parede de 3 m (%s)" % plan.reason)
+	_check(BuildPieces.cost("wall", "wood", plan.form) == {"plank": 2},
+			"3 x 2 m custam 2 tábuas (1 a cada 5 m²)")
+	_builder.target = plan
+	_builder._place()
+	var first := _last_piece()
+	_check(_inventory.count_of("plank") == planks - 2, "a parede gastou 2 tábuas")
+	var box := (first.find_children("*", "CollisionShape3D", true, false)[0] as CollisionShape3D).shape as BoxShape3D
+	_check(box.size.is_equal_approx(Vector3(3, 2, BuildPieces.THICK)),
+			"a colisão tem o tamanho esticado (%s)" % box.size)
+	_check(first.global_position.is_equal_approx(Vector3(57.5, 0, -64)), "a origem fica no meio")
+	await _settle()
+	_check(_builder._snap_end(b + Vector3(0.3, 0, 0.2)).is_equal_approx(b),
+			"perto da ponta, encaixa nela")
+	_check(_builder._snap_end(b + Vector3(0, 2, 0.2)).is_equal_approx(b + Vector3(0, 2, 0)),
+			"encaixa também na ponta de cima")
+	_check(_builder._snap_end(b + Vector3(2, 0, 0)).is_equal_approx(b + Vector3(2, 0, 0)),
+			"longe, fica onde mirou")
+	var corner := _builder.plan_wall(b, b + Vector3(0, 0, 4), 2.0)
+	_check(corner.valid, "parede em quina na ponta da outra (%s)" % corner.reason)
+	var ahead := _builder.plan_wall(b, b + Vector3(2.5, 0, 0), 2.0)
+	_check(ahead.valid, "parede continuando a outra (%s)" % ahead.reason)
+	var across := _builder.plan_wall(Vector3(57.5, 0, -66), Vector3(57.5, 0, -62), 2.0)
+	_check(not across.valid and across.reason == "Já tem uma peça aqui",
+			"parede atravessando a outra é bloqueada")
+	var short := _builder.plan_wall(a, a + Vector3(0.3, 0, 0), 2.0)
+	_check(not short.valid, "curta demais não vai (%s)" % short.reason)
+	_builder._drag_start = b
+	_builder._drag_end = b + Vector3(0, 0, 4)
+	_check(is_equal_approx(_builder._snap_height(2.15), 2.0),
+			"a altura encaixa na da parede encostada")
+	_check(is_equal_approx(_builder._snap_height(3.0), 3.0), "longe dela, fica a mirada")
+	_check(BuildPieces.cost("wall", "wood") == {"plank": 4}, "a parede padrão (5 x 4 m) custa 4")
+	# Grade ligada: a ponta solta cai no ponto da grade da construção, a da parede mirada.
+	_builder.grid = true
+	_builder._grid_frame = _builder._sized_frame({"collider": first, "position": b})
+	_check(_builder._snap_point(Vector3(57.3, 0.4, -65.8)).is_equal_approx(Vector3(57, 0.4, -66)),
+			"com a grade, a ponta cai no ponto da grade (a cada 1 m)")
+	_check(_builder._snap_point(b + Vector3(0.3, 0, 0)).is_equal_approx(b),
+			"a ponta de outra parede ganha da grade")
+	_builder.grid = false
+	_check(_builder._snap_point(Vector3(57.3, 0.4, -65.8)).is_equal_approx(Vector3(57.3, 0.4, -65.8)),
+			"sem a grade, fica onde mirou")
+	_builder.grid = true
+	_builder._remove(first)
+	await _settle()
+	_check(_inventory.count_of("plank") == planks, "desmontar devolve as 2 tábuas")
+
+	# Na borda de fora da fundação a ponta recua meia parede; na divisa de duas, não.
+	Crafting.creative = true
+	_place("foundation", _hit(Vector3(64, 0, -70), _ground))
+	var base := _last_piece()
+	await _settle()
+	var beside := _place("foundation", _hit(base.global_position
+			+ base.global_transform.basis.x * BuildPieces.CELL * 0.8, _ground))
+	_check(beside.valid, "segunda fundação do lado (+X dela) da primeira (%s)" % beside.reason)
+	await _settle()
+	_builder.select("wall", "wood")
+	var place := base.global_transform
+	var half := BuildPieces.CELL * 0.5
+	var inner := half - BuildPieces.THICK * 0.5
+	var inset := place.affine_inverse() * _builder._inset_on_base(place * Vector3(-half, 0, -half))
+	_check(inset.is_equal_approx(Vector3(-inner, 0, -inner)),
+			"no canto de fora, a ponta recua nos dois eixos (%s)" % inset)
+	inset = place.affine_inverse() * _builder._inset_on_base(place * Vector3(half, 0, -half))
+	_check(inset.is_equal_approx(Vector3(half, 0, -inner)),
+			"na divisa das fundações, só recua para a borda de fora (%s)" % inset)
+	inset = place.affine_inverse() * _builder._inset_on_base(place * Vector3(0, 0, 0))
+	_check(inset.is_equal_approx(Vector3.ZERO), "no meio da fundação, fica onde está")
+	var outside := place * Vector3(-half - 1.0, 0, 0)
+	_check(_builder._inset_on_base(outside).is_equal_approx(outside),
+			"fora da fundação, fica onde está")
+	var flush := _builder.plan_wall(place * Vector3(-inner, 0, -inner), place * Vector3(inner, 0,
+			-inner), 3.0)
+	_check(flush.valid, "parede na borda da fundação (%s)" % flush.reason)
+	Crafting.creative = was_creative
+	_player.global_position = start
+	await _settle()
+
+
+## Telhado e cumeeira em cima de quatro paredes: os cantos encaixam nas quinas de fora do topo, a
+## água sobe para o lado escolhido e a tecla de girar troca o beiral pela subida.
+func _test_roof() -> void:
+	var start := _player.global_position
+	Crafting.creative = true
+	_player.global_position = Vector3(99, 0.9, 92)
+	await _settle()
+	_builder.select("wall", "wood")
+	_builder._grid_frame = Transform3D.IDENTITY
+	var corners := [Vector3(96, 0, 96), Vector3(102, 0, 96), Vector3(102, 0, 100),
+			Vector3(96, 0, 100)]
+	for k in 4:
+		_builder.target = _builder.plan_wall(corners[k], corners[(k + 1) % 4], 3.0)
+		_check(_builder.target.valid, "parede %d da casa (%s)" % [k, _builder.target.reason])
+		_builder._place()
+		await _settle()
+	_builder.select("roof", "wood")
+	_builder._grid_frame = Transform3D.IDENTITY
+	var low := Vector3(95.8, 3, 95.8)
+	var high := Vector3(102.2, 3, 100.2)
+	_check(_builder._snap_end(low + Vector3(-0.2, 0.1, -0.15)).is_equal_approx(low),
+			"o canto do telhado encaixa na quina de fora do topo da parede")
+	_builder._roof_axis = Vector3.BACK
+	_builder._roof_turn = 0
+	var roof := _builder.plan_roof(low, high, 2.0)
+	_check(roof.valid and is_equal_approx(roof.form.length, 6.4)
+			and is_equal_approx(roof.form.width, 4.4),
+			"telhado em cima das paredes, beiral de 6,4 m (%s %s)" % [roof.reason, roof.form])
+	_check(roof.transform.basis.z.is_equal_approx(Vector3(0, 0, 1)), "a água sobe para o +Z")
+	_check(BuildPieces.cost("roof", "wood", roof.form) == {"plank": 5},
+			"o telhado custa pela área inclinada")
+	_builder._roof_turn = 1
+	var turned := _builder.plan_roof(low, high, 2.0)
+	_check(turned.valid and is_equal_approx(turned.form.length, 4.4)
+			and turned.transform.basis.z.is_equal_approx(Vector3(1, 0, 0)),
+			"girar vira o lado que sobe (%s)" % turned.form)
+	_builder._roof_turn = 0
+	_builder.select("roof_ridge", "wood")
+	var ridge := _builder.plan_roof(low, high, 1.5)
+	_check(ridge.valid, "cumeeira em cima das paredes (%s)" % ridge.reason)
+	var ridge_box := BuildPieces.mesh("roof_ridge", "wood", ridge.form).get_aabb()
+	_check(ridge_box.end.y > 1.5 and ridge_box.end.y < 1.5 + 0.6
+			and ridge_box.size.z > 4.4 + BuildPieces.OVERHANG * 1.5,
+			"a cumeeira sobe até o meio e passa da parede dos dois lados (%s)" % ridge_box)
+	# Oitão em cima da parede da ponta (x = 102), com as pontas nas do topo das paredes.
+	_builder.select("gable", "wood")
+	var gable_end := Vector3(102, 3, 96)
+	_check(_builder._snap_end(gable_end + Vector3(0.2, 0.1, -0.2)).is_equal_approx(gable_end),
+			"a ponta do oitão encaixa na ponta de cima da parede")
+	var gable := _builder.plan_wall(gable_end, Vector3(102, 3, 100), 1.5)
+	_check(gable.valid and BuildPieces.cost("gable", "wood", gable.form) == {"plank": 1},
+			"oitão de 4 x 1,5 m em cima da parede, custa pelo triângulo (%s)" % gable.reason)
+	_builder.target = gable
+	_builder._place()
+	var gable_piece := _last_piece()
+	await _settle()
+	var space := _builder.get_world_3d().direct_space_state
+	var drop := PhysicsRayQueryParameters3D.create(Vector3(102, 10, 98), Vector3(102, 3.1, 98),
+			BuildPieces.PIECE_LAYER)
+	var apex := space.intersect_ray(drop)
+	var side_drop := PhysicsRayQueryParameters3D.create(Vector3(102, 10, 97), Vector3(102, 3.1, 97),
+			BuildPieces.PIECE_LAYER)
+	var slope_hit := space.intersect_ray(side_drop)
+	_check(not apex.is_empty() and absf(apex.position.y - 4.5) < 0.05 and not slope_hit.is_empty()
+			and absf(slope_hit.position.y - 3.75) < 0.05,
+			"o oitão colide em triângulo: bico a 1,5 m, metade no meio da rampa (%s %s)"
+			% [apex.get("position"), slope_hit.get("position")])
+	_builder._remove(gable_piece)
+	await _settle()
+	_builder.select("roof", "wood")
+	_builder.target = roof
+	_builder._place()
+	await _settle()
+	var up := PhysicsRayQueryParameters3D.create(Vector3(99, 1, 98), Vector3(99, 10, 98),
+			BuildPieces.PIECE_LAYER)
+	var under := _builder.get_world_3d().direct_space_state.intersect_ray(up)
+	_check(not under.is_empty() and absf(under.position.y - 4.0) < 0.15,
+			"o telhado colide inclinado, no meio a 1 m acima da parede (%s)" % under.get("position"))
+	# Parede na diagonal: o piso começado nela (ou no chão perto dela) fica no ângulo dela.
+	_builder.select("wall", "wood")
+	_builder._grid_frame = Transform3D.IDENTITY
+	_builder.target = _builder.plan_wall(Vector3(91, 0, 89), Vector3(94, 0, 92), 3.0)
+	_check(_builder.target.valid, "parede na diagonal (%s)" % _builder.target.reason)
+	_builder._place()
+	var slanted := _last_piece()
+	await _settle()
+	_builder.select("floor", "wood")
+	var along := slanted.global_transform.basis.x
+	for aimed: Array in [[slanted.global_position + Vector3.UP, slanted], [slanted.global_position
+			+ slanted.global_transform.basis.z * 1.0, _ground]]:
+		var frame := _builder._sized_frame(_hit(aimed[0], aimed[1]))
+		_check(absf(frame.basis.x.dot(along)) > 0.999,
+				"a grade do piso segue o ângulo da parede (%s)" % ("mirando nela" if aimed[1]
+				== slanted else "mirando no chão perto"))
+	_builder._grid_frame = _builder._sized_frame(_hit(slanted.global_position + Vector3.UP, slanted))
+	var corner := slanted.global_transform * Vector3(-1.5, 1.0, -0.2)
+	var angled := _builder.plan_slab(corner, corner + slanted.global_transform.basis * Vector3(2.0,
+			0, -2.5), 0.0)
+	_check(angled.valid and absf(angled.transform.basis.x.dot(along)) > 0.999,
+			"o piso fica no ângulo da parede (%s)" % angled.reason)
+	_builder._remove(slanted)
+	await _settle()
+
+	# O sentido das tábuas do piso: a tecla de girar troca, e o formato guarda.
+	_builder.select("floor", "wood")
+	_builder._grid_frame = Transform3D.IDENTITY
+	_builder.floor_across = false
+	var lengthwise := _builder.plan_slab(Vector3(90, 1, 80), Vector3(94, 1, 83), 0.0)
+	var rotate := InputEventAction.new()
+	rotate.action = "build_rotate"
+	rotate.pressed = true
+	_select_hotbar("hammer")
+	# Montado (ou com uma tela aberta) o jogador não constrói: só para a tecla chegar ao Builder.
+	var mount := _player.mount
+	var was_blocked := _builder.blocked
+	_player.mount = null
+	_builder.blocked = false
+	_builder._unhandled_input(rotate)
+	_player.mount = mount
+	_builder.blocked = was_blocked
+	var crosswise := _builder.plan_slab(Vector3(90, 1, 80), Vector3(94, 1, 83), 0.0)
+	_check(not lengthwise.form.across and crosswise.form.across,
+			"a tecla de girar troca o sentido das tábuas do piso")
+	for plan: Dictionary in [lengthwise, crosswise]:
+		var joint: Dictionary = BuildPieces.parts("floor", plan.form).filter(
+				func(part: Dictionary) -> bool: return part.size.y < 0.05)[0]
+		var expected := Vector3(0.05, 0.02, 3.0) if not plan.form.across else Vector3(4.0, 0.02, 0.05)
+		_check(joint.size.is_equal_approx(expected),
+				"as juntas das tábuas seguem o sentido escolhido (%s)" % joint.size)
+	_builder.floor_across = false
+
+	# Piso esticado por dentro das paredes da casa, a 1 m do chão: para rente às faces de dentro.
+	_builder.select("floor", "wood")
+	_builder._grid_frame = Transform3D.IDENTITY
+	var inside := _builder.plan_slab(Vector3(97, 1, 97), Vector3(104.5, 1, 102.3), 0.0)
+	_check(inside.valid and is_equal_approx(inside.form.length, 4.8)
+			and is_equal_approx(inside.form.width, 2.8),
+			"o piso que entra nas paredes para rente às faces (%s %s)" % [inside.reason, inside.form])
+	var back := _builder.plan_slab(Vector3(101, 1, 99), Vector3(93, 1, 92), 0.0)
+	_check(back.valid and is_equal_approx(back.form.length, 4.8)
+			and is_equal_approx(back.form.width, 2.8),
+			"esticando para o outro lado também (%s %s)" % [back.reason, back.form])
+	Crafting.creative = false
+	_player.global_position = start
+	await _settle()
+
+
 ## Escada em cima da fundação e do piso, entre duas paredes, como dentro de uma casa.
 func _test_stairs_inside() -> void:
 	Crafting.creative = true
 	var start := _player.global_position
 	_player.global_position = Vector3(-60, 0.9, -60)
 	await _settle()
-	_builder.lift = 0.0
 	_place("foundation", _hit(Vector3(-60, 0, -66), _ground))
 	var foundation := _last_piece()
 	await _settle()
@@ -425,14 +1040,20 @@ func _test_stairs_inside() -> void:
 					base))
 			_check(wall.valid, "parede no fundo ou na frente (%s)" % wall.reason)
 			await _settle()
+	_builder.select("stairs", "wood")
 	for base: Node3D in [foundation, floor_piece]:
-		var stairs := _place("stairs", _hit(base.global_position + Vector3(0.2, 0, 0.3), base))
+		var foot := base.global_transform * Vector3(0, 0, -2.0)
+		var end := base.global_transform * Vector3(0, 0, 2.0)
+		_builder._grid_frame = base.get_meta("frame")
+		var stairs := _builder.plan_stairs(foot, end, 2.0)
 		_check(stairs.valid, "escada em cima d%s, cercada de paredes (%s)"
 				% ["a fundação" if base == foundation else "o piso", stairs.reason])
+		_builder.target = stairs
+		_builder._place()
 		_check(absf(_last_piece().global_position.y - base.global_position.y) < 0.01,
 				"a escada começa no topo dela")
 		await _settle()
-		var again := _place("stairs", _hit(base.global_position + Vector3(0.2, 0, 0.3), base))
+		var again := _builder.plan_stairs(foot, end, 2.0)
 		_check(not again.valid, "duas escadas no mesmo lugar não (%s)" % again.reason)
 	Crafting.creative = false
 	_player.global_position = start
@@ -495,7 +1116,7 @@ func _test_break() -> void:
 	_builder.grid = false
 	_place("wall", _hit(Vector3(-90, 0, -3), _ground))
 	var wall := _last_piece()
-	_place("pillar", _hit(Vector3(-86, 0, -3), _ground), "stone")
+	_place_post(Vector3(-86, 0, -3), 4.0, "stone")
 	var pillar := _last_piece()
 	_builder.grid = true
 	await _settle()
@@ -558,13 +1179,15 @@ func _test_save() -> void:
 	_builder.grid = true
 	_player.global_position = Vector3(-40, 0.9, -40)
 	await _settle()
-	var wall := _place("wall_door", _hit(Vector3(-40, 0, -44), _ground))
+	_builder.select("wall", "wood")
+	_builder.target = _builder.plan_wall(Vector3(-43, 0, -44), Vector3(-37, 0, -44), 4.0)
+	_builder._place()
 	var host := _last_piece()
+	_builder._cut_opening(host, {"kind": "door", "x": 1.0, "y": 0.0})
 	await _settle()
-	var door := _place("door", _hit(host.global_position + Vector3.UP, host))
-	_check(wall.valid and door.valid, "parede com porta para salvar (%s %s)" % [wall.reason,
-			door.reason])
-	_builder._toggle_door(host.get_node("Insert/Pivot").get_child(0))
+	var door := _place("door", _hit(host.global_transform * Vector3(1, 1, 0), host))
+	_check(door.valid, "parede com porta para salvar (%s)" % door.reason)
+	_builder._toggle_door(_builder._insert_at(host, 0).get_node("Pivot").get_child(0))
 	Crafting.creative = false
 	await create_timer(0.5).timeout
 	var config := ConfigFile.new()
@@ -584,7 +1207,54 @@ func _test_save() -> void:
 		same = same and before[k].get_meta("piece") == after[k].get_meta("piece") \
 				and before[k].global_transform.is_equal_approx(after[k].global_transform)
 	_check(same, "cada peça volta com o mesmo tipo e lugar")
-	var pivot := after[after.size() - 1].get_node_or_null("Insert/Pivot") as Node3D
-	_check(pivot != null and pivot.get_meta("open") and absf(pivot.rotation.y) > 1.0,
-			"a porta volta no vão e aberta")
+	var last := after[after.size() - 1] as Node3D
+	var insert := Builder._insert_at(last, 0)
+	var pivot := insert.get_node("Pivot") as Node3D if insert != null else null
+	_check(pivot != null and pivot.get_meta("open") and absf(pivot.rotation.y) > 1.0
+			and insert.position.is_equal_approx(Vector3(1, 0, 0)),
+			"a porta volta no vão dela e aberta")
+	_check(BuildPieces.openings(last.get_meta("form")) == BuildPieces.openings(host.get_meta("form")),
+			"o vão volta no mesmo lugar")
 	loaded.queue_free()
+
+	# Save de antes: a parede com vão de janela vira a parede com o vão no meio, com a janela nele.
+	var old := Builder.new()
+	_root.add_child(old)
+	old.setup(_player, _rig, _inventory, TerrainParams.new())
+	old.load_state({"pieces": [{"piece": "wall_window", "material": "wood",
+			"transform": Transform3D(Basis.IDENTITY, Vector3(-60, 0, -60)),
+			"frame": Transform3D.IDENTITY, "paid": {"plank": 3}, "form": {},
+			"insert": {"piece": "window", "paid": {"plank": 2, "stick": 2}, "open": false,
+			"angle": 0.0}}]})
+	var migrated := old.get_node("Pecas").get_child(0) as Node3D
+	var holes := BuildPieces.openings(migrated.get_meta("form"))
+	_check(migrated.get_meta("piece") == "wall" and holes.size() == 1 and holes[0].kind == "window"
+			and Builder._insert_at(migrated, 0) != null,
+			"a parede com vão do save antigo vira parede com vão e janela")
+	old.queue_free()
+	# Pilar e escada de antes: ganham o comprimento, e a escada passa do meio da célula para o pé.
+	var older := Builder.new()
+	_root.add_child(older)
+	older.setup(_player, _rig, _inventory, TerrainParams.new())
+	older.load_state({"pieces": [
+		{"piece": "pillar", "material": "wood", "form": {"upright": false},
+				"transform": Transform3D(Basis.IDENTITY, Vector3(-70, 0, -60)),
+				"frame": Transform3D.IDENTITY, "paid": {"plank": 2}},
+		{"piece": "stairs", "material": "wood", "form": {"rise": 2.0},
+				"transform": Transform3D(Basis.IDENTITY, Vector3(-76, 0, -60)),
+				"frame": Transform3D.IDENTITY, "paid": {"plank": 5}},
+		{"piece": "roof_ridge", "material": "wood", "form": {},
+				"transform": Transform3D(Basis.IDENTITY, Vector3(-82, 3, -60)),
+				"frame": Transform3D.IDENTITY, "paid": {"plank": 4}}]})
+	var old_pillar := older.get_node("Pecas").get_child(0) as Node3D
+	var old_stairs := older.get_node("Pecas").get_child(1) as Node3D
+	_check(is_equal_approx(old_pillar.get_meta("form").length, BuildPieces.CELL),
+			"o pilar deitado antigo vira viga de uma célula")
+	_check(is_equal_approx(old_stairs.get_meta("form").height, 2.0)
+			and old_stairs.global_position.is_equal_approx(Vector3(-76, 0, -60 - BuildPieces.CELL
+			* 0.5)), "a escada antiga mantém a altura e começa no pé")
+	var old_ridge := older.get_node("Pecas").get_child(2) as Node3D
+	_check(is_equal_approx(old_ridge.get_meta("form").height, BuildPieces.LEVEL * 0.5)
+			and is_equal_approx(old_ridge.get_meta("form").length, BuildPieces.CELL),
+			"a cumeeira antiga vira cumeeira de uma célula")
+	older.queue_free()
