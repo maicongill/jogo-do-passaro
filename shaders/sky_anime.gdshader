@@ -23,6 +23,8 @@ uniform vec3 halo_color : source_color = vec3(1.0, 0.95, 0.82);
 uniform float halo_strength : hint_range(0.0, 1.0) = 0.35;
 
 // As quatro cores da nuvem, da mais clara para a mais escura.
+// Desligada quando as nuvens são 3D (scripts/terrain/cloud_meshes.gd).
+uniform bool show_layer = true;
 uniform vec3 cloud_color_light : source_color = vec3(1.0, 1.0, 0.97);
 uniform vec3 cloud_color_base : source_color = vec3(0.92, 0.94, 1.0);
 uniform vec3 cloud_color_half : source_color = vec3(0.78, 0.8, 0.95);
@@ -59,7 +61,7 @@ void sky() {
 	}
 
 	float below = cloud_height - POSITION.y;
-	if (!AT_CUBEMAP_PASS && height > 0.0 && below > 0.0) {
+	if (show_layer && !AT_CUBEMAP_PASS && height > 0.0 && below > 0.0) {
 		// Ponto da camada visto daqui. A folga no divisor segura o tamanho das nuvens perto do
 		// horizonte, onde a sombra no chão já está longe demais para notar a diferença.
 		vec2 hit = POSITION.xz + EYEDIR.xz * below / (height + 0.05);

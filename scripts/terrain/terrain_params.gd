@@ -418,6 +418,9 @@ static func schema() -> Array[Dictionary]:
 	# Nuvens: formato (três imagens de Perlin), pintura em quatro cores e sombra no chão.
 	g = "Visual/Nuvens"
 	list.append_array([
+		# Plana: a camada pintada no céu. 3D: blocos de esferas (CloudMeshes) onde a camada
+		# seria grossa; a camada some, e a sombra no chão continua sendo a dela.
+		_choice(g, "cloud_mode", "Tipo de nuvem", 1, ["Plana", "3D"], v),
 		_num(g, "cloud_coverage", "Quantidade", 0.45, 0.0, 1.0, 0.01, v),
 		_num(g, "cloud_size", "Tamanho das nuvens", 3000, 300, 12000, 100, v),
 		_num(g, "cloud_height", "Altura (m)", 1200, 300, 4000, 50, v),
@@ -444,6 +447,31 @@ static func schema() -> Array[Dictionary]:
 		_num(g, "cloud_noise_scale", "Tamanho do ruído", 5.0, 1.0, 60.0, 1.0, v),
 		_flag(g, "cloud_shadows", "Sombra no chão", true, v),
 		_num(g, "cloud_shadow_size", "Tamanho da sombra", 1.0, 0.3, 2.0, 0.05, v),
+	])
+	# Só valem com o tipo de nuvem 3D (scripts/terrain/cloud_meshes.gd).
+	g = "Visual/Nuvens 3D"
+	list.append_array([
+		_num(g, "cloud3d_thick", "Espessura mínima da camada para ter nuvem", 0.06, 0.0, 0.3,
+				0.01, v),
+		_num(g, "cloud3d_cell", "Distância mínima entre nuvens (m)", 650, 300, 2000, 50, v),
+		_num(g, "cloud3d_width_min", "Largura da nuvem na camada fina (m)", 800, 200, 5000, 50,
+				v),
+		_num(g, "cloud3d_width_max", "Largura da nuvem na camada grossa (m)", 2200, 200, 6000,
+				50, v),
+		_num(g, "cloud3d_puffs", "Esferas por nuvem", 11, 3, 40, 1, v),
+		_num(g, "cloud3d_puff_size", "Tamanho das esferas (fração da largura)", 0.24, 0.08, 0.6,
+				0.01, v),
+		_num(g, "cloud3d_tall", "Altura das esferas (1: redondas; menos: achatadas)", 0.85, 0.3,
+				1.5, 0.05, v),
+		_num(g, "cloud3d_seed", "Sorteio das formas", 1, 1, 50, 1, v),
+		_num(g, "cloud3d_normal_blend", "Luz de forma só (0: cada esfera; 1: a nuvem inteira)",
+				0.7, 0.0, 1.0, 0.05, v),
+		_num(g, "cloud3d_bump", "Ruído na superfície (fração do raio)", 0.12, 0.0, 0.5, 0.01, v),
+		_num(g, "cloud3d_bump_size", "Tamanho do ruído (m)", 180, 20, 1000, 10, v),
+		_num(g, "cloud3d_bottom_dark", "Base mais escura", 0.25, 0.0, 1.0, 0.01, v),
+		_num(g, "cloud3d_ambient", "Luz no lado contra o sol", 0.25, 0.0, 1.0, 0.01, v),
+		_num(g, "cloud3d_rim", "Borda clara (mais forte com o sol atrás)", 0.6, 0.0, 1.0, 0.01,
+				v),
 	])
 	g = "Visual/Névoa"
 	list.append_array([

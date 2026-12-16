@@ -63,6 +63,8 @@ func _ready() -> void:
 	world.add_section("terreno", _manager.save_state, _manager.load_state)
 	world.add_section("inventario", inventory.save_state, inventory.load_state)
 	_build_environment()
+	add_child(_cloud_meshes)
+	_cloud_meshes.setup(params, SKY_HORIZON)
 	_build_outline()
 	_manager.setup(params, _player)
 	_structures.name = "Structures"
@@ -282,6 +284,8 @@ func _apply_clouds() -> void:
 			"cloud_band_soft", "cloud_light_offset", "cloud_light_contrast", "cloud_core_dark",
 			"cloud_noise_amount", "cloud_noise_scale"]:
 		_sky_material.set_shader_parameter(key, params.f(key))
+	_sky_material.set_shader_parameter("show_layer", params.i("cloud_mode") == 0)
+	_cloud_meshes.apply(_sun.global_transform.basis.z)
 
 
 ## A névoa esconde a borda do que foi carregado. Ela é medida a partir da câmera, então a
