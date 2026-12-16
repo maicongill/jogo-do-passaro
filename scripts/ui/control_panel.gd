@@ -4,6 +4,10 @@ extends CanvasLayer
 ## quatro abas: terreno, vegetação, quero-quero e estruturas. A quinta, Criar, põe objetos no
 ## mundo (scripts/ui/resource_spawner.gd). Só aparece com o modo desenvolvedor ligado no menu de
 ## pausa, e aí a tecla da ação "dev_panel" (F1) esconde e mostra.
+##
+## A ajuda das teclas, no canto de baixo, aparece sempre. O botão Ocultar dela ou a tecla da ação
+## "keys_help" (H) troca a ajuda por um botão pequeno que a mostra de novo; a escolha fica gravada
+## nas configurações.
 
 const WIDTH := 372.0
 ## Altura da ajuda das teclas acima do pé da tela com o painel aberto: passa da hotbar.
@@ -28,6 +32,8 @@ var manager: ChunkManager
 var player: TestPlayer
 ## Cria objetos no mundo (scripts/ui/resource_spawner.gd); a cena põe antes do setup.
 var spawner: ResourceSpawner
+## Guarda se a ajuda das teclas está à mostra; a cena põe antes do setup.
+var settings: GameSettings
 
 var _root := PanelContainer.new()
 var _stats := Label.new()
@@ -50,6 +56,9 @@ var _options: Dictionary = {}
 var _colors: Dictionary = {}
 var _keys_help := Label.new()
 var _keys_box := PanelContainer.new()
+var _keys_hide := Button.new()
+## Fica no lugar da ajuda quando ela está escondida.
+var _keys_show := Button.new()
 var _dev_mode := false
 
 
@@ -67,6 +76,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _dev_mode and event.is_action_pressed("dev_panel"):
 		_root.visible = not _root.visible
 		_place_keys_help()
+	elif event.is_action_pressed("keys_help"):
+		_set_keys_help(not settings.keys_help)
 
 
 func is_open() -> bool:
@@ -94,7 +105,8 @@ func refresh_keys_help() -> void:
 		"%s  voltar ao início" % GameSettings.key_name("respawn"),
 		"%s  montar no quero-quero / usar estação de trabalho" % GameSettings.key_name("mount"),
 		"%s  planar no quero-quero" % GameSettings.key_name("glide"),
-		"%s  golpear árvore ou pedra" % GameSettings.key_name("attack"),
+		"%s  golpear árvore ou pedra / cavar com a pá / aterrar com terra" \
+				% GameSettings.key_name("attack"),
 		"%s  inventário" % GameSettings.key_name("inventory"),
 		"%s  mapa" % GameSettings.key_name("map"),
 		"1 a 9 ou roda  espaço da hotbar",
@@ -106,6 +118,8 @@ func refresh_keys_help() -> void:
 	if _dev_mode:
 		lines.append("%s  esconder o painel" % GameSettings.key_name("dev_panel"))
 	_keys_help.text = "\n".join(lines)
+	_keys_hide.text = "Ocultar  %s" % GameSettings.key_name("keys_help")
+	_keys_show.text = "Teclas  %s" % GameSettings.key_name("keys_help")
 
 
 func _build() -> void:
@@ -370,6 +384,7 @@ func _show_notice(text: String) -> void:
 
 
 func _build_keys_help() -> void:
+	assert(settings != null, "ControlPanel sem settings: a cena põe antes do setup")
 	var box := _keys_box
 	var background := StyleBoxFlat.new()
 	background.bg_color = Color(0.1, 0.12, 0.15, 0.6)
@@ -377,16 +392,57 @@ func _build_keys_help() -> void:
 	background.set_content_margin_all(8)
 	box.add_theme_stylebox_override("panel", background)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	box.offset_left = -12
-	box.offset_right = -12
-	box.offset_top = -12
-	box.offset_bottom = -12
+	var column := VBoxContainer.new()
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_theme_constant_override("separation", 6)
+	box.add_child(column)
+	var header := HBoxContainer.new()
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(header)
+	var title := Label.new()
+	title.text = "Teclas"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_size_override("font_size", FONT_SIZE)
+	title.add_theme_color_override("font_color", Color(0.68, 0.72, 0.78))
+	header.add_child(title)
+	_style_keys_button(_keys_hide)
+	_keys_hide.pressed.connect(_set_keys_help.bind(false))
+	header.add_child(_keys_hide)
 	_keys_help.add_theme_font_size_override("font_size", FONT_SIZE - 1)
-	box.add_child(_keys_help)
-	add_child(box)
+	column.add_child(_keys_help)
+	_style_keys_button(_keys_show)
+	_keys_show.pressed.connect(_set_keys_help.bind(true))
+	for control: Control in [box, _keys_show]:
+		control.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		control.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		control.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		control.offset_left = -12
+		control.offset_right = -12
+		add_child(control)
+	_set_keys_help(settings.keys_help)
+
+
+## Botão pequeno no mesmo fundo translúcido da ajuda, para não pesar sobre o jogo.
+func _style_keys_button(button: Button) -> void:
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", FONT_SIZE - 1)
+	for state: String in ["normal", "hover", "pressed"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.1, 0.12, 0.15, 0.6) if state == "normal" \
+				else Color(0.22, 0.26, 0.32, 0.85)
+		style.set_corner_radius_all(4)
+		style.content_margin_left = 8
+		style.content_margin_right = 8
+		style.content_margin_top = 3
+		style.content_margin_bottom = 3
+		button.add_theme_stylebox_override(state, style)
+
+
+func _set_keys_help(on: bool) -> void:
+	if on != settings.keys_help:
+		settings.set_keys_help(on)
+	_keys_box.visible = on
+	_keys_show.visible = not on
 	_place_keys_help()
 
 
@@ -394,8 +450,9 @@ func _build_keys_help() -> void:
 ## ficar acima dela.
 func _place_keys_help() -> void:
 	var lift := -KEYS_ABOVE_HOTBAR if _root.visible else -12.0
-	_keys_box.offset_top = lift
-	_keys_box.offset_bottom = lift
+	for control: Control in [_keys_box, _keys_show]:
+		control.offset_top = lift
+		control.offset_bottom = lift
 
 
 ## Mapa grande por cima de tudo. Clicar fecha e a roda do mouse muda a escala.

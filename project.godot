@@ -10,9 +10,9 @@ config_version=5
 
 [application]
 
-config/name="jogo do passaro"
+config/name="Fledge"
 run/main_scene="res://world_menu.tscn"
-config/features=PackedStringArray("4.7", "Forward Plus")
+config/features=PackedStringArray("4.8", "Forward Plus")
 config/icon="res://icon.svg"
 
 [display]

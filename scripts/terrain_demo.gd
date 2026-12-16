@@ -108,6 +108,7 @@ func _ready() -> void:
 	_spawner.name = "ResourceSpawner"
 	_spawner.setup(_manager, _player)
 	_panel.spawner = _spawner
+	_panel.settings = settings
 	_panel.setup(params, _manager, _player)
 	_panel.set_dev_mode(settings.dev_mode)
 	settings.dev_mode_changed.connect(_panel.set_dev_mode)
