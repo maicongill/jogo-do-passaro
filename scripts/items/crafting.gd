@@ -21,6 +21,8 @@ const RECIPES: Array[Dictionary] = [
 			"needs": {"stick": 2, "flint": 2, "rope": 1}},
 	{"result": "stone_pickaxe", "count": 1, "group": "Ferramentas",
 			"needs": {"stick": 2, "flint": 2, "rope": 1}},
+	{"result": "stone_shovel", "count": 1, "group": "Ferramentas",
+			"needs": {"stick": 2, "flint": 2, "rope": 1}},
 	{"result": "hammer", "count": 1, "group": "Ferramentas", "needs": {"wood": 1, "stone": 2}},
 	{"result": "campfire", "count": 1, "group": "Fogo", "needs": {"stick": 4, "stone": 4}},
 	# Nível 1.

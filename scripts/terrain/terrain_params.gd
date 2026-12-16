@@ -463,6 +463,17 @@ static func schema() -> Array[Dictionary]:
 		_num(g, "jump_force", "Pulo", 9, 2, 30, 0.5, l),
 		_num(g, "gravity", "Gravidade", 24, 4, 60, 1, l),
 	])
+	# Cavar e aterrar com a pá (scripts/items/digger.gd, TerrainSculpt).
+	g = "Edição do terreno"
+	list.append_array([
+		_flag(g, "sculpt_wireframe", "Mostrar malha (wireframe)", false, l),
+		_choice(g, "sculpt_resolution", "Faces criadas ao editar (tamanho do voxel)", 1,
+				["Baixa: 1 m", "Média: 0,5 m", "Alta: 0,33 m", "Muito alta: 0,25 m (pesado)"], l),
+		_num(g, "sculpt_radius", "Raio do buraco da pá (m)", 1.0, 0.5, 4, 0.25, l),
+		_num(g, "sculpt_strength", "Quanto cada golpe cava ou aterra (m)", 0.45, 0.1, 2, 0.05, l),
+		# Camadas: grama na superfície intacta, terra até esta profundidade, pedra abaixo.
+		_num(g, "sculpt_dirt_depth", "Camada de terra até (m de profundidade)", 3, 0.5, 20, 0.5, l),
+	])
 	g = "Câmera"
 	list.append_array([
 		_choice(g, "camera_mode", "Modo", 0,

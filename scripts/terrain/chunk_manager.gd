@@ -64,6 +64,11 @@ var _collision_coords: Dictionary = {}
 var _lod_low_m := 0.0
 ## Chunks esperando para subir de distância, do mais perto para o mais longe: [chunk, tier].
 var _upgrades: Array = []
+## Edições do jogador (voxels). Ficam fora dos chunks e sobrevivem a eles; o save delas é a
+## seção própria do TerrainSculpt (`sculpt.save_state`).
+var sculpt := TerrainSculpt.new()
+var _wire_material := ShaderMaterial.new()
+var _wire_on := false
 var _leaves := FallingLeaves.new()
 var _grass := GrassField.new()
 var _sea := MeshInstance3D.new()
@@ -118,6 +123,11 @@ func setup(terrain_params: TerrainParams, target: Node3D) -> void:
 	_debug.material_override = _debug_material
 	_debug.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_debug)
+
+	sculpt.name = "Sculpt"
+	add_child(sculpt)
+	sculpt.setup(self)
+	_wire_material.shader = preload("res://shaders/sculpt_wire.gdshader")
 
 	_rebuild_world()
 	apply_visuals()
@@ -272,6 +282,7 @@ func apply_visuals() -> void:
 	_terrain_material.set_shader_parameter("flat_distance", _low_lod_distance())
 	_terrain_material.set_shader_parameter("contours_on", params.b("debug_contours"))
 	_terrain_material.set_shader_parameter("contour_interval", params.f("contour_interval"))
+	sculpt.sync_material(_terrain_material)
 	_sea.position.y = sea_level
 	var distance := params.f("prop_distance")
 	for chunk: TerrainChunk in chunks.values():
@@ -299,6 +310,7 @@ func apply_visuals() -> void:
 func refresh_streaming() -> void:
 	_queue_dirty = true
 	_terrain_material.set_shader_parameter("flat_distance", _low_lod_distance())
+	sculpt.sync_material(_terrain_material)
 
 
 func view_distance() -> float:
@@ -314,8 +326,12 @@ func _process(_delta: float) -> void:
 			if _regen_clear:
 				_clear_chunks()
 			_regen_clear = false
-			# Um mundo gerado de novo começa sem nada quebrado.
+			# Um mundo gerado de novo começa sem nada quebrado nem cavado.
 			broken_props.clear()
+			if not sculpt.columns.is_empty():
+				sculpt.clear()
+				for chunk: TerrainChunk in chunks.values():
+					chunk.apply_sculpt(sculpt, true)
 			_rebuild_world()
 	var center := world.chunk_of(focus.global_position.x, focus.global_position.z)
 	if center != _center:
@@ -465,6 +481,9 @@ func _apply(data: Dictionary) -> void:
 		_queue_dirty = true
 	chunk.apply(data, _terrain_material, _water_material, _lods, params.f("prop_distance"),
 			broken_props)
+	chunk.wire_material = _wire_material if _wire_on else null
+	# Um chunk recarregado reabre os buracos das colunas esculpidas.
+	chunk.apply_sculpt(sculpt, true)
 	var collides := maxi(absi(offset.x), absi(offset.y)) <= COLLISION_RADIUS
 	chunk.set_collision(collides)
 	if collides:
@@ -518,9 +537,66 @@ func chunk_at(x: float, z: float) -> TerrainChunk:
 	return chunks.get(world.chunk_of(x, z))
 
 
+## Altura do chão, contando as edições: onde há voxels, a superfície mais alta.
 func height_at(x: float, z: float) -> float:
 	var chunk := chunk_at(x, z)
-	return chunk.height_at(x, z) if chunk != null else -INF
+	if chunk == null:
+		return -INF
+	if sculpt.is_sculpted(x, z):
+		var top := sculpt.surface_height(x, z)
+		if not is_nan(top):
+			return top
+	return chunk.height_at(x, z)
+
+
+## Altura do chão gerado, sem as edições. Fora dos chunks carregados, calcula na hora.
+func ground_height(x: float, z: float) -> float:
+	var chunk := chunk_at(x, z)
+	if chunk != null and chunk.version == _version:
+		return chunk.height_at(x, z)
+	return world.base_height(x, z)
+
+
+## Cor, UV e UV2 do chão gerado neste ponto, para os voxels pintarem igual.
+func ground_attributes(x: float, z: float) -> Array:
+	var chunk := chunk_at(x, z)
+	if chunk != null:
+		return chunk.attributes_at(x, z)
+	return [ChunkBuilder.BIOME_COLORS[0], Vector2.ZERO, Vector2.ZERO]
+
+
+## O raio acertou o chão (de um chunk ou dos voxels), e não um objeto ou outra coisa?
+func is_ground_hit(hit: Dictionary) -> bool:
+	var body: Object = hit.collider
+	if body.get_parent() == sculpt:
+		return true
+	# No corpo do chunk a primeira forma é o chão; as outras são os objetos.
+	return body.get_parent() is TerrainChunk and hit.shape == 0
+
+
+## Avisa os chunks das colunas que o jogador editou. `created`: há colunas novas, então o
+## buraco no chão muda.
+func refresh_sculpt(columns: Dictionary, created: bool) -> void:
+	var touched := {}
+	for col: Vector2i in columns:
+		var middle := (Vector2(col) + Vector2.ONE * 0.5) * TerrainSculpt.SIZE
+		touched[world.chunk_of(middle.x, middle.y)] = true
+	for coord: Vector2i in touched:
+		var chunk: TerrainChunk = chunks.get(coord)
+		if chunk != null:
+			chunk.apply_sculpt(sculpt, created)
+
+
+## Linhas da malha no chão e nos voxels.
+func set_wireframe(on: bool) -> void:
+	if on == _wire_on:
+		return
+	_wire_on = on
+	var material := _wire_material if on else null
+	for chunk: TerrainChunk in chunks.values():
+		chunk.wire_material = material
+		chunk.update_wire()
+	sculpt.set_wireframe(material)
 
 
 ## O objeto (dos tipos em `kinds`) mais perto de `point` cuja borda está a menos de `reach`,

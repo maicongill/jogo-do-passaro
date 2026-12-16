@@ -48,6 +48,22 @@ var _body: StaticBody3D = null
 ## objetos já quebrados.
 var _buffers: Array[PackedFloat32Array] = []
 var _cells: Array[PackedInt32Array] = []
+## Os mesmos buffers antes de as edições do jogador mudarem a altura dos objetos.
+var _raw_buffers: Array[PackedFloat32Array] = []
+
+## Material das linhas da malha, ou null com elas desligadas.
+var wire_material: Material = null
+var _wire := MeshInstance3D.new()
+var _arrays: Array = []
+## Índices da malha gerada e os em uso agora, sem os quadrados das colunas esculpidas.
+var _full_indices := PackedInt32Array()
+var _indices := PackedInt32Array()
+## Quantos dos índices em uso são do chão (o resto é a saia).
+var _grid_index_count := 0
+var _holes := false
+var _sculpt: TerrainSculpt = null
+var _sculpt_revision := 0
+var _terrain_material: Material
 
 
 ## `tier` é a distância com que os objetos nascem: o ChunkManager passa a mais simples e
@@ -59,6 +75,8 @@ func _init(chunk_coord: Vector2i, origin: Vector3, tier := PropLods.Tier.NEAR) -
 	add_child(_terrain)
 	add_child(_water)
 	_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_wire)
+	_wire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 ## `broken` tem as células (Vector2i) dos objetos quebrados, que não voltam a aparecer.
@@ -77,6 +95,12 @@ func apply(data: Dictionary, terrain_material: Material, water_material: Materia
 	_normals = data.arrays[Mesh.ARRAY_NORMAL]
 	_res = data.res
 	_step = data.step
+	_arrays = data.arrays
+	_full_indices = data.arrays[Mesh.ARRAY_INDEX]
+	_indices = _full_indices
+	_grid_index_count = _res * _res * 6
+	_holes = false
+	_terrain_material = terrain_material
 	var half := _res * _step * 0.5
 	center = position + Vector3(half, 0.0, half)
 	center.y = height_at(center.x, center.z)
@@ -102,9 +126,11 @@ func apply(data: Dictionary, terrain_material: Material, water_material: Materia
 	for kind in buffers.size():
 		_keep_unbroken(kind, buffers[kind], cells[kind], broken)
 		_apply_props(kind, _buffers[kind], prop_distance)
+	_raw_buffers = _buffers.duplicate()
 
 	if _body != null:
 		_refresh_collision()
+	update_wire()
 
 
 func _keep_unbroken(kind: int, buffer: PackedFloat32Array, cells: PackedInt32Array,
@@ -196,13 +222,124 @@ func refresh_props() -> void:
 
 
 ## Cópia do chão para a GrassField gerar grama numa thread. Os arrays são copiados só se o
-## chunk mudar depois, então isso é barato.
+## chunk mudar depois, então isso é barato. Onde o jogador mexeu na superfície não nasce
+## grama: "cut" é a máscara do chunk inteiro, em células de TerrainSculpt.CUT_STEP.
 func grass_source() -> Dictionary:
 	return {
 		"origin": position, "res": _res, "step": _step, "ground": _ground,
 		"colors": _colors, "normals": _normals, "weights": _grass,
-		"forest": _forest, "holes": _grass_holes,
+		"forest": _forest, "holes": _grass_holes, "cut": _grass_cut(),
 	}
+
+
+func _grass_cut() -> PackedByteArray:
+	var cut := PackedByteArray()
+	if not _holes or _sculpt.grass_cut.is_empty():
+		return cut
+	var side := roundi(_res * _step / TerrainSculpt.CUT_STEP)
+	var per := TerrainSculpt.CUT_SIDE
+	cut.resize(side * side)
+	var first := Vector2i(floori(position.x / TerrainSculpt.SIZE), floori(position.z / TerrainSculpt.SIZE))
+	var count := side / per
+	for cz in count:
+		for cx in count:
+			var col := first + Vector2i(cx, cz)
+			if not _sculpt.grass_cut.has(col):
+				continue
+			var source: PackedByteArray = _sculpt.grass_cut[col]
+			for k in per:
+				var row := (cz * per + k) * side + cx * per
+				for m in per:
+					cut[row + m] = source[k * per + m]
+	return cut
+
+
+## Muda quando o chunk é refeito ou o jogador edita o chão dele: a grama compara isso.
+func grass_version() -> int:
+	return version * 65536 + _sculpt_revision
+
+
+## Cor, UV e UV2 do vértice mais perto, para os voxels pintarem igual ao chão (UV2.y é o chão
+## revolvido dos depósitos).
+func attributes_at(x: float, z: float) -> Array:
+	if _res == 0:
+		return [ChunkBuilder.BIOME_COLORS[0], Vector2.ZERO, Vector2.ZERO]
+	var i := clampi(roundi((x - position.x) / _step), 0, _res)
+	var j := clampi(roundi((z - position.z) / _step), 0, _res)
+	var k := j * (_res + 1) + i
+	var uv2: PackedVector2Array = _arrays[Mesh.ARRAY_TEX_UV2]
+	return [_colors[k], _forest[k], uv2[k]]
+
+
+## Acompanha as edições do jogador: abre buraco no chão onde há coluna esculpida (se
+## `columns_changed`), põe os objetos na superfície nova e tira a grama dessas colunas.
+func apply_sculpt(sculpt: TerrainSculpt, columns_changed: bool) -> void:
+	if _res == 0:
+		return
+	_sculpt = sculpt
+	var holes := sculpt.has_columns_in(position.x, position.z, _res * _step)
+	if not holes and not _holes:
+		return
+	_sculpt_revision += 1
+	if columns_changed or holes != _holes:
+		_holes = holes
+		_rebuild_ground()
+	_place_props_on_sculpt()
+
+
+func _rebuild_ground() -> void:
+	_indices = _full_indices
+	_grid_index_count = _res * _res * 6
+	if _holes:
+		var kept := PackedInt32Array()
+		for q in _res * _res:
+			var x := position.x + (q % _res + 0.5) * _step
+			var z := position.z + (q / _res + 0.5) * _step
+			if not _sculpt.is_sculpted(x, z):
+				kept.append_array(_full_indices.slice(q * 6, q * 6 + 6))
+		_grid_index_count = kept.size()
+		kept.append_array(_full_indices.slice(_res * _res * 6))
+		_indices = kept
+	var arrays := _arrays.duplicate()
+	arrays[Mesh.ARRAY_INDEX] = _indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, _terrain_material)
+	_terrain.mesh = mesh
+	if _body != null:
+		_refresh_collision()
+	update_wire()
+
+
+## Objeto em coluna esculpida sobe ou desce junto com a superfície mais alta.
+func _place_props_on_sculpt() -> void:
+	var moved := false
+	for kind in _raw_buffers.size():
+		var raw := _raw_buffers[kind]
+		var buffer := raw.duplicate()
+		for k in raw.size() / 16:
+			var o := k * 16
+			var x := position.x + raw[o + 3]
+			var z := position.z + raw[o + 11]
+			if _holes and _sculpt.is_sculpted(x, z):
+				var top := _sculpt.surface_height(x, z)
+				if not is_nan(top):
+					buffer[o + 7] += top - height_at(x, z)
+		if buffer != _buffers[kind]:
+			_buffers[kind] = buffer
+			_apply_props(kind, buffer, _props[kind].visibility_range_end)
+			moved = true
+	if moved and _body != null:
+		_refresh_prop_collision()
+
+
+## Linhas da malha do chão. Só no detalhe completo: longe elas viram uma mancha.
+func update_wire() -> void:
+	if wire_material == null or lod != 0 or _arrays.is_empty():
+		_wire.mesh = null
+		return
+	_wire.mesh = TerrainSculpt.wire_mesh(_arrays[Mesh.ARRAY_VERTEX], _arrays[Mesh.ARRAY_NORMAL],
+			_indices, wire_material)
 
 
 ## Onde ficam as árvores do chunk, no espaço do mundo. Usado pelas folhas caindo.
@@ -281,12 +418,14 @@ func add_prop(kind: int, place: Transform3D, prop_distance: float) -> void:
 	assert(kind < _buffers.size(), "Chunk sem os dados dos objetos")
 	var t := global_transform.affine_inverse() * place
 	var b := t.basis
-	_buffers[kind].append_array(PackedFloat32Array([
+	var instance := PackedFloat32Array([
 		b.x.x, b.y.x, b.z.x, t.origin.x,
 		b.x.y, b.y.y, b.z.y, t.origin.y,
 		b.x.z, b.y.z, b.z.z, t.origin.z,
 		1.0, 1.0, 1.0, 1.0,
-	]))
+	])
+	_buffers[kind].append_array(instance)
+	_raw_buffers[kind].append_array(instance)
 	_cells[kind].append_array(PackedInt32Array([SPAWNED_CELL.x, SPAWNED_CELL.y]))
 	_apply_props(kind, _buffers[kind], prop_distance)
 	if _body != null:
@@ -297,6 +436,8 @@ func add_prop(kind: int, place: Transform3D, prop_distance: float) -> void:
 func remove_prop(kind: int, index: int) -> void:
 	_buffers[kind] = _buffers[kind].slice(0, index * 16) + _buffers[kind].slice(index * 16 + 16)
 	_cells[kind] = _cells[kind].slice(0, index * 2) + _cells[kind].slice(index * 2 + 2)
+	_raw_buffers[kind] = _raw_buffers[kind].slice(0, index * 16) \
+			+ _raw_buffers[kind].slice(index * 16 + 16)
 	_apply_props(kind, _buffers[kind], _props[kind].visibility_range_end)
 	if _body != null:
 		_refresh_prop_collision()
@@ -330,6 +471,9 @@ func set_collision(enabled: bool) -> void:
 
 
 func _refresh_collision() -> void:
+	if _holes:
+		_refresh_collision_with_holes()
+		return
 	# O HeightMapShape3D tem amostras a cada 1 unidade. Com escala uniforme ele cobre o
 	# chunk inteiro, desde que as alturas sejam divididas pela mesma escala.
 	var count := _res + 1
@@ -345,6 +489,23 @@ func _refresh_collision() -> void:
 	shape.scale = Vector3.ONE * _step
 	var half := _res * _step * 0.5
 	shape.position = Vector3(half, 0.0, half)
+	_refresh_prop_collision()
+
+
+## Com colunas esculpidas o chão vira uma lista de triângulos sem os quadrados delas: o
+## HeightMapShape3D não aceita buracos.
+func _refresh_collision_with_holes() -> void:
+	var vertices: PackedVector3Array = _arrays[Mesh.ARRAY_VERTEX]
+	var faces := PackedVector3Array()
+	faces.resize(_grid_index_count)
+	for k in _grid_index_count:
+		faces[k] = vertices[_indices[k]]
+	var trimesh := ConcavePolygonShape3D.new()
+	trimesh.set_faces(faces)
+	var shape: CollisionShape3D = _body.get_child(0)
+	shape.shape = trimesh
+	shape.scale = Vector3.ONE
+	shape.position = Vector3.ZERO
 	_refresh_prop_collision()
 
 

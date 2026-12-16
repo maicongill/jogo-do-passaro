@@ -378,7 +378,10 @@ func _update_info() -> void:
 	_info_name.text = info.name if content.count <= 1 else "%s  ×%d" % [info.name, content.count]
 	var details := "Pilha de até %d. Total no inventário: %d." % [
 			info.stack, inventory.count_of(content.id)]
-	if info.has("tool"):
+	if info.get("tool") == Digger.TOOL:
+		details = "Na hotbar, segure %s mirando o chão: cada golpe cava um pouco." \
+				% GameSettings.key_name("attack")
+	elif info.has("tool"):
 		details = _tool_hits(info)
 	_info_text.text = "%s\n%s" % [info.description, details]
 

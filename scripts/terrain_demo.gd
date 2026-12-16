@@ -38,7 +38,11 @@ var world := WorldSession.new()
 var _builder := Builder.new()
 var _build_thumbnails := BuildThumbnails.new()
 var _build_menu := BuildMenu.new()
+## Nuvens 3D; com o tipo de nuvem plana ficam escondidas.
+var _cloud_meshes := CloudMeshes.new()
 var _build_hud := BuildHud.new()
+## Cavar com a pá e aterrar com terra (edição do terreno).
+var _digger := Digger.new()
 ## Torres e outras estruturas do mundo (sessão Estruturas).
 var _structures := StructureManager.new()
 var _outline := MeshInstance3D.new()
@@ -87,6 +91,14 @@ func _ready() -> void:
 	_builder.struck.connect(_held_tool.swing)
 	_builder.struck.connect(_player.body.strike)
 	world.add_section("construcao", _builder.save_state, _builder.load_state)
+	# Depois do Builder: mirando o chão com a pá ou a terra, o clique é daqui; mirando uma peça,
+	# segue para ele.
+	_digger.name = "Digger"
+	add_child(_digger)
+	_digger.setup(_player, _manager, inventory, params)
+	_digger.swung.connect(_held_tool.swing)
+	_digger.swung.connect(_player.body.strike)
+	world.add_section("terreno_editado", _manager.sculpt.save_state, _manager.sculpt.load_state)
 	_build_thumbnails.name = "BuildThumbnails"
 	add_child(_build_thumbnails)
 	_rig.snap()
