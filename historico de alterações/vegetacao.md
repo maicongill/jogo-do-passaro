@@ -70,6 +70,25 @@ Arquivos: `scripts/terrain/chunk_builder.gd` (posições), `scripts/terrain/prop
   chão" (quanto a base segue o relevo, altura, raio sem grama e raio, tamanho e recorte do chão
   revolvido). Cada recurso tem escala e variedade em "Tamanho de cada objeto".
 
+### Flores e borboletas
+
+Arquivos: `scripts/terrain/grass_field.gd`, `scripts/terrain/butterflies.gd`,
+`shaders/flower.gdshader` e `shaders/butterfly.gdshader`. Imagens em `registro/flores/` e
+`registro/borboletas/`.
+
+- Sete flores do campo: malva, tremoço, papoula, margarida, centáurea, dedaleira e genciana.
+  Cada flor são dois cartões de pé cruzados, com o desenho de lado, e um deitado com o desenho
+  visto de cima. O caule e as folhas pegam a cor da grama do chão; só as pétalas têm cor própria.
+- Nascem no lugar de alguns tufos de grama, em manchas de uma espécie só com outras espalhadas,
+  e herdam do tufo tudo o que decide onde há grama (bioma, clareiras, depósitos, chão cavado). O
+  jogador não amassa as flores.
+- Menu Vegetação e rochas > Flores: densidade na planície e na floresta, quanto do campo tem
+  flores, tamanho das manchas e das flores. Um submenu por bioma dá o peso de cada espécie (na
+  floresta, mais dedaleira e genciana).
+- Borboletas: algumas flores ganham uma, que voa em volta dela batendo as asas e às vezes
+  plana. Todo o voo é do shader. O menu Borboletas ajusta quantas a cada 100 flores, tamanho,
+  raio, altura, velocidade do voo e batida das asas.
+
 ### Folhas caindo
 
 Arquivo: `scripts/terrain/falling_leaves.gd`.
@@ -173,3 +192,8 @@ Menu: aba Terreno > Terra.
 - Recursos do mundo: moita de fibra, lascas, minérios de ferro, cobre e estanho com modelo novo
   e depósitos de argila, areia e pedra que seguem o relevo, tiram a grama e revolvem o chão em
   volta. Commit conjunto feito pela sessão commit.
+
+### 2026-12-16
+
+- Flores do campo em manchas no meio da grama, com sete espécies e pesos por bioma, e borboletas
+  voando em volta delas.

@@ -123,6 +123,9 @@ Arquivo: `scripts/items/crafting.gd`. A tela é da sessão UI (`scripts/ui/craft
     de bronze + 1 carvão → 1 barra de bronze; 1 argila → 1 tijolo; 1 areia → 1 vidro; 2
     minérios de ferro + 1 carvão → 1 barra de ferro; 2 barras de ferro + 1 carvão → 1 barra de
     aço. A fornalha é instantânea (sem tempo de queima).
+  - Bigorna (`anvil`, custo alto): 2 barras de cobre, ferro ou aço → 1 chapa do mesmo metal;
+    1 barra de ferro → 4 pregos; 4 barras de ferro → 1 engrenagem de ferro.
+  - Pá de pedra, na mão: 2 galhos + 2 lascas + 1 corda.
   - Saíram: as ferramentas de madeira, os galhos e o bloco de pedra feitos na mão.
 - "tools" numa receita: itens que precisam estar no inventário mas não se gastam (o pilão).
 - `missing` diz o que falta (também as "tools"), `blocker(inventário, receita, estações := [])`
@@ -185,3 +188,9 @@ sessão UI.
   não se gastam ("tools"). Teste da coleta em `tests/test_harvest.gd`.
 - Machado e picareta na mão, balançando a cada golpe.
 - Tipo de terreno gravado no save do mundo.
+
+### 2026-12-16
+
+- Bigorna como estação, com chapas de cobre, ferro e aço, pregos e engrenagem de ferro.
+- Pá de pedra (ferramenta "shovel") e terra, o item que sai ao cavar e aterra o chão (a
+  mecânica é da sessão Terreno). O inventário explica a pá na caixa de detalhes.

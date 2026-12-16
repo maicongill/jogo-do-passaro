@@ -9,7 +9,7 @@
 :root {
   --bg: #edf1e7; --surface: #fbfcf8; --sunken: #e2e8db; --ink: #1c2a21; --muted: #56675b; --line: #cdd7c5;
   --accent: #2c6a3d;
-  --c-mundo: #6b7a70; --c-mao: #a26d12; --c-bancada: #2f7d47; --c-corte: #8b5730; --c-fornalha: #c94b1f; --c-martelo: #3e64a8;
+  --c-mundo: #6b7a70; --c-mao: #a26d12; --c-bancada: #2f7d47; --c-corte: #8b5730; --c-fornalha: #c94b1f; --c-bigorna: #6a5a8c; --c-martelo: #3e64a8;
   --warn-bg: #fbecd2; --warn-ink: #7a4a05; --bad-bg: #f8dcd3; --bad-ink: #8a2a10;
   --f-display: "Baloo 2", "Trebuchet MS", system-ui, sans-serif;
   --f-body: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
@@ -18,12 +18,12 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #111814; --surface: #19221d; --sunken: #0d130f; --ink: #e4ece2; --muted: #9aab9e; --line: #2b3a31;
   --accent: #7fc790;
-  --c-mundo: #9aa89e; --c-mao: #e2b35a; --c-bancada: #74c68b; --c-corte: #cf9b6c; --c-fornalha: #f08a5d; --c-martelo: #8fb0ea;
+  --c-mundo: #9aa89e; --c-mao: #e2b35a; --c-bancada: #74c68b; --c-corte: #cf9b6c; --c-fornalha: #f08a5d; --c-bigorna: #b3a2d6; --c-martelo: #8fb0ea;
   --warn-bg: #3a2c12; --warn-ink: #f2c879; --bad-bg: #3d1e15; --bad-ink: #f4a68a; color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #111814; --surface: #19221d; --sunken: #0d130f; --ink: #e4ece2; --muted: #9aab9e; --line: #2b3a31;
   --accent: #7fc790;
-  --c-mundo: #9aa89e; --c-mao: #e2b35a; --c-bancada: #74c68b; --c-corte: #cf9b6c; --c-fornalha: #f08a5d; --c-martelo: #8fb0ea;
+  --c-mundo: #9aa89e; --c-mao: #e2b35a; --c-bancada: #74c68b; --c-corte: #cf9b6c; --c-fornalha: #f08a5d; --c-bigorna: #b3a2d6; --c-martelo: #8fb0ea;
   --warn-bg: #3a2c12; --warn-ink: #f2c879; --bad-bg: #3d1e15; --bad-ink: #f4a68a; color-scheme: dark }
 
 * { box-sizing: border-box; }
@@ -155,8 +155,8 @@ footer { margin-top: 48px; font-size: 13px; color: var(--muted); }
 </style>
 
 <header class="wrap hero">
-  <div class="eyebrow">Mapa do desenvolvimento · retrato do código em 30/11/2026, commit fda593e</div>
-  <h1>Jogo do <span>Pássaro</span></h1>
+  <div class="eyebrow">Mapa do desenvolvimento · retrato do código em 16/12/2026, commit 74ba3a8</div>
+  <h1><span>Fledge</span></h1>
   <p class="lead">Tudo o que já está no jogo hoje: o mundo, os recursos, os itens e as receitas, a construção, o quero-quero e as telas. O que só existe no GDD ou no mapa de itens fica de fora. No fim da página estão as pontas soltas que apareceram no levantamento.</p>
   <div class="counts" id="counts"></div>
 </header>
@@ -200,14 +200,19 @@ footer { margin-top: 48px; font-size: 13px; color: var(--muted); }
       <li>Mar com faixa de praia</li></ul></div>
     <div class="card"><h3>Relevo</h3><ul>
       <li>Tipo de terreno ao criar o mundo: normal ou plano</li>
+      <li>Cavar com a pá e aterrar com terra: buracos, paredes e túneis, salvos no mundo</li>
       <li>Montanhas com linha de neve (sem pinheiro acima dela)</li>
       <li>Morros, vales e ilhas</li>
       <li>Parâmetros ajustáveis no painel do desenvolvedor</li></ul></div>
     <div class="card"><h3>Vegetação</h3><ul>
       <li>4 formas de árvore, pinheiro, arbusto de fibra e cacto, do Blender</li>
       <li>Grama pintada perto do jogador, com a cor do chão</li>
+      <li>Flores do campo em manchas (7 espécies), com borboletas voando em volta</li>
       <li>Folhas caindo das copas mais próximas</li>
       <li>Impostores e níveis de detalhe para a floresta distante</li></ul></div>
+    <div class="card"><h3>Céu e pedras</h3><ul>
+      <li>Nuvens 3D de esferas, com luz de forma só e sombra no chão (ou a camada plana)</li>
+      <li>Pedras feitas por código: 6 pedras-base juntadas em grupos, 7 tipos no mundo</li></ul></div>
     <div class="card"><h3>Estruturas</h3><ul>
       <li>Torres sorteadas por região, em chão firme, quase plano e longe de rio</li>
       <li>O chão em volta é aplainado; sem grama, árvore ou pedra dentro</li>
@@ -227,17 +232,20 @@ footer { margin-top: 48px; font-size: 13px; color: var(--muted); }
   <div class="pieces" id="pieces"></div>
   <div class="grid">
     <div class="card"><h3>Encaixe</h3><ul>
-      <li>Grade por células e níveis; paredes e pilares encaixam nas linhas</li>
-      <li>A primeira fundação pode subir até 2 m para nivelar no terreno</li>
-      <li>Pilar em pé nas quinas ou deitado, encostando nas paredes</li>
-      <li>Escada com altura de 0,5 m até uma célula (45°)</li></ul></div>
+      <li>Peças de tamanho livre, esticadas com o mouse em 2 ou 3 cliques; custo por m²</li>
+      <li>Parede em qualquer ângulo, com as pontas encaixando nas de outras paredes</li>
+      <li>Piso e fundação por dois cantos; a fundação sobe a altura para nivelar</li>
+      <li>Pilar em pé ou viga deitada; telhado, cumeeira e oitão por dois cantos e altura</li>
+      <li>Escada com largura e degraus escolhidos (<kbd>↑</kbd>/<kbd>↓</kbd>), subindo ou descendo</li>
+      <li>Clique direito volta um passo; medidas em cima do fantasma</li></ul></div>
     <div class="card"><h3>Uso das peças</h3><ul>
+      <li>Vão de porta ou janela aberto numa parede pronta, onde a mira estiver</li>
       <li>Vãos recebem porta ou janela</li>
       <li>Sem o martelo, clique na porta para abrir e fechar</li>
       <li>Mire numa estação e aperte <kbd>E</kbd> para abrir o painel dela</li>
       <li>Baú com 24 espaços</li></ul></div>
     <div class="card"><h3>Menu e painel</h3><ul>
-      <li>Menu das peças por grupo, com miniatura e custo</li>
+      <li>Menu das peças por grupo, em duas linhas, com miniatura e custo</li>
       <li>Painel no canto: peça escolhida, custo contra o que você tem, se cabe onde a mira está</li>
       <li>Miniaturas desenhadas ao abrir o jogo</li></ul></div>
   </div>
@@ -258,7 +266,8 @@ footer { margin-top: 48px; font-size: 13px; color: var(--muted); }
       <li>Voo livre sem colisão e voltar ao início, para testes</li>
       <li>Câmera em terceira pessoa orbital (botão direito gira, <kbd>Alt</kbd> + roda dá zoom)</li>
       <li>Primeira pessoa na altura dos olhos</li>
-      <li>Machado e picareta de pedra aparecem ao lado dele e balançam a cada golpe, junto com o golpe do corpo</li></ul></div>
+      <li>Machado e picareta de pedra aparecem ao lado dele e balançam a cada golpe, junto com o golpe do corpo</li>
+      <li>Pá de pedra cava o chão; terra na mão aterra, com uma esfera mostrando onde cai</li></ul></div>
   </div>
 </section>
 
@@ -269,6 +278,8 @@ footer { margin-top: 48px; font-size: 13px; color: var(--muted); }
       <li>Tela inicial com os mundos salvos, do último jogado ao mais antigo</li>
       <li>Jogar, renomear e apagar (com confirmação)</li>
       <li>Novo mundo: nome, seed opcional e tipo de terreno</li>
+      <li>Testes fora dos mundos: Modo desenvolvedor e Teste da construção, em chão plano em grade</li>
+      <li>Página Protótipos: as quatro opções de nuvem, com parâmetros para mexer</li>
       <li>Tela de carregamento com o céu do jogo e as etapas</li>
       <li>Salvamento automático, ao fechar e pelo menu, com o aviso “Mundo salvo”</li></ul></div>
     <div class="card"><h3>Inventário</h3><ul>
@@ -295,7 +306,8 @@ footer { margin-top: 48px; font-size: 13px; color: var(--muted); }
       <li>Criativo: fabricar e construir sem gastar nada (a estação ainda é exigida)</li>
       <li>Desenvolvedor: painel em <kbd>F1</kbd> com abas Terreno, Vegetação, Quero-quero, Estruturas e Criar</li>
       <li>Criar põe árvores, pedras e depósitos no mundo, com fantasma na mira</li>
-      <li>Mira no centro e contador de FPS colorido</li></ul></div>
+      <li>Mira no centro e contador de FPS colorido</li>
+      <li>Ajuda das teclas no canto, escondida com o botão Ocultar ou <kbd>H</kbd></li></ul></div>
   </div>
 </section>
 
@@ -323,6 +335,7 @@ const ITEMS = {
   campfire: ["Fogueira", "Galhos e pedras para acender um fogo.", 10],
   stone: ["Pedra", "Pedaço de rocha.", 50],
   flint: ["Lasca de pedra", "Lasca afiada. Cai ao quebrar pedra.", 50],
+  dirt: ["Terra", "Cavada do chão com a pá. Na mão, o clique aterra onde você mira.", 50, "fill"],
   clay: ["Argila", "Barro cavado dos depósitos, que nunca se esgotam.", 50],
   sand: ["Areia", "Cavada dos depósitos da praia e do deserto, sem fim.", 50],
   stone_block: ["Bloco de pedra", "Pedra lavrada em bloco.", 50],
@@ -335,6 +348,11 @@ const ITEMS = {
   bronze_mix: ["Mistura de bronze", "Cobre e estanho moídos no pilão, para fundir.", 50],
   copper_bar: ["Barra de cobre", "Cobre fundido do minério.", 50],
   bronze_bar: ["Barra de bronze", "Cobre e estanho fundidos juntos.", 50],
+  copper_plate: ["Chapa de cobre", "Duas barras de cobre batidas na bigorna.", 50],
+  iron_plate: ["Chapa de ferro", "Duas barras de ferro batidas na bigorna.", 50],
+  steel_plate: ["Chapa de aço", "Duas barras de aço batidas na bigorna.", 50],
+  nails: ["Pregos", "Batidos de uma barra de ferro na bigorna.", 50],
+  iron_gear: ["Engrenagem de ferro", "Peça forte das máquinas.", 50],
   iron_bar: ["Barra de ferro", "Ferro fundido do minério.", 50],
   steel_bar: ["Barra de aço", "Ferro refinado, mais duro.", 50],
   hammer: ["Martelo", "Na hotbar, abre a construção: escolha a peça e clique para colocar.", 1],
@@ -346,14 +364,16 @@ const ITEMS = {
   copper_pickaxe: ["Picareta de cobre", "Quebra pedras mais rápido que a de pedra.", 1, "pickaxe", 2.5],
   iron_pickaxe: ["Picareta de ferro", "Quebra pedras bem mais rápido.", 1, "pickaxe", 3],
   steel_pickaxe: ["Picareta de aço", "Quebra pedras quase de uma vez.", 1, "pickaxe", 4],
+  stone_shovel: ["Pá de pedra", "Cava o chão: sai terra por cima e pedra no fundo.", 1, "shovel", 1],
 };
 // Peças da construção que entram no mapa porque gastam itens ou destravam receitas.
 const PIECES = {
   st_workbench: ["Bancada geral", "Estação: ferramentas de metal, serra, pilão e mistura de bronze."],
   st_furnace: ["Fornalha", "Estação: carvão, barras de metal, tijolo e vidro."],
   st_cutting: ["Mesa de corte", "Estação: serra o tronco em tábuas."],
+  st_anvil: ["Bigorna", "Estação de ferraria: chapas, pregos e engrenagem de ferro."],
   st_chest: ["Baú", "Móvel com 24 espaços de itens."],
-  st_wood: ["Peças de madeira", "Fundação, piso, paredes, pilar, telhado, escada, meias peças, porta e janela, pagas em tábuas."],
+  st_wood: ["Peças de madeira", "Fundação, piso, parede, pilar, telhado, cumeeira, oitão e escada de tamanho livre, pagos em tábuas por m², mais porta e janela."],
   st_stone: ["Peças de pedra", "As mesmas peças de base, pagas em blocos de pedra."],
 };
 const VIA = {
@@ -362,15 +382,17 @@ const VIA = {
   bancada: ["Na bancada geral", "--c-bancada"],
   corte: ["Na mesa de corte", "--c-corte"],
   fornalha: ["Na fornalha", "--c-fornalha"],
+  bigorna: ["Na bigorna", "--c-bigorna"],
   martelo: ["Construído com o martelo", "--c-martelo"],
 };
-const STATION_NODE = { bancada: "st_workbench", corte: "st_cutting", fornalha: "st_furnace", martelo: "hammer" };
+const STATION_NODE = { bancada: "st_workbench", corte: "st_cutting", fornalha: "st_furnace", bigorna: "st_anvil", martelo: "hammer" };
 // [resultado, quantidade, onde, ingredientes, ferramentas que não se gastam]
 const RECIPES = [
   ["rope", 1, "mao", { fiber: 3 }],
   ["wood_gear", 1, "mao", { wood: 2 }],
   ["stone_axe", 1, "mao", { stick: 2, flint: 2, rope: 1 }],
   ["stone_pickaxe", 1, "mao", { stick: 2, flint: 2, rope: 1 }],
+  ["stone_shovel", 1, "mao", { stick: 2, flint: 2, rope: 1 }],
   ["hammer", 1, "mao", { wood: 1, stone: 2 }],
   ["campfire", 1, "mao", { stick: 4, stone: 4 }],
   ["stone_saw", 1, "bancada", { stick: 2, flint: 3, rope: 1 }],
@@ -390,21 +412,28 @@ const RECIPES = [
   ["glass", 1, "fornalha", { sand: 1 }],
   ["iron_bar", 1, "fornalha", { iron_ore: 2, coal: 1 }],
   ["steel_bar", 1, "fornalha", { iron_bar: 2, coal: 1 }],
+  ["copper_plate", 1, "bigorna", { copper_bar: 2 }],
+  ["iron_plate", 1, "bigorna", { iron_bar: 2 }],
+  ["steel_plate", 1, "bigorna", { steel_bar: 2 }],
+  ["nails", 4, "bigorna", { iron_bar: 1 }],
+  ["iron_gear", 1, "bigorna", { iron_bar: 4 }],
   ["st_workbench", 1, "martelo", { wood: 6, stone: 4, rope: 2 }],
   ["st_furnace", 1, "martelo", { stone: 12, clay: 6 }],
   ["st_cutting", 1, "martelo", { wood: 8, stone_saw: 1, wood_gear: 2 }],
+  ["st_anvil", 1, "martelo", { iron_bar: 5, stone: 10, wood_gear: 2 }],
   ["st_chest", 1, "martelo", { plank: 8 }],
-  ["st_wood", 1, "martelo", { plank: "2–6", stick: "2" }],
-  ["st_stone", 1, "martelo", { stone_block: "2–6" }],
+  ["st_wood", 1, "martelo", { plank: "por m²", stick: "2" }],
+  ["st_stone", 1, "martelo", { stone_block: "por m²" }],
 ];
-const GAME_RECIPES = 23;
+const GAME_RECIPES = 29;
 // De onde vem cada item coletado: objeto do mundo e quanto solta.
 const SOURCES = {
   wood: ["Árvore: 3", "Pinheiro: 4"],
   stick: ["Árvore e pinheiro: 2", "Arbusto de fibra: 1"],
   fiber: ["Arbusto de fibra: 2"],
   flint: ["Lasca solta no chão: 1", "Pedra quebrada: 1"],
-  stone: ["Pedra: 3", "Depósito de pedra: 1, sem fim"],
+  stone: ["Pedra: 3", "Depósito de pedra: 1, sem fim", "Cavar fundo com a pá: 1"],
+  dirt: ["Cavar o chão com a pá: 1"],
   clay: ["Depósito de argila: 1, sem fim"],
   sand: ["Depósito de areia: 1, sem fim"],
   iron_ore: ["Minério de ferro: 2"],
@@ -445,7 +474,7 @@ const COL_W = 150, GAP = 46, ROW = 54, NODE_H = 44, HEAD = 46;
 const graph = document.getElementById("graph"), svg = document.getElementById("edges");
 const cols = [];
 nodes.forEach(id => (cols[depthMemo[id]] ||= []).push(id));
-const ORDER0 = ["wood", "stick", "fiber", "flint", "stone", "clay", "sand", "copper_ore", "tin_ore", "iron_ore", "stone_block"];
+const ORDER0 = ["wood", "stick", "fiber", "flint", "stone", "dirt", "clay", "sand", "copper_ore", "tin_ore", "iron_ore", "stone_block"];
 const pos = {};
 cols[0].sort((a, b) => ORDER0.indexOf(a) - ORDER0.indexOf(b));
 cols[0].forEach((id, i) => pos[id] = { x: 0, y: HEAD + i * ROW });
@@ -508,7 +537,7 @@ nodes.forEach(to => parents[to].forEach(p => {
 }));
 
 document.getElementById("legend").innerHTML =
-  ["mao", "bancada", "corte", "fornalha", "martelo"].map(v => `<span><i style="border-color:var(${VIA[v][1]})"></i>${VIA[v][0]}</span>`).join("") +
+  ["mao", "bancada", "corte", "fornalha", "bigorna", "martelo"].map(v => `<span><i style="border-color:var(${VIA[v][1]})"></i>${VIA[v][0]}</span>`).join("") +
   `<span><i class="dash" style="border-color:var(--muted)"></i>Estação ou ferramenta exigida, não se gasta</span>` +
   `<span><span class="flag warn" style="position:static;display:inline-block"></span>Ainda sem uso</span>` +
   `<span><span class="flag bad" style="position:static;display:inline-block"></span>Sem como conseguir</span>`;
@@ -538,7 +567,8 @@ function renderFicha(id) {
   const tags = [];
   tags.push(`<span class="tag">Passo ${depthMemo[id]}</span>`);
   if (piece) tags.push(`<span class="tag">Peça da construção</span>`);
-  else if (it[3]) tags.push(`<span class="tag">${it[3] === "axe" ? "Machado" : "Picareta"} · força ${String(it[4]).replace(".", ",")}</span>`);
+  else if (it[3] === "fill") tags.push(`<span class="tag">Aterra o chão</span>`);
+  else if (it[3]) tags.push(`<span class="tag">${{ axe: "Machado", pickaxe: "Picareta", shovel: "Pá" }[it[3]]} · força ${String(it[4]).replace(".", ",")}</span>`);
   if (!piece) tags.push(`<span class="tag">Pilha de ${it[2]}</span>`);
   if (noSource(id)) tags.push(`<span class="tag bad">Nenhuma receita nem coleta dá este item</span>`);
   if (noUse(id)) tags.push(`<span class="tag warn">Ainda não é usado em nada</span>`);
@@ -556,7 +586,7 @@ function renderFicha(id) {
   const uses = children[id];
   const usa = uses.length
     ? `<div class="chips">${uses.map(u => chip(u.id)).join("")}</div>`
-    : `<p class="muted">${!piece && it[3] ? "Usado direto na coleta, para quebrar mais rápido." : piece ? "Fim da linha." : "Por enquanto nenhuma receita ou peça usa este item."}</p>`;
+    : `<p class="muted">${!piece && it[3] === "fill" ? "Usado direto no chão: aterra onde a mira está." : !piece && it[3] === "shovel" ? "Usado direto no chão: cava e dá terra ou pedra." : !piece && it[3] ? "Usado direto na coleta, para quebrar mais rápido." : piece ? "Fim da linha." : "Por enquanto nenhuma receita ou peça usa este item."}</p>`;
   document.getElementById("ficha").innerHTML = `
     <div><div class="top">${iconHTML(id).replace('class="ic', 'class="ic big')}<div><div class="eyebrow">${piece ? "Construção" : "Item"}</div><h3>${nameOf(id)}</h3></div></div>
       <p class="muted">${piece ? PIECES[id][1] : it[1]}</p><div class="tags">${tags.join("")}</div></div>
@@ -568,7 +598,7 @@ select("steel_pickaxe");
 
 // ---------- contagens ----------
 document.getElementById("counts").innerHTML = [
-  [Object.keys(ITEMS).length, "itens"], [GAME_RECIPES, "receitas"], [3, "estações"], [17, "peças de construção"], [5, "biomas"], [1, "mob montável"],
+  [Object.keys(ITEMS).length, "itens"], [GAME_RECIPES, "receitas"], [4, "estações"], [17, "peças de construção"], [5, "biomas"], [1, "mob montável"],
 ].map(([n, t]) => `<div><b>${n}</b><span class="muted">${t}</span></div>`).join("");
 
 // ---------- ciclo ----------
@@ -646,11 +676,10 @@ document.querySelectorAll("#harvest .chip[data-id]").forEach(c => c.addEventList
 
 // ---------- peças ----------
 const PIECE_GROUPS = [
-  ["Base", [["Fundação", "6"], ["Piso", "3"], ["Parede", "4"], ["Pilar", "2"]]],
-  ["Aberturas", [["Parede com vão de porta", "3"], ["Parede com vão de janela", "3"], ["Porta", "4 tábuas + 2 galhos"], ["Janela", "2 tábuas + 2 galhos"]]],
-  ["Telhado e escada", [["Telhado", "4"], ["Cumeeira", "4"], ["Escada", "5"]]],
-  ["Meias peças", [["Meia parede", "2"], ["Meio piso", "2"]]],
-  ["Estações e móveis", [["Bancada geral", "6 troncos + 4 pedras + 2 cordas"], ["Mesa de corte", "8 troncos + serra + 2 engrenagens"], ["Fornalha", "12 pedras + 6 argilas"], ["Baú", "8 tábuas"]]],
+  ["Base", [["Fundação", "por m² do chão"], ["Piso", "por m² do chão"], ["Parede", "por m² da face"], ["Pilar e viga", "por metro"]]],
+  ["Aberturas", [["Vão de porta", "abre na parede"], ["Vão de janela", "abre na parede"], ["Porta", "4 tábuas + 2 galhos"], ["Janela", "2 tábuas + 2 galhos"]]],
+  ["Telhado e escada", [["Telhado", "por m²"], ["Cumeeira", "por m²"], ["Oitão", "por m²"], ["Escada", "por m² da rampa"]]],
+  ["Estações e móveis", [["Bancada geral", "6 troncos + 4 pedras + 2 cordas"], ["Mesa de corte", "8 troncos + serra + 2 engrenagens"], ["Fornalha", "12 pedras + 6 argilas"], ["Bigorna", "5 barras de ferro + 10 pedras + 2 engrenagens"], ["Baú", "8 tábuas"]]],
 ];
 document.getElementById("pieces").innerHTML = PIECE_GROUPS.map(([g, list]) =>
   `<div class="card pgroup"><h3>${g}</h3>${list.map(([n, c]) => `<div class="prow"><span>${n}</span><span class="cost">${/^\d+$/.test(c) ? c + " do material" : c}</span></div>`).join("")}</div>`).join("");
@@ -662,7 +691,7 @@ const ISSUES = [
   ["bad", "Sem origem", `<b>Bloco de pedra</b> não sai de nenhuma receita nem coleta, então as peças de pedra só podem ser construídas no modo criativo.`, `Ver no mapa: clique em Bloco de pedra.`],
   ["warn", "Sem uso", `<b>${unused.map(nameOf).join(", ")}</b> são fabricados, mas nenhuma receita ou peça usa.`, `A fogueira também não é uma peça da construção, então não dá para colocá-la no chão.`],
   ...missingIcons.length ? [["warn", "Sem ícone", `${missingIcons.length} itens ainda não têm ícone em textures/itens: <b>${missingIcons.map(nameOf).join(", ")}</b>.`, `No mapa eles aparecem como um quadrado tracejado com a primeira letra.`]] : [],
-  ["warn", "Na mão", `Só o <b>machado e a picareta de pedra</b> têm modelo na mão. Os de cobre, ferro e aço funcionam, mas a mão fica vazia.`, `scripts/items/held_tool.gd, MODELS.`],
+  ["warn", "Na mão", `Só o <b>machado e a picareta de pedra</b> têm modelo na mão. Os de cobre, ferro e aço e a pá de pedra funcionam, mas a mão fica vazia.`, `scripts/items/held_tool.gd, MODELS.`],
   ["", "Arquivo parado", `Existem ícones e modelos de <b>machado e picareta de madeira</b> (wood_axe.png, machado_madeira.glb), mas nenhum item usa.`, `Hoje a primeira ferramenta é a de pedra.`],
   ["", "Arquivo parado", `O <b>lobo-guará</b> tem modelo e referência de animação, mas ainda não está no jogo.`, `models/lobo_guara_anime.glb.`],
   ["", "Na mão", `O <b>jogador</b> já tem corpo animado, mas a ferramenta ainda não fica presa na mão: flutua ao lado dele na terceira pessoa.`, `scripts/items/held_tool.gd, HAND.`],

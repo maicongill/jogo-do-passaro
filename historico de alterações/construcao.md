@@ -43,6 +43,37 @@ Arquivo: `scripts/building/build_pieces.gd`.
   da serra da mesa de corte, corpo e chaminé da fornalha.
 - Baú: cerca de 2 x 1 x 1,4 m (`CHEST_SCALE`), com tampa, cintas e fecho.
 
+### Peças de tamanho livre
+
+Arquivos: `scripts/building/build_pieces.gd` e `scripts/building/builder.gd`. Esta parte vale
+por cima do que a seção Peças diz das peças de tamanho fixo.
+
+- Grupos: Base (fundação, piso, parede, pilar), Aberturas (vão de porta, vão de janela, porta,
+  janela), Telhado e escada (telhado, cumeeira, oitão, escada) e Estações e móveis. As meias
+  peças e as paredes com vão saíram: os saves antigos viram a peça nova com o formato certo
+  (`Builder.OLD_PIECES`), com a porta ou janela no vão do meio.
+- As peças de base, o telhado e a escada são esticadas com o mouse, e o custo é por metro
+  quadrado (ou por metro, no pilar):
+  - Parede e escada: o 1º clique marca o começo, o mouse estica o comprimento, o 2º fixa, o
+    mouse escolhe a altura e o 3º coloca. A parede pode ir em qualquer ângulo, e as pontas
+    encaixam nas de outras paredes, fechando a quina.
+  - Piso e fundação: dois cantos, num retângulo que segue a grade da construção; a fundação
+    ainda sobe a altura antes do 3º clique. O piso esticado até uma parede cobre o topo dela.
+  - Pilar: em pé, marca um ponto e sobe a altura (embaixo de uma peça, fica pendurado nela);
+    deitado (a viga), marca uma ponta e estica até a outra, rente à parede em que começou.
+  - Telhado e cumeeira: dois cantos e a altura. A água sobe para longe da câmera, e a tecla de
+    girar vira de 90° em 90°. O oitão fecha o triângulo embaixo do telhado.
+  - Escada: largura e número de degraus escolhidos (↑/↓, ações `build_more` e `build_less`),
+    de 1 a 8 m de largura e 2 a 40 degraus; também desce, do alto de uma base até o chão.
+- O clique direito sem arrastar volta um passo. As medidas aparecem em cima do fantasma
+  ("3,5 × 4 m"), e a grade aparece em volta da mira, com as pontas em passos fixos.
+- Vão de porta e de janela: ferramentas que abrem o buraco numa parede pronta, onde a mira
+  estiver (a janela também na altura), mostrando quanto sobra de parede de cada lado. A tecla
+  de desmontar mirando num vão aberto fecha. Porta e janela entram no vão mirado do tipo delas.
+- Menu de peças em duas linhas: em cima a estrutura, embaixo o que entra nela.
+- Bigorna (`anvil`): estação de ferraria em meia célula, por 5 barras de ferro, 10 pedras e 2
+  engrenagens de madeira.
+
 ### Colocar e desmontar
 
 Arquivos: `scripts/building/builder.gd` e `scripts/terrain_demo.gd`.
@@ -59,7 +90,8 @@ Arquivos: `scripts/building/builder.gd` e `scripts/terrain_demo.gd`.
   2 m. Mirando no chão perto de uma construção (até 5 m), a peça encaixa no nível dela.
 - Grade desligada: posição exata da mira e giro de 15° em 15°.
 - Teclas (ações do GameSettings, trocáveis no menu de pausa): B menu de peças, T girar (90° com a
-  grade), V grade, X desmontar, ↑/↓ altura, C deitar ou levantar o pilar.
+  grade), V grade, X desmontar, C deitar ou levantar o pilar, ↑/↓ mais ou menos degraus na
+  escada. A altura das peças é escolhida com o mouse (Peças de tamanho livre).
 - Altura (↑/↓, passos de 25 cm): a primeira fundação de uma construção fica de 0 a 2 m acima do
   chão; o pilar, de 0 a 4 m acima do nível da grade ou do pé da parede.
 - A conferência de sobreposição encolhe cada caixa 25 cm de cada lado: encostar pode (paredes na
@@ -110,7 +142,8 @@ Arquivo: `scripts/test_player.gd`.
 
 ### Testes
 
-- `tests/test_building.gd`: encaixe, custo e devolução, vãos, bloqueios, altura, pilar, escada
+- `tests/test_building.gd`: peças de tamanho livre (parede, fundação e piso, pilar, telhado e
+  cumeeira em cima de quatro paredes, saves antigos), encaixe, custo e devolução, vãos, bloqueios, altura, pilar, escada
   (altura medida, entre paredes), estações (modelo, custo e mira), baú, quebrar golpeando e save.
 - `tests/test_movement.gd`: o jogador passa por borda, pedrinha e degrau de 40 cm e para na parede
   de 1,2 m, com colisão de verdade.
@@ -129,3 +162,10 @@ Arquivo: `scripts/test_player.gd`.
 - Bancada geral e mesa de corte entram como estações, e as três estações (com a fornalha) usam
   os modelos do Blender, com colisão em caixas e custo dos itens novos. A estação abre mirando
   nela, como o baú, em vez de pela distância.
+
+### 2026-12-16
+
+- Peças de tamanho livre esticadas com o mouse: parede, piso, fundação, pilar e viga, telhado,
+  cumeeira, oitão e escada com largura e degraus escolhidos. Vãos de porta e janela abertos numa
+  parede pronta; as meias peças e as paredes com vão saíram, com conversão dos saves. Menu de
+  peças em duas linhas e bigorna como estação.

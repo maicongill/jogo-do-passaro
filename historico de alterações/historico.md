@@ -127,15 +127,37 @@ Detalhes no jogo:
 ### Pedras geradas por código
 
 `scripts/terrain/rock_generator.gd` faz as pedras do mundo no lugar dos `pedras_anime*.glb`:
-- Cada pedra é um elipsoide cortado por 9 a 20 planos (espalhados em espiral, com lascas), com a
-  base reta enterrada. As faces saem grandes e planas.
-- Cada aresta ganha um plano a mais, que vira um chanfro fino e pega a luz.
-- A cor é o cinza-azulado `ROCK_BASE`, com ±5% de tom por face, como pincelada.
-- O AO vai na cor de vértice, por face: escurece perto do chão e onde uma pedra encosta na outra.
-- São sete montes (`RockGenerator.PILES`): rocha, rochedo, grupo, pedrinhas, menir, laje e lajes
-  encostadas. As alturas ficam em `PropMeshes.ROCK_HEIGHTS`.
-- Colisão, impostores e coleta são os mesmos das pedras de antes. O sorteio escolhe a forma
-  entre as sete, então as pedras dos mundos salvos mudam de forma, não de lugar.
+- Há seis pedras-base fixas (`RockGenerator.Base`), cada uma com a silhueta de uma pedra da
+  referência: matacão, pico, agulha, oval, bola e cunha. Pontos-chave dão o volume e cortes
+  lascados por cima dão as faces quebradas, com um chanfro fino nas arestas.
+- O gerador não inventa formas: junta de 1 a 5 pedras-base num grupo, mudando escala, esticada,
+  giro e inclinação. Os mesmos parâmetros (`DEFAULT_PARAMS`) e a mesma semente dão sempre o
+  mesmo grupo.
+- Cada tipo de pedra do mundo é uma receita (`RockGenerator.RECIPES`) com semente fixa,
+  escalada para a altura do jogo (`PropMeshes.ROCK_HEIGHTS`) e sem passar da vaga que o terreno
+  reserva para ela.
+- A cor é o cinza-azulado `ROCK_BASE`, com ±5% de tom por face, como pincelada. O AO vai na cor
+  de vértice, por face: escurece perto do chão e onde uma pedra encosta na outra.
+- A vitrine das pedras fica na cena de teste do desenvolvedor (`scripts/terrain/rock_showcase.gd`):
+  as pedras-base, uma grade de grupos com os parâmetros de um menu (R troca a semente) e os
+  tipos do mundo na altura do jogo, todos com colisão.
+
+### Nuvens 3D
+
+Arquivos: `scripts/terrain/cloud_meshes.gd` e `shaders/cloud_mesh.gdshader`.
+
+- Visual > Nuvens > "Tipo de nuvem" escolhe entre a camada plana pintada no céu e as nuvens 3D
+  (o padrão). As 3D são blocos de esferas em cima das partes grossas da camada, com a mesma conta
+  do `clouds.gdshaderinc` feita na CPU; a camada some do céu e a sombra no chão continua a dela.
+- A luz usa a direção que sai do centro da nuvem, e não a de cada esfera, então a nuvem inteira
+  pega luz e sombra como uma forma só, nas mesmas faixas de cor da camada. Ruído na superfície,
+  base mais escura e borda clara com o sol atrás.
+- As esferas andam com o vento junto com a sombra. As nuvens são refeitas em volta da câmera
+  quando ela se afasta, numa grade fixa no mundo.
+- O submenu Visual > Nuvens 3D ajusta espessura mínima, distância entre nuvens, largura, esferas
+  por nuvem, tamanho e altura das esferas, sorteio, luz e borda.
+- Os protótipos das outras opções de nuvem (camada com cartões, híbrido e volume) ficam em
+  `prototipos/nuvens/`, abertos pela página Protótipos do menu de mundos.
 
 ## Registro
 
@@ -160,6 +182,12 @@ Detalhes no jogo:
 
 - **Pedras geradas por código:** `RockGenerator` no lugar dos `pedras_anime*.glb`, com três
   formas novas (menir, laje e lajes encostadas).
+
+### 2026-12-16
+
+- Pedras refeitas a partir de seis pedras-base fixas juntadas em grupos, com a vitrine na cena
+  de teste do desenvolvedor.
+- Nuvens 3D de esferas (o novo padrão), com submenu próprio, e os protótipos de nuvem.
 
 ---
 
@@ -371,7 +399,44 @@ Arquivos: `scripts/test_player.gd` e `scripts/orbit_camera.gd`.
 - Segurar o botão direito gira a câmera, e a roda dá zoom.
 - A roda só conta ao apertar, e não conta com o mouse em cima do menu ou do mapa.
 
+### Cavar e aterrar
+
+Arquivos: `scripts/terrain/terrain_sculpt.gd`, `scripts/items/digger.gd` e os shaders
+`terrain_sculpt` e `sculpt_wire`.
+
+- Com a pá de pedra na hotbar, o botão de ataque mirando o chão cava um pouco a cada golpe e dá
+  terra até a camada de terra e pedra mais fundo. Com terra na hotbar, o mesmo botão gasta uma e
+  aterra onde a mira está. Uma esfera mostra onde o golpe cai: marrom para cavar, verde para
+  aterrar e vermelha quando não dá (aterrar em cima do jogador).
+- Colunas de 8 × 8 m viram voxels (malha por surface nets) quando editadas, e aí dá para
+  esculpir em qualquer direção: paredes, túneis, saliências. O chunk abre um buraco na malha e
+  na colisão onde há coluna esculpida, põe os objetos na superfície nova e tira a grama dali.
+- As edições ficam fora dos chunks, então sobrevivem quando um chunk é descartado ou refeito, e
+  vão para a seção "terreno_editado" do save. Um mundo gerado de novo começa sem nada cavado.
+- O chão mexido vira terra até a profundidade escolhida e pedra mais fundo; o que não foi mexido
+  continua com a cara de antes.
+- Menu "Edição do terreno": malha em wireframe, resolução dos voxels (1 m a 0,25 m, reamostrando
+  o que já foi editado), raio do buraco, quanto cada golpe cava e a camada de terra.
+
+### Cenas de teste
+
+Arquivos: `dev_teste.tscn` com `scripts/dev_teste.gd`, `dev_construcao.tscn` com
+`scripts/dev_construcao.gd` e `shaders/grade_prototipo.gdshader`.
+
+- Modo desenvolvedor: chão plano em y = 0 com grade de protótipo (linha a cada metro e mais
+  marcada a cada 5 m) e colisão infinita, o jogador e a câmera do jogo, sem terreno gerado. Os
+  objetos testados ficam no nó "Pedras", na frente de onde o jogador nasce; hoje é a vitrine das
+  pedras.
+- Teste da construção: o mesmo chão, de 200 × 200 m, com o martelo, as peças e o modo criativo,
+  além de degraus de 1 e 2 m e uma rampa num canto. Uma tecla troca a câmera.
+- Nada é salvo, e o Esc volta ao menu de mundos. O jogador e a câmera aceitam o terreno nulo
+  (o chão é só o da física).
+
 ### Testes
+
+Arquivo: `tests/test_sculpt.gd` confere a edição do terreno sem abrir o jogo: a pá cava e dá
+terra (pedra no fundo), a terra aterra, o chunk abre o buraco, a mira reconhece o chão e o save
+devolve o mesmo relevo.
 
 Arquivo: `tests/test_terrain.gd`. Testa:
 - a distribuição dos biomas e o tamanho de cada um;
@@ -430,6 +495,12 @@ A pasta `registro/` guarda os prints de cada mudança, numerados em ordem.
 
 - Terreno plano escolhido ao criar o mundo.
 - Primeira pessoa na altura dos olhos, com o corpo fazendo sombra e o mouse sempre travado.
+
+### 2026-12-16
+
+- Cavar com a pá e aterrar com terra: colunas editadas viram voxels, com camadas de terra e
+  pedra, save próprio e o menu "Edição do terreno". Teste em `tests/test_sculpt.gd`.
+- Cenas de teste em chão plano em grade: Modo desenvolvedor e Teste da construção.
 
 ---
 
@@ -871,6 +942,23 @@ Arquivos: `scripts/ui/pause_menu.gd` e `scripts/ui/game_settings.gd`. Criado por
 - Com o painel aberto, a hotbar centraliza no resto da tela e a ajuda das teclas sobe acima
   dela.
 
+### Ajuda das teclas
+
+- A ajuda das teclas, no canto de baixo à direita, tem o título "Teclas" e um botão Ocultar. A
+  tecla H (ação "keys_help", configurável) ou o botão trocam a ajuda por um botão pequeno que a
+  mostra de novo. A escolha fica gravada nas configurações.
+
+### Menu de mundos: nome, testes e protótipos
+
+Arquivo: `scripts/ui/world_menu.gd`.
+
+- O jogo passa a se chamar **Fledge** no título do menu e no `project.godot` (que agora pede a
+  Godot 4.8).
+- No pé da lista ficam os testes fora dos mundos: Modo desenvolvedor, Teste da construção e
+  Protótipos. Passar o mouse num botão troca a linha de baixo pela explicação dele.
+- Protótipos abre uma página com as cenas soltas de visual (hoje, as quatro opções de nuvem),
+  cada uma com um painel de parâmetros. Nada é salvo, e o Esc lá dentro volta para a página.
+
 ### Mapa (M) e minimapa
 
 Arquivo: `scripts/ui/map_screen.gd`. As imagens vêm do ChunkManager, o mesmo do painel.
@@ -985,3 +1073,8 @@ Arquivo: `scripts/ui/hotbar.gd`.
 - Ícones em pixel art de carvão, serra de pedra, pilão, mistura de bronze, barras de cobre,
   bronze e aço, tijolo e vidro; corda, engrenagem, fibra e fogueira redesenhados à mão (saiu o
   `desenhar_avulsos.gd`). Ícone do baú no menu de construção e na tela do baú.
+
+### 2026-12-16
+
+- Ajuda das teclas com botão Ocultar e tecla H, gravada nas configurações.
+- O jogo passa a se chamar Fledge. Menu de mundos com os testes e a página Protótipos.
