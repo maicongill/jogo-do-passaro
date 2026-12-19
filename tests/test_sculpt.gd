@@ -1,6 +1,7 @@
 extends SceneTree
-## Confere a edição do terreno sem abrir o jogo: a pá cava e dá terra (pedra no fundo), a terra
-## aterra, o chunk abre o buraco, a mira reconhece o chão e o save devolve o mesmo relevo.
+## Confere a edição do terreno sem abrir o jogo: a pá cava e dá terra, para na pedra, a picareta
+## quebra a pedra, a terra aterra (e fica terra mesmo no fundo), o chunk abre o buraco, a mira
+## reconhece o chão e o save devolve o mesmo relevo e os materiais.
 ## godot --headless --path . --script tests/test_sculpt.gd
 
 const MAX_FRAMES := 3000
@@ -74,17 +75,40 @@ func _run() -> void:
 	_check(not inside.is_empty() and _manager.is_ground_hit(inside)
 			and absf(inside.position.y - dug) < 0.3, "a colisão segue o buraco")
 
-	# Fundo o bastante, sai pedra.
+	# A pá cava até a pedra e para.
 	var depth := _params.f("sculpt_dirt_depth")
-	var stone_before := _inventory.count_of("stone")
-	for k in 40:
+	var sculpt := _manager.sculpt
+	for k in 60:
 		_digger.dig(_top(point), Vector3.UP)
 		await _settle()
-		if _manager.sculpt.is_stone(_top(point)):
+		if sculpt.ground_at(_top(point) - Vector3.UP * Digger.PROBE_DEPTH) \
+				== TerrainSculpt.Ground.STONE:
 			break
-	_digger.dig(_top(point), Vector3.UP)
-	_check(_inventory.count_of("stone") > stone_before,
-			"abaixo de %.1f m a pá dá pedra" % depth)
+	var stone_top := _top(point)
+	_check(sculpt.ground_at(stone_top - Vector3.UP * Digger.PROBE_DEPTH)
+			== TerrainSculpt.Ground.STONE, "a %.1f m de fundo a pá chega na pedra" % depth)
+	_check(_digger.dig_depth(TerrainSculpt.Ground.STONE) == 0.0, "a pá não entra na pedra")
+	var stone_before := _inventory.count_of("stone")
+	_digger.dig(stone_top, Vector3.UP)
+	await _settle()
+	_check(_inventory.count_of("stone") == stone_before and absf(_top(point).y - stone_top.y)
+			< 0.05, "golpe de pá na pedra não tira nada")
+
+	# A picareta quebra a pedra, mais devagar que a pá na terra.
+	_inventory.add("stone_pickaxe", 1)
+	_inventory.select(_hotbar_index("stone_pickaxe"))
+	var pick_depth := _digger.dig_depth(TerrainSculpt.Ground.STONE)
+	_check(pick_depth > 0.0 and pick_depth < _params.f("sculpt_strength"),
+			"a picareta de pedra entra %.2f m na pedra por golpe" % pick_depth)
+	_digger.dig(stone_top, Vector3.UP)
+	await _settle()
+	for k in 3:
+		_digger.dig(_top(point), Vector3.UP)
+		await _settle()
+	_check(_inventory.count_of("stone") > stone_before, "a picareta dá pedra (%d em 4 golpes)"
+			% (_inventory.count_of("stone") - stone_before))
+	_check(_top(point).y < stone_top.y - pick_depth * 2.0, "a picareta abaixa o fundo de pedra")
+	_inventory.select(_hotbar_index("stone_shovel"))
 
 	# Aterrar gasta terra e sobe o chão.
 	var low := _manager.height_at(point.x, point.z)
@@ -97,11 +121,28 @@ func _run() -> void:
 	_check(_inventory.count_of("dirt") == dirt_before - 4, "aterrar gasta uma terra por golpe")
 	_check(absf(high - low - step * 4.0) < 0.25,
 			"cada golpe aterra %.2f m, mesmo no fundo do poço (%.2f -> %.2f)" % [step, low, high])
+	var filled := _top(point) - Vector3.UP * Digger.PROBE_DEPTH
+	_check(sculpt.ground_at(filled) == TerrainSculpt.Ground.DIRT,
+			"a terra posta no fundo de pedra continua terra")
 
 	_check(_digger._touches_player(_player.global_position - Vector3.UP * 1.2, 1.0),
 			"não aterra em cima do jogador")
 	_check(not _digger._touches_player(point + Vector3(4.0, 0.0, 0.0), 1.0),
 			"aterra longe do jogador")
+
+	# Um buraco na divisa de dois chunks tira a saia dos dois (ela virava parede no buraco).
+	var size := _manager.world.chunk_size
+	var border := Vector3(ceilf(x / size) * size, 0.0, z)
+	border.y = _manager.height_at(border.x, border.z)
+	for k in 12:
+		_manager.sculpt.apply_brush(border - Vector3.UP * k * 0.5, 1.5, 0.0,
+				TerrainSculpt.Brush.DIG)
+	await _settle()
+	var skirts := 0
+	for side in [-0.5, 0.5]:
+		var chunk := _manager.chunk_at(border.x + side, border.z)
+		skirts += _skirt_triangles_near(chunk, border)
+	_check(skirts == 0, "a saia dos chunks sai do buraco na divisa (%d triângulos)" % skirts)
 
 	# O save devolve o mesmo relevo.
 	var before := _manager.sculpt.surface_height(point.x, point.z)
@@ -113,17 +154,82 @@ func _run() -> void:
 	var after := _manager.sculpt.surface_height(point.x, point.z)
 	_check(absf(after - before) < 0.001, "o save devolve o mesmo relevo (%.3f, %.3f)" % [
 			before, after])
+	_check(sculpt.ground_at(filled) == TerrainSculpt.Ground.DIRT, "o save guarda a terra posta")
+	var cells := sculpt.cells
+	sculpt.set_cells(24)
+	_check(sculpt.ground_at(filled) == TerrainSculpt.Ground.DIRT,
+			"mudar a resolução mantém a terra posta")
+	sculpt.set_cells(cells)
 	_check(_manager.height_at(point.x, point.z) < ground + 3.0, "o chunk continua com o buraco")
+	await _test_ores(x, z)
 	_finish()
+
+
+## Os veios: existem nas faixas de profundidade, aparecem no material e a picareta tira minério.
+func _test_ores(x: float, z: float) -> void:
+	var sculpt := _manager.sculpt
+	var found := {}
+	var stone := 0
+	var ore := 0
+	for depth in range(4, 60, 2):
+		for i in range(-20, 21, 2):
+			for j in range(-20, 21, 2):
+				var p := Vector3(x + i, 0.0, z + j)
+				p.y = _manager.ground_height(p.x, p.z) - depth
+				var what := sculpt.natural_ground(p)
+				if what == TerrainSculpt.Ground.STONE:
+					stone += 1
+				elif what != TerrainSculpt.Ground.DIRT:
+					ore += 1
+					if not found.has(what):
+						found[what] = p
+	print("      minério: %.1f%% da pedra" % (100.0 * ore / maxi(stone + ore, 1)))
+	_check(found.size() == 3, "os três minérios aparecem embaixo do início (%s)" % [found.keys()])
+	var copper: Vector3 = found.get(TerrainSculpt.Ground.COPPER, Vector3.INF)
+	if copper == Vector3.INF:
+		return
+	_check(sculpt.ground_at(copper) == TerrainSculpt.Ground.COPPER, "ground_at lê o veio de cobre")
+	var removed := sculpt.apply_brush(copper + Vector3.RIGHT * 3.0, 0.6, 0.0,
+			TerrainSculpt.Brush.DIG)
+	_check(not removed.is_empty(), "cavar devolve o volume tirado (%s)" % [removed])
+	_inventory.select(_hotbar_index("stone_pickaxe"))
+	var before := _inventory.count_of("copper_ore")
+	# Golpes descendo pelo veio, como se o fundo do buraco estivesse nele.
+	for k in 8:
+		_digger.dig(copper, Vector3.UP)
+		copper.y -= _digger.dig_depth(TerrainSculpt.Ground.COPPER)
+	await _settle()
+	_check(_inventory.count_of("copper_ore") > before, "a picareta no veio dá minério de cobre")
 
 
 func _test_dig(point: Vector3, ground: float) -> void:
 	_inventory.add("stone_shovel", 1)
 	_check(_digger.mode() == Digger.Mode.DIG, "com a pá na hotbar o clique cava")
 	var dirt_before := _inventory.count_of("dirt")
-	for k in 3:
+	for k in 4:
 		_digger.dig(_top(point), Vector3.UP)
-	_check(_inventory.count_of("dirt") == dirt_before + 3, "cada golpe perto da superfície dá terra")
+	var got := _inventory.count_of("dirt") - dirt_before
+	_check(got >= 2 and got <= 6, "4 golpes perto da superfície dão uns 4 de terra (%d)" % got)
+
+
+## Triângulos da saia (depois da grade nos índices em uso) a menos de 1 m de `point` no plano.
+func _skirt_triangles_near(chunk: TerrainChunk, point: Vector3) -> int:
+	var vertices: PackedVector3Array = chunk._arrays[Mesh.ARRAY_VERTEX]
+	var count := 0
+	for t in range(chunk._grid_index_count, chunk._indices.size(), 3):
+		var middle := chunk.position + (vertices[chunk._indices[t]]
+				+ vertices[chunk._indices[t + 1]] + vertices[chunk._indices[t + 2]]) / 3.0
+		if Vector2(middle.x - point.x, middle.z - point.z).length() < 1.0:
+			count += 1
+	return count
+
+
+func _hotbar_index(id: String) -> int:
+	for k in _inventory.hotbar_size:
+		if _inventory.slots[_inventory.hotbar_slot(k)].get("id") == id:
+			return k
+	assert(false, "%s não está na hotbar" % id)
+	return -1
 
 
 ## O ponto mais alto da coluna embaixo de `point`, onde a mira bateria olhando de cima.
@@ -143,7 +249,8 @@ func _settle() -> void:
 	var sculpt := _manager.sculpt
 	for k in 2000:
 		await process_frame
-		if sculpt._dirty.is_empty() and sculpt._touched_columns.is_empty() \
+		if sculpt._dirty.is_empty() and sculpt._jobs.is_empty() \
+				and sculpt._touched_columns.is_empty() \
 				and sculpt._new_columns.is_empty():
 			break
 	await physics_frame

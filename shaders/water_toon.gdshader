@@ -9,6 +9,13 @@ uniform vec3 deep_color : source_color = vec3(0.08, 0.32, 0.58);
 uniform vec3 foam_color : source_color = vec3(0.93, 0.98, 1.0);
 uniform float foam_width = 0.9;
 uniform float wave_speed = 0.35;
+// Chão original de cada coluna cavada pelo jogador em volta dele (ChunkManager._update_dug_map):
+// a água abaixo dele fica escondida, senão o plano do mar (que passa embaixo do mundo todo)
+// aparece no fundo de um buraco.
+uniform sampler2D dug_floor : filter_nearest, repeat_disable;
+uniform vec2 dug_origin = vec2(0.0);
+uniform float dug_size = 8.0;
+uniform float dug_count = 128.0;
 
 varying vec3 world_position;
 varying vec3 world_normal;
@@ -31,6 +38,11 @@ void vertex() {
 }
 
 void fragment() {
+	vec2 dug_uv = (world_position.xz - dug_origin) / (dug_size * dug_count);
+	if (all(greaterThanEqual(dug_uv, vec2(0.0))) && all(lessThan(dug_uv, vec2(1.0)))
+			&& world_position.y < texture(dug_floor, dug_uv).r - 0.05) {
+		discard;
+	}
 	float raw_depth = texture(depth_texture, SCREEN_UV).r;
 	vec4 scene = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, raw_depth, 1.0);
 	scene.xyz /= scene.w;

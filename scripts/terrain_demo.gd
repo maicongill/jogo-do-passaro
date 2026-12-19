@@ -125,6 +125,8 @@ func _ready() -> void:
 	add_child(_station_prompt)
 	_station_prompt.setup(_builder, _player, _inventory_screen)
 	_harvester.needs_tool.connect(_inventory_screen.show_needs_tool)
+	_digger.needs_tool.connect(_inventory_screen.show_needs_tool)
+	_digger.portion_changed.connect(_crosshair.show_portion)
 	settings.bindings_changed.connect(_inventory_screen.refresh_hint)
 	settings.creative_changed.connect(func(_on: bool) -> void: _inventory_screen.refresh_crafting())
 	# Depois do inventário, pelo mesmo motivo: o Esc fecha o menu de peças antes da pausa.

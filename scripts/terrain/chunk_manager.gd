@@ -70,6 +70,14 @@ var _wire_on := false
 var _leaves := FallingLeaves.new()
 var _grass := GrassField.new()
 var _sea := MeshInstance3D.new()
+## Colunas por lado do mapa das colunas cavadas que a água lê (dug_floor no water_toon).
+const DUG_COLUMNS := 128
+## Valor de coluna não cavada no mapa: a água nunca some.
+const NOT_DUG := -1.0e9
+var _dug_image := Image.create_empty(DUG_COLUMNS, DUG_COLUMNS, false, Image.FORMAT_RF)
+var _dug_texture := ImageTexture.create_from_image(_dug_image)
+## Coluna do canto do mapa.
+var _dug_corner := Vector2i(1 << 30, 1 << 30)
 var _debug := MeshInstance3D.new()
 var _debug_mesh := ImmediateMesh.new()
 var _debug_material := StandardMaterial3D.new()
@@ -91,6 +99,9 @@ func setup(terrain_params: TerrainParams, target: Node3D) -> void:
 	focus = target
 	_terrain_material.shader = preload("res://shaders/terrain_toon.gdshader")
 	_water_material.shader = preload("res://shaders/water_toon.gdshader")
+	_water_material.set_shader_parameter("dug_floor", _dug_texture)
+	_water_material.set_shader_parameter("dug_size", TerrainSculpt.SIZE)
+	_water_material.set_shader_parameter("dug_count", float(DUG_COLUMNS))
 	_prop_material.shader = preload("res://shaders/prop_toon.gdshader")
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	_lods.meshes = PropMeshes.build_all(_prop_material)
@@ -487,6 +498,28 @@ func _update_sea() -> void:
 	_sea.scale = Vector3(extent, 1.0, extent)
 	_sea.position.x = focus.global_position.x
 	_sea.position.z = focus.global_position.z
+	_update_dug_map(false)
+
+
+## O mar é um plano só embaixo do mundo todo, e rios e lagos também passam onde o jogador
+## cavou: a água abaixo do chão original de uma coluna cavada apareceria no fundo do buraco.
+## O mapa diz à água, em volta do jogador, o chão original de cada coluna cavada (NOT_DUG nas
+## outras), e ela some abaixo dele. Refeito quando surgem colunas ou o jogador se afasta.
+func _update_dug_map(force: bool) -> void:
+	var center := Vector2i((Vector2(focus.global_position.x, focus.global_position.z)
+			/ TerrainSculpt.SIZE).floor())
+	var corner := center - Vector2i.ONE * (DUG_COLUMNS / 2)
+	if not force and (corner - _dug_corner).abs().x < DUG_COLUMNS / 8 \
+			and (corner - _dug_corner).abs().y < DUG_COLUMNS / 8:
+		return
+	_dug_corner = corner
+	_dug_image.fill(Color(NOT_DUG, 0, 0))
+	for col: Vector2i in sculpt.columns:
+		var at := col - corner
+		if at.x >= 0 and at.y >= 0 and at.x < DUG_COLUMNS and at.y < DUG_COLUMNS:
+			_dug_image.set_pixel(at.x, at.y, Color(sculpt.floors[col], 0, 0))
+	_dug_texture.update(_dug_image)
+	_water_material.set_shader_parameter("dug_origin", Vector2(corner) * TerrainSculpt.SIZE)
 
 
 func _update_map() -> void:
@@ -570,12 +603,18 @@ func is_ground_hit(hit: Dictionary) -> bool:
 func refresh_sculpt(columns: Dictionary, created: bool) -> void:
 	var touched := {}
 	for col: Vector2i in columns:
-		var middle := (Vector2(col) + Vector2.ONE * 0.5) * TerrainSculpt.SIZE
-		touched[world.chunk_of(middle.x, middle.y)] = true
+		# Os cantos da coluna, um pouco para fora: a coluna na divisa também mexe na saia do
+		# chunk vizinho.
+		for corner: Vector2 in [Vector2(-0.1, -0.1), Vector2(1.1, -0.1), Vector2(-0.1, 1.1),
+				Vector2(1.1, 1.1)]:
+			var at := (Vector2(col) + corner) * TerrainSculpt.SIZE
+			touched[world.chunk_of(at.x, at.y)] = true
 	for coord: Vector2i in touched:
 		var chunk: TerrainChunk = chunks.get(coord)
 		if chunk != null:
 			chunk.apply_sculpt(sculpt, created)
+	if created:
+		_update_dug_map(true)
 
 
 ## Linhas da malha no chão e nos voxels.

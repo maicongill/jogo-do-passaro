@@ -514,6 +514,19 @@ static func schema() -> Array[Dictionary]:
 		# Camadas: grama na superfície intacta, terra até esta profundidade, pedra abaixo.
 		_num(g, "sculpt_dirt_depth", "Camada de terra até (m de profundidade)", 3, 0.5, 20, 0.5, l),
 	])
+	# Veios de minério no subsolo (scripts/terrain/ore_veins.gd): tubos compridos dentro da
+	# pedra, cada minério numa faixa de profundidade abaixo do chão original.
+	g = "Edição do terreno/Minérios"
+	list.append_array([
+		_num(g, "sculpt_ore_scale", "Tamanho das curvas dos veios (m)", 14, 4, 60, 1, l),
+		_num(g, "sculpt_ore_thickness", "Grossura dos veios", 0.12, 0.02, 0.4, 0.01, l),
+		_num(g, "sculpt_copper_from", "Cobre a partir de (m de profundidade)", 4, 0, 100, 1, l),
+		_num(g, "sculpt_copper_to", "Cobre até (m)", 25, 0, 100, 1, l),
+		_num(g, "sculpt_tin_from", "Estanho a partir de (m)", 10, 0, 100, 1, l),
+		_num(g, "sculpt_tin_to", "Estanho até (m)", 35, 0, 100, 1, l),
+		_num(g, "sculpt_iron_from", "Ferro a partir de (m)", 16, 0, 100, 1, l),
+		_num(g, "sculpt_iron_to", "Ferro até (m)", 60, 0, 100, 1, l),
+	])
 	g = "Câmera"
 	list.append_array([
 		_choice(g, "camera_mode", "Modo", 0,

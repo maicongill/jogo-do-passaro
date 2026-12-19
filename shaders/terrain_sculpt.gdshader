@@ -1,6 +1,8 @@
 // Chão esculpido pelo jogador (TerrainSculpt). Igual ao terrain_toon.gdshader, mais as
-// camadas: CUSTOM0.x é quanto o ponto foi mexido e CUSTOM0.y quanto dele é pedra. Onde nada
-// mudou a cor é a do chão de sempre; o que foi mexido vira terra, e pedra mais fundo.
+// camadas: CUSTOM0.x é quanto o ponto foi mexido e CUSTOM0.y o material (TerrainSculpt.Ground:
+// 0 terra, 1 pedra, 2 cobre, 3 estanho, 4 ferro). Onde nada mudou a cor é a do chão de sempre;
+// o que foi mexido mostra o material. O material vai sem interpolar (flat): um triângulo é de
+// um material só, e o veio aparece em facetas, sem cores misturadas na borda.
 // TerrainSculpt.sync_material copia para cá os uniforms do material do chão com o mesmo nome.
 shader_type spatial;
 
@@ -20,23 +22,28 @@ uniform bool contours_on = false;
 // de 70% desta distância até ela. O ChunkManager passa a distância do chão mais simples.
 uniform float flat_distance = 800.0;
 uniform float contour_interval = 10.0;
-// Chão revolvido em volta da argila e da pedra (UV2.y, ChunkBuilder._clear_flat_grass). A
-// textura se repete a cada `deposit_ground_size` metros; `deposit_ground_jag` é quanto o ruído
-// recorta a borda, que é dura como as outras do chão.
-uniform sampler2D deposit_ground_tex : source_color, filter_linear_mipmap, repeat_enable;
-uniform float deposit_ground_size = 3.0;
-uniform float deposit_ground_jag : hint_range(0.0, 1.0) = 0.35;
 // Tamanho das manchas da pedra, em metros.
 uniform float stone_size = 1.5;
+// Minérios: pedra mais escura com pedras de cor. A mancha clara e a escura de cada um.
+uniform vec3 copper_color : source_color = vec3(0.86, 0.5, 0.24);
+uniform vec3 copper_accent : source_color = vec3(0.24, 0.66, 0.55);
+uniform vec3 tin_color : source_color = vec3(0.86, 0.88, 0.92);
+uniform vec3 tin_accent : source_color = vec3(0.36, 0.34, 0.4);
+uniform vec3 iron_color : source_color = vec3(0.62, 0.28, 0.18);
+uniform vec3 iron_accent : source_color = vec3(0.36, 0.18, 0.14);
+// Tamanho das pedras de cor, em metros.
+uniform float ore_size = 0.35;
 
 varying vec3 world_position;
 varying vec3 world_normal;
-varying vec2 layers;
+varying float dug;
+varying flat float ground;
 
 void vertex() {
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = normalize(mat3(MODEL_MATRIX) * NORMAL);
-	layers = CUSTOM0.xy;
+	dug = CUSTOM0.x;
+	ground = CUSTOM0.y;
 }
 
 // A terra é lida nos três planos e misturada pela normal: nas paredes cavadas a textura não
@@ -55,6 +62,29 @@ vec3 stone(vec3 p) {
 	return rock_color * mix(0.78, 1.05, band);
 }
 
+// Pedra tingida da cor escura do minério, com pedras da cor clara, em degraus como o resto:
+// de longe o veio já se destaca da pedra.
+vec3 ore(vec3 p, vec3 light, vec3 accent) {
+	vec3 q = p / ore_size;
+	float n = terrain_noise(q.xz + q.y * 1.3) * 0.55 + terrain_noise(q.zy * 1.7 + 3.1) * 0.45;
+	vec3 color = mix(stone(p) * 0.8, accent, 0.5);
+	color = mix(color, light, step(0.55, n));
+	return color;
+}
+
+vec3 ground_color(float id, vec3 p, vec3 n) {
+	if (id < 0.5) {
+		return triplanar_dirt(p, n);
+	} else if (id < 1.5) {
+		return stone(p);
+	} else if (id < 2.5) {
+		return ore(p, copper_color, copper_accent);
+	} else if (id < 3.5) {
+		return ore(p, tin_color, tin_accent);
+	}
+	return ore(p, iron_color, iron_accent);
+}
+
 void fragment() {
 	CLOUD_FRAGMENT;
 	float height = world_position.y;
@@ -65,22 +95,11 @@ void fragment() {
 			length(world_position.xz - CAMERA_POSITION_WORLD.xz));
 	vec3 color = terrain_ground_color_lod(COLOR.rgb, COLOR.a, UV.x, UV.y, UV2.x, true,
 			world_position, 1.0 - world_normal.y, far, grass);
-	if (UV2.y > 0.0) {
-		vec2 p = world_position.xz;
-		float jag = (terrain_noise(p * 0.9) * 0.6 + terrain_noise(p * 2.7) * 0.4 - 0.5)
-				* deposit_ground_jag;
-		float ground = smoothstep(0.47, 0.53, UV2.y + jag);
-		vec3 dug = mix(texture(deposit_ground_tex, p / deposit_ground_size).rgb,
-				textureLod(deposit_ground_tex, vec2(0.5), 16.0).rgb, far);
-		color = mix(color, dug, ground);
-	}
 
 	// Transição curta: num meio-termo a cor de baixo seria a do chão íngreme, que é rocha.
-	float dug_amount = smoothstep(0.0, 0.08, layers.x);
+	float dug_amount = smoothstep(0.0, 0.08, dug);
 	if (dug_amount > 0.0) {
-		vec3 layer = mix(triplanar_dirt(world_position, world_normal), stone(world_position),
-				step(0.5, layers.y));
-		color = mix(color, layer, dug_amount);
+		color = mix(color, ground_color(ground, world_position, world_normal), dug_amount);
 	}
 
 	// Linhas de topografia: uma a cada intervalo de altura, e a cada cinco uma mais grossa.

@@ -127,6 +127,8 @@ func _fly(direction: Vector3, sprint: float) -> void:
 func _walk(direction: Vector3, sprint: float, delta: float) -> void:
 	# Sem terreno (manager nulo) o chão é só o da física, sem chunks para esperar nem mar.
 	var sea := -INF
+	# Num túnel abaixo do nível do mar não há mar: não boia.
+	var underground := false
 	if manager != null:
 		var x := global_position.x
 		var z := global_position.z
@@ -143,11 +145,12 @@ func _walk(direction: Vector3, sprint: float, delta: float) -> void:
 			_waiting_ground = false
 			global_position.y = ground + 1.5
 			velocity.y = 0.0
+		underground = manager.sculpt.is_sculpted(x, z) and global_position.y < ground - 0.5
 		sea = manager.world.sea_level
 	var speed := params.f("walk_speed") * sprint
 	velocity.x = direction.x * speed
 	velocity.z = direction.z * speed
-	if global_position.y < sea - 0.8:
+	if global_position.y < sea - 0.8 and not underground:
 		# Boia no mar.
 		velocity.y = move_toward(velocity.y, 3.0, params.f("gravity") * delta)
 	elif is_on_floor():

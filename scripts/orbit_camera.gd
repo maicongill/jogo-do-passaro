@@ -13,6 +13,8 @@ const ZOOM_STEP := 1.12
 ## Altura dos olhos em primeira pessoa, a partir do centro do jogador (a cápsula tem 1,8 m). A
 ## altura do alvo ("camera_height") vale na terceira pessoa e montado.
 const EYE_HEIGHT := 0.7
+## No túnel, distância que a câmera guarda da parede, em metros.
+const WALL_MARGIN := 0.3
 
 var params: TerrainParams
 ## Terreno do mundo. Nulo na cena de teste do desenvolvedor, onde o chão é o plano em y = 0.
@@ -111,8 +113,38 @@ func _process(delta: float) -> void:
 			# direita do centro e a mira (scripts/ui/crosshair.gd) não cai em cima dele.
 			var aim := _pivot - look.x * distance * params.f("camera_shoulder")
 			var position_3d := aim + look.z * distance
+			if _in_dug_column():
+				# Num buraco ou túnel cavado, as paredes ficariam entre a câmera e o jogador (e a
+				# câmera podia parar dentro da terra, vendo o chão por baixo): ela chega perto até
+				# não ter parede no meio.
+				var head := target.get_global_transform_interpolated().origin \
+						+ Vector3.UP * EYE_HEIGHT
+				# Só aproxima na mesma linha: a direção do olhar não muda (e a câmera pode chegar
+				# até o ponto de mira, onde não daria para olhar para ele).
+				aim = _clear_of_walls(head, aim)
+				_camera.global_transform = Transform3D(look, _clear_of_walls(aim, position_3d))
+				return
 			var ground := 0.0 if manager == null else maxf(
 					manager.height_at(position_3d.x, position_3d.z), manager.world.sea_level)
 			position_3d.y = maxf(position_3d.y, ground + 0.8)
 			_camera.global_transform = Transform3D(Basis.IDENTITY, position_3d) \
 					.looking_at(aim, Vector3.UP)
+
+
+## O jogador está numa coluna cavada (buraco, poço ou túnel)?
+func _in_dug_column() -> bool:
+	if manager == null:
+		return false
+	var at := target.global_position
+	return manager.sculpt.is_sculpted(at.x, at.z)
+
+
+## O ponto entre `from` e `wanted` mais perto de `wanted` sem parede no meio.
+func _clear_of_walls(from: Vector3, wanted: Vector3) -> Vector3:
+	var query := PhysicsRayQueryParameters3D.create(from, wanted, 1, [target.get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return wanted
+	var toward := wanted - from
+	var reach := maxf(from.distance_to(hit.position) - WALL_MARGIN, 0.0)
+	return from + toward.normalized() * minf(reach, toward.length())

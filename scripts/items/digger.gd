@@ -1,10 +1,15 @@
 class_name Digger
 extends Node3D
-## Cavar e aterrar o chão (TerrainSculpt). Com a pá na hotbar, o botão de ataque mirando o chão
-## cava um pouco a cada golpe e dá um item: terra até a camada de terra e pedra mais fundo. Com
-## terra na hotbar, o mesmo botão gasta uma e aterra onde a mira está. Uma esfera mostra onde o
-## golpe vai cair: marrom para cavar, verde para aterrar e vermelha quando não dá (aterrar em
-## cima do jogador).
+## Cavar e aterrar o chão (TerrainSculpt). Com a pá ou a picareta na hotbar, o botão de ataque
+## mirando o chão cava um pouco a cada golpe. O que sai é contado por volume, por material
+## (terra, pedra e os minérios dos veios, OreVeins): a cada PORTION m³ de um material entra um
+## item dele no inventário, e um anel em volta da mira mostra quanto falta para o próximo.
+## A pá só tira terra: na pedra ela não entra e pede a picareta, e num golpe que pega as duas
+## a pedra fica. A picareta tira tudo, mas rende menos na terra. Material duro e ferramenta
+## fraca cavam menos por golpe (DIG_SPEED vezes o "power" da ferramenta). Com terra na hotbar,
+## o mesmo botão gasta uma e aterra onde a mira está. Uma esfera mostra onde o golpe vai cair:
+## marrom para cavar, verde para aterrar e vermelha quando não dá (aterrar em cima do jogador,
+## ou a pá na pedra).
 ##
 ## Cada golpe tira (ou põe) uma esfera de raio "sculpt_radius" que entra "sculpt_strength"
 ## metros no chão (ou sai dele) no ponto mirado, na direção da normal: o buraco tem sempre a
@@ -16,11 +21,43 @@ extends Node3D
 
 ## Um golpe foi dado (para a animação da ferramenta e do corpo).
 signal swung
+## A ferramenta na mão não serve para o material mirado: pede `item_id` ou melhor.
+signal needs_tool(item_id: String)
+## Quanto já saiu do material do último golpe, em fração da porção (0 a 1), e a cor dele.
+signal portion_changed(fraction: float, color: Color)
 
-## O "tool" da pá em Items.
-const TOOL := "shovel"
+const Ground := TerrainSculpt.Ground
+## Os "tool" de Items que cavam.
+const SHOVEL := "shovel"
+const PICKAXE := "pickaxe"
 const DIRT := "dirt"
-const STONE := "stone"
+## O item que sai de cada material.
+const GROUND_ITEMS := {Ground.DIRT: DIRT, Ground.STONE: "stone", Ground.COPPER: "copper_ore",
+		Ground.TIN: "tin_ore", Ground.IRON: "iron_ore"}
+## Volume de cada material que vale um item, em m³. Um golpe da pá na terra tira uns 1,1 m³ e
+## um da picareta de pedra na pedra uns 0,5 m³: perto de um item por golpe.
+const PORTION := {Ground.DIRT: 1.1, Ground.STONE: 0.55, Ground.COPPER: 0.4, Ground.TIN: 0.4,
+		Ground.IRON: 0.4}
+## Quanto cada ferramenta ("tool" em Items) cava por golpe em cada material, vezes o "power"
+## dela, em fração de "sculpt_strength". Material fora da lista a ferramenta não tira.
+const DIG_SPEED := {
+	SHOVEL: {Ground.DIRT: 1.0},
+	PICKAXE: {Ground.DIRT: 0.5, Ground.STONE: 0.35, Ground.COPPER: 0.28, Ground.TIN: 0.28,
+			Ground.IRON: 0.2},
+}
+## Ferramenta pedida quando a da mão não tira o material.
+const NEEDED_TOOL := {Ground.DIRT: "stone_shovel", Ground.STONE: "stone_pickaxe",
+		Ground.COPPER: "stone_pickaxe", Ground.TIN: "stone_pickaxe", Ground.IRON: "stone_pickaxe"}
+## Cor dos torrões e do anel da mira de cada material.
+const GROUND_COLORS := {Ground.DIRT: Color(0.5, 0.36, 0.24), Ground.STONE: Color(0.62, 0.64, 0.7),
+		Ground.COPPER: Color(0.86, 0.5, 0.24), Ground.TIN: Color(0.86, 0.88, 0.92),
+		Ground.IRON: Color(0.72, 0.32, 0.2)}
+## Com o inventário cheio, o que sobra fica guardado até este tanto de porções.
+## Limites do quanto um golpe cava, em fração de "sculpt_strength".
+const MIN_DIG := 0.25
+const MAX_DIG := 1.5
+## O material mirado é o que está logo abaixo da superfície, a esta profundidade.
+const PROBE_DEPTH := 0.2
 ## Segurando o botão, um golpe a cada tanto, em segundos.
 const SWING_TIME := 0.35
 ## Distância máxima do ponto mirado até o jogador, em metros.
@@ -33,8 +70,7 @@ const RESOLUTION_CELLS := [8, 16, 24, 32]
 const DIG_COLOR := Color(0.55, 0.38, 0.22)
 const FILL_COLOR := Color(0.35, 0.85, 0.4)
 const BLOCKED_COLOR := Color(1.0, 0.3, 0.25)
-const DIRT_CHIPS := Color(0.5, 0.36, 0.24)
-const STONE_CHIPS := Color(0.62, 0.64, 0.7)
+const MAX_PENDING := 3.0
 
 enum Mode { NONE, DIG, FILL }
 
@@ -44,6 +80,8 @@ var inventory: Inventory
 var params: TerrainParams
 
 var _holding := false
+## Volume já tirado de cada material que ainda não virou item: {Ground: m³}.
+var _collected := {}
 var _cooldown := 0.0
 var _sphere := MeshInstance3D.new()
 var _sphere_material := StandardMaterial3D.new()
@@ -83,6 +121,7 @@ func _apply_params() -> void:
 	manager.set_wireframe(params.b("sculpt_wireframe"))
 	manager.sculpt.set_cells(RESOLUTION_CELLS[params.i("sculpt_resolution")])
 	manager.sculpt.set_dirt_depth(params.f("sculpt_dirt_depth"))
+	manager.sculpt.set_ore_params(params)
 
 
 ## O que o item escolhido na hotbar faz com o chão.
@@ -90,9 +129,29 @@ func mode() -> Mode:
 	var id: String = inventory.selected_item().get("id", "")
 	if id == DIRT:
 		return Mode.FILL
-	if id != "" and Items.info(id).get("tool") == TOOL:
+	if DIG_SPEED.has(_tool()):
 		return Mode.DIG
 	return Mode.NONE
+
+
+## O "tool" do item escolhido na hotbar, ou "".
+func _tool() -> String:
+	var id: String = inventory.selected_item().get("id", "")
+	return "" if id == "" else Items.info(id).get("tool", "")
+
+
+## Material logo abaixo do ponto mirado.
+func _ground_under(point: Vector3, normal: Vector3) -> Ground:
+	return manager.sculpt.ground_at(point - normal * PROBE_DEPTH)
+
+
+## Quanto o golpe entra no chão, em metros: 0 se a ferramenta na mão não tira o material.
+func dig_depth(ground: Ground) -> float:
+	var speeds: Dictionary = DIG_SPEED[_tool()]
+	if not speeds.has(ground):
+		return 0.0
+	var power: float = Items.info(inventory.selected_item().id).power
+	return params.f("sculpt_strength") * clampf(speeds[ground] * power, MIN_DIG, MAX_DIG)
 
 
 ## O clique só é daqui mirando o chão ao alcance; o golpe sai já e, segurando, repete.
@@ -118,19 +177,27 @@ func _physics_process(delta: float) -> void:
 	var point: Vector3 = hit.position
 	var normal: Vector3 = hit.normal
 	var radius := params.f("sculpt_radius")
-	var blocked := mode() == Mode.FILL and _touches_player(_sphere_center(point, normal, Mode.FILL),
-			radius)
+	var depth := params.f("sculpt_strength")
+	var blocked := false
+	if mode() == Mode.DIG:
+		depth = dig_depth(_ground_under(point, normal))
+		blocked = depth == 0.0
+	else:
+		blocked = _touches_player(_sphere_center(point, normal, depth, Mode.FILL), radius)
 	var color := DIG_COLOR if mode() == Mode.DIG else FILL_COLOR
 	if blocked:
 		color = BLOCKED_COLOR
 	# A esfera de mira tem a largura da boca do buraco (ou do monte), no ponto mirado.
 	_sphere.global_position = point
-	_sphere.scale = Vector3.ONE * _mouth_radius(radius)
+	var shown := depth if depth > 0.0 else params.f("sculpt_strength")
+	_sphere.scale = Vector3.ONE * _mouth_radius(radius, shown)
 	_sphere_material.albedo_color = Color(color, 0.3 if _holding else 0.18)
 	if not _holding or _cooldown > 0.0:
 		return
 	_cooldown = SWING_TIME
 	if blocked:
+		if mode() == Mode.DIG:
+			needs_tool.emit(NEEDED_TOOL[_ground_under(point, normal)])
 		return
 	if mode() == Mode.DIG:
 		dig(point, normal)
@@ -142,18 +209,38 @@ func _can_act() -> bool:
 	return mode() != Mode.NONE and player.mount == null and not player.flying
 
 
-## Cava em `point` (no chão, com a `normal` dele) e guarda o que saiu: pedra se o fundo do golpe
-## passa da camada de terra. Com o inventário cheio não cava: o aviso de cheio aparece.
+## Cava em `point` (no chão, com a `normal` dele) com a ferramenta da mão e soma o volume que
+## saiu de cada material; cada porção completa vira um item. Com uma ferramenta que não tira o
+## material mirado não cava (o aviso é do `_physics_process`). Com o inventário cheio cava
+## assim mesmo: o aviso de cheio aparece e o volume fica guardado (até MAX_PENDING porções).
 func dig(point: Vector3, normal: Vector3) -> void:
-	var bottom := point - normal * params.f("sculpt_strength")
-	var stone := manager.sculpt.is_stone(bottom)
-	if inventory.add(STONE if stone else DIRT, 1) > 0:
+	var ground := _ground_under(point, normal)
+	var depth := dig_depth(ground)
+	if depth == 0.0:
 		return
 	swung.emit()
 	_face(point)
-	manager.sculpt.apply_brush(_sphere_center(point, normal, Mode.DIG), params.f("sculpt_radius"),
-			0.0, TerrainSculpt.Brush.DIG)
-	_spawn_chips(point, STONE_CHIPS if stone else DIRT_CHIPS)
+	# A pá só tira terra; a picareta tira tudo.
+	var only := Ground.DIRT if not DIG_SPEED[_tool()].has(Ground.STONE) else -1
+	var removed := manager.sculpt.apply_brush(_sphere_center(point, normal, depth, Mode.DIG),
+			params.f("sculpt_radius"), 0.0, TerrainSculpt.Brush.DIG, 0.0, only)
+	for what: Ground in removed:
+		var portion: float = PORTION[what]
+		var total: float = _collected.get(what, 0.0) + removed[what]
+		var whole := floori(total / portion)
+		if whole > 0:
+			var left := inventory.add(GROUND_ITEMS[what], whole)
+			total -= (whole - left) * portion
+		_collected[what] = minf(total, portion * MAX_PENDING)
+	# O anel mostra o material mais raro que saiu (o minério, num golpe que pegou pedra junto;
+	# no Ground os minérios vêm depois da terra e da pedra).
+	var shown := ground
+	for what: Ground in removed:
+		if what > shown:
+			shown = what
+	portion_changed.emit(clampf(_collected.get(shown, 0.0) / PORTION[shown], 0.0, 1.0),
+			GROUND_COLORS[shown])
+	_spawn_chips(point, GROUND_COLORS[shown])
 
 
 ## Gasta uma terra e aterra em `point`.
@@ -162,20 +249,20 @@ func fill(point: Vector3, normal: Vector3) -> void:
 	assert(gone, "Aterrar sem terra no inventário")
 	swung.emit()
 	_face(point)
-	manager.sculpt.apply_brush(_sphere_center(point, normal, Mode.FILL), params.f("sculpt_radius"),
-			0.0, TerrainSculpt.Brush.FILL)
-	_spawn_chips(point, DIRT_CHIPS)
+	manager.sculpt.apply_brush(_sphere_center(point, normal, params.f("sculpt_strength"),
+			Mode.FILL), params.f("sculpt_radius"), 0.0, TerrainSculpt.Brush.FILL)
+	_spawn_chips(point, GROUND_COLORS[Ground.DIRT])
 
 
-## Centro da esfera que entra (cavar) ou sai (aterrar) "sculpt_strength" metros do chão.
-func _sphere_center(point: Vector3, normal: Vector3, what: Mode) -> Vector3:
-	var offset := params.f("sculpt_radius") - params.f("sculpt_strength")
+## Centro da esfera que entra (cavar) ou sai (aterrar) `depth` metros do chão.
+func _sphere_center(point: Vector3, normal: Vector3, depth: float, what: Mode) -> Vector3:
+	var offset := params.f("sculpt_radius") - depth
 	return point + normal * (offset if what == Mode.DIG else -offset)
 
 
-## Raio da boca do buraco: onde a esfera corta a superfície.
-func _mouth_radius(radius: float) -> float:
-	var offset := radius - minf(params.f("sculpt_strength"), radius)
+## Raio da boca do buraco: onde a esfera que entra `depth` metros corta a superfície.
+func _mouth_radius(radius: float, depth: float) -> float:
+	var offset := radius - minf(depth, radius)
 	return sqrt(radius * radius - offset * offset)
 
 

@@ -241,7 +241,8 @@ func apply_sculpt(sculpt: TerrainSculpt, columns_changed: bool) -> void:
 	if _res == 0:
 		return
 	_sculpt = sculpt
-	var holes := sculpt.has_columns_in(position.x, position.z, _res * _step)
+	# Com folga: coluna esculpida logo do outro lado da divisa tira a saia daqui.
+	var holes := sculpt.has_columns_in(position.x - 0.2, position.z - 0.2, _res * _step + 0.4)
 	if not holes and not _holes:
 		return
 	_sculpt_revision += 1
@@ -262,7 +263,18 @@ func _rebuild_ground() -> void:
 			if not _sculpt.is_sculpted(x, z):
 				kept.append_array(_full_indices.slice(q * 6, q * 6 + 6))
 		_grid_index_count = kept.size()
-		kept.append_array(_full_indices.slice(_res * _res * 6))
+		# A saia desce alguns metros na divisa: num buraco que passa por ela, ficaria uma parede
+		# no meio. Sai o triângulo cujo meio está numa coluna esculpida, de qualquer lado.
+		var vertices: PackedVector3Array = _arrays[Mesh.ARRAY_VERTEX]
+		for t in range(_res * _res * 6, _full_indices.size(), 3):
+			var middle := position + (vertices[_full_indices[t]] + vertices[_full_indices[t + 1]]
+					+ vertices[_full_indices[t + 2]]) / 3.0
+			var dug := false
+			for offset: Vector2 in [Vector2(0.1, 0.1), Vector2(-0.1, 0.1), Vector2(0.1, -0.1),
+					Vector2(-0.1, -0.1)]:
+				dug = dug or _sculpt.is_sculpted(middle.x + offset.x, middle.z + offset.y)
+			if not dug:
+				kept.append_array(_full_indices.slice(t, t + 3))
 		_indices = kept
 	var arrays := _arrays.duplicate()
 	arrays[Mesh.ARRAY_INDEX] = _indices

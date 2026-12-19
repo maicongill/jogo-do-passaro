@@ -34,15 +34,6 @@ const PROP_NAMES := {
 	ChunkBuilder.Prop.ROCK_SPIRE: "pedra",
 	ChunkBuilder.Prop.ROCK_SLAB: "pedra",
 	ChunkBuilder.Prop.ROCK_LEANING: "pedra",
-	ChunkBuilder.Prop.ORE: "minério",
-	ChunkBuilder.Prop.ORE_BOULDER: "minério",
-	ChunkBuilder.Prop.ORE_GROUP: "minério",
-	ChunkBuilder.Prop.ORE_PEBBLES: "minério",
-	ChunkBuilder.Prop.COPPER: "minério",
-	ChunkBuilder.Prop.COPPER_BOULDER: "minério",
-	ChunkBuilder.Prop.TIN: "minério",
-	ChunkBuilder.Prop.TIN_BOULDER: "minério",
-	ChunkBuilder.Prop.STONE_DEPOSIT: "depósito de pedra",
 }
 ## Aviso de item: quanto fica na tela e quanto leva para sumir, em segundos.
 const TOAST_TIME := 2.6
@@ -378,11 +369,13 @@ func _update_info() -> void:
 	_info_name.text = info.name if content.count <= 1 else "%s  ×%d" % [info.name, content.count]
 	var details := "Pilha de até %d. Total no inventário: %d." % [
 			info.stack, inventory.count_of(content.id)]
-	if info.get("tool") == Digger.TOOL:
-		details = "Na hotbar, segure %s mirando o chão: cada golpe cava um pouco." \
+	if info.get("tool") == Digger.SHOVEL:
+		details = "Na hotbar, segure %s mirando o chão: cada golpe cava um pouco de terra." \
 				% GameSettings.key_name("attack")
 	elif info.has("tool"):
 		details = _tool_hits(info)
+		if info.tool == Digger.PICKAXE:
+			details += "\nMirando o chão, cava terra e quebra a pedra embaixo dela."
 	_info_text.text = "%s\n%s" % [info.description, details]
 
 

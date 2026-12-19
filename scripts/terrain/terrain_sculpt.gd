@@ -1,16 +1,19 @@
 class_name TerrainSculpt
 extends Node3D
-## Edição do terreno pelo jogador. Colunas de 8 x 8 m viram voxels (malha por surface nets)
-## quando editadas, e aí dá para esculpir em qualquer direção: paredes, túneis, saliências.
+## Edição do terreno pelo jogador. Colunas de 8 x 8 m viram voxels (malha por surface nets,
+## montada numa thread pelo VoxelMesher) quando editadas, e aí dá para esculpir em qualquer direção: paredes, túneis, saliências.
 ## As edições ficam aqui, fora dos chunks, então sobrevivem quando um chunk é descartado ou
 ## refeito em outro nível de detalhe. O chunk só abre um buraco na malha dele onde há coluna
 ## esculpida (TerrainChunk.apply_sculpt). A resolução (células por eixo) pode mudar com o
 ## jogo rodando: o que já foi editado é reamostrado.
 ##
 ## Camadas: cada amostra guarda também quanto foi mexida (`m`, de 0 a 1). Onde nada mudou o
-## chão continua com a cara de antes (grama, rocha nas encostas...). O que foi mexido vira
-## terra até `dirt_depth` metros abaixo do chão original e pedra mais fundo; o que foi
-## adicionado é terra. A grama só some onde a superfície de cima mudou (grass_cut).
+## chão continua com a cara de antes (grama, rocha nas encostas...). O que foi mexido mostra o
+## material da amostra (`ground_at`): o natural vem da profundidade (`natural_ground`, terra até
+## `dirt_depth` metros abaixo do chão original, pedra mais fundo e os veios de minério do
+## OreVeins no meio da pedra); o que o jogador pôs fica
+## gravado no `p` do bloco (0 = natural, senão Ground + 1). A grama só some onde a superfície de
+## cima mudou (grass_cut).
 ##
 ## Quem edita no jogo é a pá (Digger). As edições vão para o save do mundo (`save_state`).
 
@@ -18,10 +21,13 @@ extends Node3D
 ## esfera sólida (subtração e união), o que mantém o campo de distância certo mesmo no fundo de
 ## um buraco já cavado, e então cada golpe anda sempre o mesmo tanto.
 enum Brush { ADD, REMOVE, FLATTEN, SMOOTH, DIG, FILL }
+## Material do chão. O número vai para a malha (CUSTOM0.y) e para o `p` dos blocos.
+enum Ground { DIRT, STONE, COPPER, TIN, IRON }
 
 const SIZE := 8.0 # lado de uma coluna, e de um bloco de voxels, em metros
 const T := 2.0 # truncamento do campo de distância (densidade > 0 = sólido)
-const MESH_BUDGET_USEC := 8000
+## Tempo por quadro para preparar malhas (ler o chão embaixo dos blocos) e aplicar as prontas.
+const MESH_BUDGET_USEC := 4000
 ## Espera depois da última edição antes de reposicionar objetos e grama dos chunks.
 const PROPS_DELAY := 0.3
 ## Lado da célula da máscara de grama, em metros.
@@ -31,19 +37,20 @@ const CUT_SIDE := 16 # células por lado de uma coluna (SIZE / CUT_STEP)
 const CUT_HEIGHT := 0.12
 const CUT_MARK := 0.3
 
-const CORNER_POS := [
-	Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(1, 1, 0),
-	Vector3(0, 0, 1), Vector3(1, 0, 1), Vector3(0, 1, 1), Vector3(1, 1, 1)]
-const EDGES := [0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7]
-
 var manager: ChunkManager
 var columns := {} # Vector2i -> Vector2i(y_min, y_max) dos blocos da coluna
+## Por coluna, o ponto mais baixo do chão original nela (para a água não aparecer no buraco).
+var floors := {}
 var blocks := {} # Vector3i -> Dictionary
 var wire_material: Material = null
 ## Por coluna, onde a grama não nasce mais: CUT_SIDE x CUT_SIDE bytes (1 = cortada).
 var grass_cut := {}
 ## Profundidade da camada de terra, abaixo do chão original.
 var dirt_depth := 3.0
+## Os veios de minério. Refeitos quando muda a semente do mundo ou um parâmetro deles.
+var veins := OreVeins.new()
+var _veins_seed := -1
+var _params: TerrainParams = null
 
 ## Células por eixo em um bloco; as amostras locais vão de -1 a cells + 1.
 var cells := 16:
@@ -52,12 +59,10 @@ var cells := 16:
 		vox = SIZE / cells
 		n = cells + 3
 		n2 = n * n
-		_corner_offsets = PackedInt32Array([0, 1, n, n + 1, n2, n2 + 1, n2 + n, n2 + n + 1])
 var vox := 0.5
 var n := 19
 var n2 := 361
 
-var _corner_offsets := PackedInt32Array([0, 1, 19, 20, 361, 362, 380, 381])
 var _dirty := {}
 var _material := ShaderMaterial.new()
 ## Colunas criadas e colunas editadas desde o último aviso aos chunks.
@@ -65,18 +70,8 @@ var _new_columns := {}
 var _touched_columns := {}
 var _props_timer := 0.0
 
-# Buffers usados durante a geração de uma malha.
-var _md := PackedFloat32Array()
-var _cell_vert := PackedInt32Array()
-var _verts := PackedVector3Array()
-var _normals := PackedVector3Array()
-var _colors := PackedColorArray()
-var _uvs := PackedVector2Array()
-var _uv2s := PackedVector2Array()
-var _layers := PackedFloat32Array()
-var _mm := PackedFloat32Array()
-var _indices := PackedInt32Array()
-var _origin := Vector3.ZERO
+## Malhas sendo montadas nas threads: Vector3i -> {"task": id, "mesher": VoxelMesher}.
+var _jobs := {}
 
 
 func setup(chunk_manager: ChunkManager) -> void:
@@ -92,6 +87,25 @@ func sync_material(terrain_material: ShaderMaterial) -> void:
 			_material.set_shader_parameter(uniform.name, value)
 
 
+## Os parâmetros dos veios mudaram (ou é a primeira vez): refaz e pinta tudo de novo.
+func set_ore_params(params: TerrainParams) -> void:
+	_params = params
+	_veins_seed = -1
+	_update_veins()
+	for key: Vector3i in blocks:
+		_dirty[key] = true
+
+
+## Mundo novo tem outra semente e outros veios.
+func _update_veins() -> void:
+	assert(_params != null, "TerrainSculpt sem set_ore_params")
+	if manager.world.seed_value == _veins_seed:
+		return
+	_veins_seed = manager.world.seed_value
+	veins = OreVeins.new()
+	veins.setup(_veins_seed, _params)
+
+
 func set_dirt_depth(depth: float) -> void:
 	if is_equal_approx(depth, dirt_depth):
 		return
@@ -103,20 +117,33 @@ func set_dirt_depth(depth: float) -> void:
 func _process(delta: float) -> void:
 	# A cor dos voxels vem do chunk embaixo: o bloco de um chunk que ainda não carregou (save
 	# aberto agora, ou longe do jogador) espera por ele.
+	# A malha é montada numa thread; um bloco editado de novo enquanto a dele roda espera ela
+	# acabar e entra de novo.
 	var waiting := 0
-	if not _dirty.is_empty():
-		var t0 := Time.get_ticks_usec()
-		for key: Vector3i in _dirty.keys():
-			if Time.get_ticks_usec() - t0 > MESH_BUDGET_USEC:
-				break
-			if not _ground_loaded(key):
-				waiting += 1
-				continue
-			_dirty.erase(key)
-			if blocks.has(key):
-				_mesh_block(blocks[key])
+	var t0 := Time.get_ticks_usec()
+	for key: Vector3i in _jobs.keys():
+		if Time.get_ticks_usec() - t0 > MESH_BUDGET_USEC:
+			break
+		var job: Dictionary = _jobs[key]
+		if not WorkerThreadPool.is_task_completed(job.task):
+			continue
+		WorkerThreadPool.wait_for_task_completion(job.task)
+		_jobs.erase(key)
+		if blocks.has(key):
+			_apply_mesh(blocks[key], job.mesher)
+	for key: Vector3i in _dirty.keys():
+		if Time.get_ticks_usec() - t0 > MESH_BUDGET_USEC:
+			break
+		if _jobs.has(key):
+			continue
+		if not _ground_loaded(key):
+			waiting += 1
+			continue
+		_dirty.erase(key)
+		if blocks.has(key):
+			_start_mesh(blocks[key])
 	# Só depois da malha pronta: o buraco no chão não pode aparecer antes dos voxels.
-	if _dirty.size() > waiting:
+	if _dirty.size() > waiting or not _jobs.is_empty():
 		return
 	if not _new_columns.is_empty():
 		var created := _new_columns
@@ -135,17 +162,31 @@ func _ground_loaded(key: Vector3i) -> bool:
 	return manager.chunk_at((key.x + 0.5) * SIZE, (key.z + 0.5) * SIZE) != null
 
 
-## O que foi cavado aqui sai como pedra? Fundo demais em relação ao chão original (abaixo da
-## camada de terra). Terra adicionada pelo jogador fica acima do chão, então é terra.
-func is_stone(point: Vector3) -> bool:
-	return manager.ground_height(point.x, point.z) - point.y > dirt_depth
+## Material do chão gerado neste ponto: terra até `dirt_depth` abaixo do chão original, pedra
+## ou minério mais fundo (OreVeins). Acima do chão original (terra posta pelo jogador) é terra.
+func natural_ground(point: Vector3) -> Ground:
+	_update_veins()
+	return veins.ground(point, manager.ground_height(point.x, point.z) - point.y, dirt_depth)
 
 
-## As densidades e marcações vão comprimidas (zstd) e em base64, um texto curto no save.
+## Material neste ponto: o que o jogador pôs na amostra mais próxima, ou o natural.
+func ground_at(point: Vector3) -> Ground:
+	var s := Vector3i((point / vox).round())
+	var key := Vector3i(_fdiv(s.x, cells), _fdiv(s.y, cells), _fdiv(s.z, cells))
+	if blocks.has(key):
+		var l := s - key * cells
+		var placed: int = blocks[key].p[(l.x + 1) + (l.y + 1) * n + (l.z + 1) * n2]
+		if placed > 0:
+			return placed - 1 as Ground
+	return natural_ground(point)
+
+
+## As densidades, marcações e materiais postos vão comprimidos (zstd) e em base64, um texto
+## curto no save.
 func save_state() -> Dictionary:
 	var saved := {}
 	for key: Vector3i in blocks:
-		saved[key] = [_pack(blocks[key].d), _pack(blocks[key].m)]
+		saved[key] = [_pack(blocks[key].d), _pack(blocks[key].m), _pack_bytes(blocks[key].p)]
 	return {"cells": cells, "columns": columns.duplicate(), "blocks": saved,
 			"grass_cut": grass_cut.duplicate()}
 
@@ -160,15 +201,31 @@ func load_state(data: Dictionary) -> void:
 	grass_cut = data.grass_cut.duplicate()
 	var size := n * n2 * 4
 	for key: Vector3i in data.blocks:
-		var pair: Array = data.blocks[key]
-		_add_block(key, _unpack(pair[0], size), _unpack(pair[1], size))
+		var saved: Array = data.blocks[key]
+		# Saves de antes dos materiais postos têm só densidade e marcações: tudo natural.
+		var placed := PackedByteArray()
+		placed.resize(n * n2)
+		if saved.size() == 3:
+			placed = _unpack_bytes(saved[2], n * n2)
+		_add_block(key, _unpack(saved[0], size), _unpack(saved[1], size), placed)
 	for col: Vector2i in columns:
 		_new_columns[col] = true
+		floors[col] = _column_floor(col)
 	set_cells(wanted)
 
 
 static func _pack(values: PackedFloat32Array) -> String:
 	return Marshalls.raw_to_base64(values.to_byte_array().compress(FileAccess.COMPRESSION_ZSTD))
+
+
+static func _pack_bytes(values: PackedByteArray) -> String:
+	return Marshalls.raw_to_base64(values.compress(FileAccess.COMPRESSION_ZSTD))
+
+
+static func _unpack_bytes(text: String, size: int) -> PackedByteArray:
+	var values := Marshalls.base64_to_raw(text).decompress(size, FileAccess.COMPRESSION_ZSTD)
+	assert(values.size() == size, "Materiais do bloco de voxels do save com tamanho errado")
+	return values
 
 
 static func _unpack(text: String, size: int) -> PackedFloat32Array:
@@ -180,10 +237,14 @@ static func _unpack(text: String, size: int) -> PackedFloat32Array:
 
 ## Mundo novo: as edições eram do mundo antigo.
 func clear() -> void:
+	for key: Vector3i in _jobs:
+		WorkerThreadPool.wait_for_task_completion(_jobs[key].task)
+	_jobs.clear()
 	for key: Vector3i in blocks:
 		blocks[key].body.queue_free()
 	blocks.clear()
 	columns.clear()
+	floors.clear()
 	grass_cut.clear()
 	_dirty.clear()
 	_new_columns.clear()
@@ -273,15 +334,23 @@ func set_cells(new_cells: int) -> void:
 	if new_cells == cells:
 		return
 	var old := {"cells": cells, "n": n, "n2": n2, "vox": vox, "data": {}, "marks": {}}
+	var old_placed := {}
 	for key: Vector3i in blocks:
 		old.data[key] = blocks[key].d
 		old.marks[key] = blocks[key].m
+		old_placed[key] = blocks[key].p
+	var old_cells := cells
+	var old_n := n
+	var old_n2 := n2
 	cells = new_cells
 	for key: Vector3i in blocks:
 		var d := PackedFloat32Array()
 		d.resize(n * n2)
 		var marks := PackedFloat32Array()
 		marks.resize(n * n2)
+		var placed := PackedByteArray()
+		placed.resize(n * n2)
+		var src: PackedByteArray = old_placed[key]
 		var o := Vector3(key) * SIZE
 		var ratio: float = vox / old.vox
 		for lz in range(-1, n - 1):
@@ -290,8 +359,12 @@ func set_cells(new_cells: int) -> void:
 					var i := (lx + 1) + (ly + 1) * n + (lz + 1) * n2
 					d[i] = _sample_old(old, "data", key, o, lx * ratio, ly * ratio, lz * ratio)
 					marks[i] = _sample_old(old, "marks", key, o, lx * ratio, ly * ratio, lz * ratio)
+					# O material não se mistura: vale o da amostra antiga mais próxima.
+					var near := Vector3i((Vector3(lx, ly, lz) * ratio).round()).clamp(-Vector3i.ONE, Vector3i.ONE * old_cells + Vector3i.ONE)
+					placed[i] = src[(near.x + 1) + (near.y + 1) * old_n + (near.z + 1) * old_n2]
 		blocks[key].d = d
 		blocks[key].m = marks
+		blocks[key].p = placed
 		_dirty[key] = true
 
 
@@ -351,8 +424,13 @@ func _normal_y(x: float, z: float) -> float:
 # --- Edição ------------------------------------------------------------------
 
 ## `amount` em metros por aplicação (ADD/REMOVE) ou taxa de 0 a 1 (FLATTEN/SMOOTH). Em DIG e
-## FILL, `center` e `radius` são a esfera tirada ou posta, e `amount` não conta.
-func apply_brush(center: Vector3, radius: float, amount: float, mode: Brush, target := 0.0) -> void:
+## FILL, `center` e `radius` são a esfera tirada ou posta, e `amount` não conta. Em DIG,
+## `only` (um Ground) faz o golpe tirar só esse material: a pá tira a terra e a pedra fica.
+## O que ADD e FILL põem onde era ar fica gravado como terra. Devolve quanto saiu de cada
+## material, em m³ ({Ground: volume}; vazio fora de DIG).
+func apply_brush(center: Vector3, radius: float, amount: float, mode: Brush, target := 0.0,
+		only := -1) -> Dictionary:
+	var removed := {}
 	var sphere_radius := radius
 	if mode == Brush.DIG or mode == Brush.FILL:
 		# Um pouco além da esfera, para as amostras de fora ficarem coerentes com a borda nova.
@@ -386,6 +464,7 @@ func apply_brush(center: Vector3, radius: float, amount: float, mode: Brush, tar
 		var block: Dictionary = blocks[key]
 		var d: PackedFloat32Array = block.d
 		var marks: PackedFloat32Array = block.m
+		var placed: PackedByteArray = block.p
 		var o := key * cells
 		var l0 := (smin - o).clamp(lmin, lmax)
 		var l1 := (smax - o).clamp(lmin, lmax)
@@ -414,6 +493,9 @@ func apply_brush(center: Vector3, radius: float, amount: float, mode: Brush, tar
 							var avg := _smooth_avg(snaps, key, o, lx, ly, lz)
 							v = lerpf(v, avg, clampf(amount * w, 0.0, 1.0))
 						Brush.DIG:
+							if v > dist - sphere_radius and only >= 0 \
+									and _sample_ground(placed[i], o + Vector3i(lx, ly, lz)) != only:
+								continue
 							v = minf(v, dist - sphere_radius)
 						Brush.FILL:
 							v = maxf(v, sphere_radius - dist)
@@ -422,14 +504,33 @@ func apply_brush(center: Vector3, radius: float, amount: float, mode: Brush, tar
 					var old_v := d[i]
 					if absf(v - old_v) > 0.002 and (absf(old_v) < T or absf(v) < T):
 						marks[i] = maxf(marks[i], smoothstep(0.0, 0.35, w))
+					# Volume tirado: quanto da amostra deixou de ser sólido. Cada amostra conta uma
+					# vez só, no bloco dono dela (as margens repetem as do vizinho).
+					if mode == Brush.DIG and v < old_v and lx >= 0 and ly >= 0 and lz >= 0 \
+							and lx < cells and ly < cells and lz < cells:
+						var gone := clampf(0.5 + old_v / vox, 0.0, 1.0) - clampf(0.5 + v / vox, 0.0, 1.0)
+						if gone > 0.0:
+							var what := _sample_ground(placed[i], o + Vector3i(lx, ly, lz))
+							removed[what] = float(removed.get(what, 0.0)) + gone * sv * sv * sv
+					if old_v <= 0.0 and v > old_v:
+						placed[i] = Ground.DIRT + 1
 					d[i] = v
 					changed = true
 		if changed:
 			block.d = d
 			block.m = marks
+			block.p = placed
 			_dirty[key] = true
 			_touched_columns[Vector2i(key.x, key.z)] = true
 	_props_timer = PROPS_DELAY
+	return removed
+
+
+## Material de uma amostra (coordenadas globais da grade), com o valor do `p` dela.
+func _sample_ground(placed: int, s: Vector3i) -> Ground:
+	if placed > 0:
+		return placed - 1 as Ground
+	return natural_ground(Vector3(s) * vox)
 
 
 func _smooth_avg(snaps: Dictionary, key: Vector3i, o: Vector3i, lx: int, ly: int, lz: int) -> float:
@@ -473,12 +574,24 @@ func _ensure_column(col: Vector2i) -> void:
 			mx = maxf(mx, h)
 	var r := Vector2i(floori((mn - T - 1.0) / SIZE), floori((mx + T + 1.0) / SIZE))
 	columns[col] = r
+	floors[col] = mn
 	for y in range(r.x, r.y + 1):
 		_create_block(Vector3i(col.x, y, col.y))
 	_new_columns[col] = true
 	# As vizinhas mudam quem gera as arestas da borda.
 	for off: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 		_mark_column_dirty(col + off)
+
+
+## Ponto mais baixo do chão original na coluna, em 3 x 3 pontos (coluna vinda do save, talvez
+## longe dos chunks carregados).
+func _column_floor(col: Vector2i) -> float:
+	var lowest := INF
+	for k in 3:
+		for m in 3:
+			lowest = minf(lowest, manager.ground_height((col.x + m * 0.5) * SIZE,
+					(col.y + k * 0.5) * SIZE))
+	return lowest
 
 
 func _ensure_block(key: Vector3i) -> void:
@@ -524,11 +637,15 @@ func _create_block(key: Vector3i) -> void:
 				d[base + (ly + 1) * n] = clampf((h - (o.y + ly) * vox) * ny, -T, T)
 	var marks := PackedFloat32Array()
 	marks.resize(n * n2)
-	_add_block(key, d, marks)
+	var placed := PackedByteArray()
+	placed.resize(n * n2)
+	_add_block(key, d, marks, placed)
 
 
-## Corpo, malha e colisão do bloco, com densidades `d` e marcações `marks` já prontas.
-func _add_block(key: Vector3i, d: PackedFloat32Array, marks: PackedFloat32Array) -> void:
+## Corpo, malha e colisão do bloco, com densidades `d`, marcações `marks` e materiais postos
+## `placed` já prontos.
+func _add_block(key: Vector3i, d: PackedFloat32Array, marks: PackedFloat32Array,
+		placed: PackedByteArray) -> void:
 	var body := StaticBody3D.new()
 	body.position = Vector3(key) * SIZE
 	var mesh := MeshInstance3D.new()
@@ -539,23 +656,21 @@ func _add_block(key: Vector3i, d: PackedFloat32Array, marks: PackedFloat32Array)
 	var shape := CollisionShape3D.new()
 	body.add_child(shape)
 	add_child(body)
-	blocks[key] = {"key": key, "d": d, "m": marks, "body": body, "mesh": mesh, "wire": wire,
+	blocks[key] = {"key": key, "d": d, "m": marks, "p": placed, "body": body, "mesh": mesh, "wire": wire,
 			"shape": shape}
 	_dirty[key] = true
 
 
 # --- Malha (surface nets) ----------------------------------------------------
 
-func _mesh_block(block: Dictionary) -> void:
+## Copia o bloco e o chão embaixo dele para um VoxelMesher e o manda para uma thread. Bloco
+## todo sólido ou todo ar fica sem malha na hora.
+func _start_mesh(block: Dictionary) -> void:
 	var key: Vector3i = block.key
-	var mesh_node: MeshInstance3D = block.mesh
-	var shape_node: CollisionShape3D = block.shape
-	(block.wire as MeshInstance3D).mesh = null
-	_md = block.d
-	_mm = block.m
+	var d: PackedFloat32Array = block.d
 	var has_pos := false
 	var has_neg := false
-	for v in _md:
+	for v in d:
 		if v > 0.0:
 			has_pos = true
 		else:
@@ -563,134 +678,81 @@ func _mesh_block(block: Dictionary) -> void:
 		if has_pos and has_neg:
 			break
 	if not (has_pos and has_neg):
-		mesh_node.mesh = null
-		shape_node.shape = null
+		_apply_mesh(block, null)
 		return
-
+	var mesher := VoxelMesher.new()
+	# Cópias: o jogador pode cavar de novo enquanto a thread lê.
+	mesher.d = d.duplicate()
+	mesher.m = (block.m as PackedFloat32Array).duplicate()
+	mesher.p = (block.p as PackedByteArray).duplicate()
+	mesher.cells = cells
+	mesher.vox = vox
 	# Sem vizinho esculpido, este bloco também gera as arestas da borda +, que entram um
 	# pouco por baixo do chão do chunk e fecham a emenda.
-	var ex := cells if not columns.has(Vector2i(key.x + 1, key.z)) else cells - 1
-	var ez := cells if not columns.has(Vector2i(key.x, key.z + 1)) else cells - 1
-	var ey := cells if not blocks.has(key + Vector3i.UP) else cells - 1
+	mesher.ex = cells if not columns.has(Vector2i(key.x + 1, key.z)) else cells - 1
+	mesher.ez = cells if not columns.has(Vector2i(key.x, key.z + 1)) else cells - 1
+	mesher.ey = cells if not blocks.has(key + Vector3i.UP) else cells - 1
+	mesher.sample_origin = key * cells
+	mesher.dirt_depth = dirt_depth
+	_update_veins()
+	mesher.veins = veins
+	# O chão gerado em cada coluna de amostras: a thread não pode ler os chunks.
+	var heights := PackedFloat32Array()
+	heights.resize(n * n)
+	var ground_colors := PackedColorArray()
+	ground_colors.resize(n * n)
+	var ground_uvs := PackedVector2Array()
+	ground_uvs.resize(n * n)
+	var ground_uv2s := PackedVector2Array()
+	ground_uv2s.resize(n * n)
+	for lz in range(-1, n - 1):
+		for lx in range(-1, n - 1):
+			var x := (mesher.sample_origin.x + lx) * vox
+			var z := (mesher.sample_origin.z + lz) * vox
+			var i := (lx + 1) + (lz + 1) * n
+			heights[i] = manager.ground_height(x, z)
+			var ground := manager.ground_attributes(x, z)
+			ground_colors[i] = ground[0]
+			ground_uvs[i] = ground[1]
+			ground_uv2s[i] = ground[2]
+	mesher.heights = heights
+	mesher.ground_colors = ground_colors
+	mesher.ground_uvs = ground_uvs
+	mesher.ground_uv2s = ground_uv2s
+	_jobs[key] = {"task": WorkerThreadPool.add_task(mesher.run, false, "Malha de voxels"),
+			"mesher": mesher}
 
-	var sn := n
-	var sn2 := n2
-	_origin = Vector3(key) * SIZE
-	_cell_vert.resize(sn * sn2)
-	_cell_vert.fill(-1)
-	_verts = PackedVector3Array()
-	_normals = PackedVector3Array()
-	_colors = PackedColorArray()
-	_uvs = PackedVector2Array()
-	_uv2s = PackedVector2Array()
-	_layers = PackedFloat32Array()
-	_indices = PackedInt32Array()
 
-	for z in range(0, ez + 1):
-		for y in range(0, ey + 1):
-			var row := 1 + (y + 1) * sn + (z + 1) * sn2
-			for x in range(0, ex + 1):
-				var i := row + x
-				var s0 := _md[i] > 0.0
-				if (_md[i + 1] > 0.0) != s0:
-					_quad(i - sn - sn2, i - sn2, i, i - sn, s0)
-				if (_md[i + sn] > 0.0) != s0:
-					_quad(i - 1 - sn2, i - sn2, i, i - 1, not s0)
-				if (_md[i + sn2] > 0.0) != s0:
-					_quad(i - 1 - sn, i - sn, i, i - 1, s0)
-
-	if _indices.is_empty():
+## Malha, linhas e colisão prontas no bloco; `mesher` nulo (ou sem triângulos) tira a malha.
+func _apply_mesh(block: Dictionary, mesher: VoxelMesher) -> void:
+	var mesh_node: MeshInstance3D = block.mesh
+	var shape_node: CollisionShape3D = block.shape
+	(block.wire as MeshInstance3D).mesh = null
+	if mesher == null or mesher.indices.is_empty():
 		mesh_node.mesh = null
 		shape_node.shape = null
 		return
-
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = _verts
-	arrays[Mesh.ARRAY_NORMAL] = _normals
-	arrays[Mesh.ARRAY_COLOR] = _colors
-	arrays[Mesh.ARRAY_TEX_UV] = _uvs
-	arrays[Mesh.ARRAY_TEX_UV2] = _uv2s
-	arrays[Mesh.ARRAY_CUSTOM0] = _layers
-	arrays[Mesh.ARRAY_INDEX] = _indices
+	arrays[Mesh.ARRAY_VERTEX] = mesher.verts
+	arrays[Mesh.ARRAY_NORMAL] = mesher.normals
+	arrays[Mesh.ARRAY_COLOR] = mesher.colors
+	arrays[Mesh.ARRAY_TEX_UV] = mesher.uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = mesher.uv2s
+	arrays[Mesh.ARRAY_CUSTOM0] = mesher.layers
+	arrays[Mesh.ARRAY_INDEX] = mesher.indices
 	var mesh := ArrayMesh.new()
-	# CUSTOM0: quanto o ponto foi mexido e quanto dele é pedra (terrain_sculpt.gdshader).
+	# CUSTOM0: quanto o ponto foi mexido e o material dele (terrain_sculpt.gdshader).
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
 			Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	mesh.surface_set_material(0, _material)
 	mesh_node.mesh = mesh
 	if wire_material != null:
-		(block.wire as MeshInstance3D).mesh = wire_mesh(_verts, _normals, _indices, wire_material)
-
-	var faces := PackedVector3Array()
-	faces.resize(_indices.size())
-	for k in _indices.size():
-		faces[k] = _verts[_indices[k]]
+		(block.wire as MeshInstance3D).mesh = wire_mesh(mesher.verts, mesher.normals,
+				mesher.indices, wire_material)
 	var shape := ConcavePolygonShape3D.new()
-	shape.set_faces(faces)
+	shape.set_faces(mesher.faces)
 	shape_node.shape = shape
-
-
-func _quad(a: int, b: int, c: int, d: int, flip: bool) -> void:
-	var va := _cell_vertex(a)
-	var vb := _cell_vertex(b)
-	var vc := _cell_vertex(c)
-	var vd := _cell_vertex(d)
-	if flip:
-		_indices.append_array(PackedInt32Array([va, vd, vc, va, vc, vb]))
-	else:
-		_indices.append_array(PackedInt32Array([va, vb, vc, va, vc, vd]))
-
-
-func _cell_vertex(ci: int) -> int:
-	var vi := _cell_vert[ci]
-	if vi >= 0:
-		return vi
-	var cv := PackedFloat32Array()
-	cv.resize(8)
-	var cm := PackedFloat32Array()
-	cm.resize(8)
-	for k in 8:
-		cv[k] = _md[ci + _corner_offsets[k]]
-		cm[k] = _mm[ci + _corner_offsets[k]]
-	var sum := Vector3.ZERO
-	var count := 0
-	for e in 12:
-		var a: int = EDGES[e * 2]
-		var b: int = EDGES[e * 2 + 1]
-		if (cv[a] > 0.0) != (cv[b] > 0.0):
-			sum += (CORNER_POS[a] as Vector3).lerp(CORNER_POS[b], cv[a] / (cv[a] - cv[b]))
-			count += 1
-	var cell := Vector3(ci % n - 1, (ci / n) % n - 1, ci / n2 - 1)
-	var inner := sum / maxi(count, 1)
-	var pos := (cell + inner) * vox
-	var mark := lerpf(
-		lerpf(lerpf(cm[0], cm[1], inner.x), lerpf(cm[2], cm[3], inner.x), inner.y),
-		lerpf(lerpf(cm[4], cm[5], inner.x), lerpf(cm[6], cm[7], inner.x), inner.y), inner.z)
-	var grad := Vector3(
-		cv[1] - cv[0] + cv[3] - cv[2] + cv[5] - cv[4] + cv[7] - cv[6],
-		cv[2] - cv[0] + cv[3] - cv[1] + cv[6] - cv[4] + cv[7] - cv[5],
-		cv[4] - cv[0] + cv[5] - cv[1] + cv[6] - cv[2] + cv[7] - cv[3])
-	var nrm := -grad.normalized() if grad.length_squared() > 0.000001 else Vector3.UP
-	# Cor do bioma, floresta e grama vêm do chão gerado logo abaixo; rocha, neve e areia o
-	# shader do terreno decide pela inclinação e pela altura.
-	var world := _origin + pos
-	var ground := manager.ground_attributes(world.x, world.z)
-	vi = _verts.size()
-	_verts.append(pos)
-	_normals.append(nrm)
-	_colors.append(ground[0])
-	_uvs.append(ground[1])
-	_uv2s.append(ground[2])
-	# Camada pela profundidade em relação ao chão original: terra em cima, pedra embaixo.
-	var depth := manager.ground_height(world.x, world.z) - world.y
-	var stone := 0.0
-	if mark > 0.001:
-		stone = smoothstep(dirt_depth - 0.3, dirt_depth + 0.3, depth)
-	_layers.append(clampf(mark, 0.0, 1.0))
-	_layers.append(stone)
-	_cell_vert[ci] = vi
-	return vi
 
 
 ## Malha de linhas com as arestas dos triângulos, para ver a malha.

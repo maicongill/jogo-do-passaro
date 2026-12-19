@@ -83,7 +83,7 @@ const DATA := {
 			"description": "Quebra pedras bem mais rápido.", "stack": 1, "tool": "pickaxe",
 			"power": 3.0},
 	"stone_shovel": {"name": "Pá de pedra",
-			"description": "Cava o chão: sai terra por cima e pedra no fundo.", "stack": 1,
+			"description": "Cava a terra do chão. A pedra embaixo dela pede picareta.", "stack": 1,
 			"tool": "shovel", "power": 1.0},
 	"steel_pickaxe": {"name": "Picareta de aço",
 			"description": "Quebra pedras quase de uma vez.", "stack": 1, "tool": "pickaxe",
