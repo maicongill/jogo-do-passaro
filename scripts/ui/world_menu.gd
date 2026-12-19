@@ -32,6 +32,9 @@ const PROTOTYPES := [
 	["Nuvens: volume",
 		"Nuvens com espessura, desenhadas por raymarch.",
 		"res://prototipos/nuvens/painel_volume.tscn"],
+	["Torre procedural",
+		"Torres de pedra montadas por algoritmo, com todos os parâmetros e o botão de sortear outra.",
+		"res://prototipos/torre/prototipo_torre.tscn"],
 ]
 const PANEL_WIDTH := 660.0
 ## Menor que o resto do painel deixa: sobra a linha da explicação dos testes.

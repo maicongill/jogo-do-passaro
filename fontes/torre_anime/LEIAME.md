@@ -1,6 +1,7 @@
 # Torre anime: o que vem em `models/torre_anime.glb`
 
-Torre de pedra abandonada, a primeira estrutura do mundo. Ela foi montada bloco a bloco: cada
+Torre de pedra abandonada, a primeira estrutura do mundo e a referência do visual das torres
+geradas pelo jogo (veja "No jogo", no fim). Ela foi montada bloco a bloco: cada
 bloco é uma caixa com chanfro fino e faces planas, no mesmo estilo das pedras. A torre é oca e tem
 uma porta em arco no alto de uma escadinha, três janelas estreitas, uma faixa de pedra na
 metade da altura, mísulas e um parapeito com ameias. O lado de trás do topo desabou num V, e os
@@ -74,16 +75,9 @@ blender -b torre_anime.blend --python torre_export.py
 
 ## No jogo
 
-- **Escala:** no jogo a torre fica `tower_scale` vezes maior que no Blender (padrão 2, ou seja,
-  20 m de altura). Os raios abaixo são da escala 1 e crescem junto.
-- **Onde nasce:** `scripts/structures/structure_sites.gd` sorteia uma torre por região de
-  `tower_spacing` metros, com chance `tower_chance`. O lugar precisa ser terra firme, longe de rio
-  e lago (30 m) e quase plano, com desnível de até `tower_max_drop` num raio de 13 m. Os
-  ajustes ficam na aba Estruturas do painel de dev.
-- **Chão:** o `ChunkBuilder` aplaina o chão até a altura média do lugar num raio de 13 m e volta
-  suave ao relevo em mais 10 m. Ele também não põe árvore nem pedra num raio de 14 m e tira a
-  grama de dentro da torre.
-- **Desenho:** `scripts/structures/structure_manager.gd` junta Torre, Muralha e Escombros numa
-  malha só. A cor do material vai na cor por vértice, vezes a `COLOR`. Usa o `prop_toon` com `silhouette_only`, que faz o
-  contorno desenhar só a silhueta, sem uma linha em cada bloco. A colisão é a própria malha,
-  então dá para subir a escada e entrar.
+O jogo não usa mais este modelo. As torres do mundo são montadas pelo
+`scripts/structures/tower_builder.gd`, que é este mesmo algoritmo trazido para o jogo, com o
+formato de cada torre sorteado (corpo redondo ou quadrado, altura, desabamento, muralhas,
+hera...). Este modelo fica como referência do visual. O protótipo "Torre procedural", na
+página Protótipos do menu de mundos, mostra todos os parâmetros. Como elas entram no mundo está
+descrito em `historico de alterações/estruturas.md`.

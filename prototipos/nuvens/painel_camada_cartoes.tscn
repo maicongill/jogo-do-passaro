@@ -1,8 +1,8 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://cb6pp46c2om3p"]
 
-[ext_resource type="Script" path="res://prototipos/nuvens/painel_camada_cartoes.gd" id="1"]
+[ext_resource type="Script" uid="uid://chi7jhfk18gxb" path="res://prototipos/nuvens/painel_camada_cartoes.gd" id="1"]
 
-[node name="painel_camada_cartoes" type="Control"]
+[node name="painel_camada_cartoes" type="Control" unique_id=729252769]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0

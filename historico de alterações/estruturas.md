@@ -25,6 +25,31 @@ Arquivos: `fontes/torre_anime/` (scripts do Blender e `LEIAME.md`) e `models/tor
   soltas, que são azuladas.
 - São 18 932 triângulos, nos nós `Torre`, `Muralha` e `Escombros`.
 
+### Torre procedural
+
+Arquivo: `scripts/structures/tower_builder.gd`. Protótipo em `prototipos/torre/`.
+
+- O algoritmo do `fontes/torre_anime/torre_anime.py` trazido para o jogo: a torre é montada bloco
+  a bloco a partir de parâmetros e de uma semente, e cada torre do mundo sai com um formato.
+- Parâmetros (`TowerBuilder.SCHEMA`), cada um com a faixa do sorteio de uma torre nova:
+  - corpo: forma redonda ou quadrada, raio, fiadas, altura da fiada, afunilamento, parede,
+    largura dos blocos e base mais larga;
+  - porta e janelas: altura da porta, número de janelas e faixa de pedra;
+  - topo: mísulas, balanço do parapeito, fiadas do parapeito, ameias e ameias caídas;
+  - desabamento: quanto caiu, largura da queda e serrilhado;
+  - muralha: trechos, comprimento, altura e chance de vão;
+  - escombros, musgo, hera, tufos de grama, musgo escorrendo, flores e escala.
+- Cada parte usa o próprio sorteio, então mexer num parâmetro não embaralha o resto. A mesma
+  semente e os mesmos parâmetros dão sempre a mesma torre.
+- A malha sai em duas partes: a pedra, com a cor e a sombra aproximada no vértice (escurece perto
+  do chão, embaixo das saliências e por dentro), e a vegetação (hera, capim e flores), sem
+  colisão e sem sombra.
+- O protótipo "Torre procedural", na página Protótipos do menu de mundos, monta uma torre na
+  frente do jogador com todos os parâmetros num painel. "Sortear torre" troca tudo, e "Nova
+  semente" mantém os parâmetros.
+- O modelo do Blender (`models/torre_anime.glb`) não entra mais no jogo e fica como referência
+  do visual.
+
 ### Torres no mundo
 
 Arquivos: `scripts/structures/structure_sites.gd` e `scripts/structures/structure_manager.gd`.
@@ -35,18 +60,21 @@ Ligações: `scripts/terrain/world_gen.gd` (`world.structures`), `scripts/terrai
   `tower_chance` (0,6) de ter uma torre. O lugar é sorteado com a seed, então é sempre o mesmo.
   O sorteio tenta até 6 pontos da região e aceita o primeiro que for terra firme, estiver a
   30 m de rio e lago e tiver desnível de até `tower_max_drop` (5 m) num raio de 13 m.
-- **Chão:** o chunk aplaina o chão até a altura média do lugar num raio de 13 m e volta suave ao
-  relevo em mais 10 m. Isso acontece antes dos rios, então as bordas dos chunks continuam batendo.
-  Não nasce árvore nem pedra num raio de 14 m, e não há grama dentro da torre.
-- **Desenho:** a torre aparece quando o chunk dela já está na tela com o chão novo. O manager só
-  usa lugares que os chunks já calcularam, sem conta pesada na thread principal. As três peças
-  viram uma malha só, com o `prop_toon` das pedras. O AO é esticado de 0,5 a 1, para a torre não
-  ficar mais escura que o resto.
+- **Formato:** cada lugar guarda uma semente e parâmetros sorteados
+  (`TowerBuilder.random_params`), e os raios do chão aplainado e sem árvores saem do tamanho
+  daquela torre.
+- **Chão:** o chunk aplaina o chão até a altura média do lugar no raio da torre e volta suave ao
+  relevo depois dele. Isso acontece antes dos rios, então as bordas dos chunks continuam batendo.
+  Não nasce árvore nem pedra em cima, e não há grama dentro da torre.
+- **Desenho:** a torre é montada pelo `TowerBuilder` numa thread e entra na tela quando fica
+  pronta, depois que o chunk dela já está na tela com o chão novo. A pedra aparece até o alcance
+  de visão; a vegetação, só até 150 m.
 - **Contorno:** o `prop_toon` ganhou `silhouette_only` (rugosidade 0,75). O `outline_post`
   desenha só a silhueta nessas peças, sem a linha de quina em cada bloco, que escurecia a parede
   inteira. A faixa que reconhece a vegetação passou a ir de 0,3 a 0,64.
-- **Colisão:** a própria malha (`create_trimesh_shape`). Dá para subir a escada, entrar pela
-  porta e andar nos escombros.
+- **Colisão:** a malha da pedra, criada só quando o jogador chega a 120 m (montar a forma custa
+  uns 20 ms por torre). Dá para subir a escada, entrar pela porta e andar nos escombros.
+- **Teste:** `tests/test_structures.gd` confere as torres sem abrir o jogo.
 - **Aba Estruturas:** "Gerar estruturas", "Tamanho da região", "Chance por região" e "Desnível
   máximo do chão". Mudar qualquer um deles regera o mundo.
 - **Teleporte:** o botão "Estrutura mais próxima" (feito pela sessão UI) usa
@@ -58,3 +86,9 @@ Ligações: `scripts/terrain/world_gen.gd` (`world.structures`), `scripts/terrai
 
 - Torre de pedra abandonada com restos de muralha, gerada no mundo com chão aplainado, colisão,
   ajustes na aba Estruturas e teleporte no painel de dev. A torre tem contorno só na silhueta.
+
+### 2026-12-19
+
+- Torres procedurais: o `TowerBuilder` monta cada torre bloco a bloco com parâmetros e semente
+  sorteados, numa thread, com hera, capim e flores só de perto e colisão só ao chegar perto.
+  Protótipo "Torre procedural" com todos os parâmetros. Commit feito pela sessão commit.

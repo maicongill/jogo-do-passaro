@@ -1,0 +1,36 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://prototipos/torre/prototipo_torre.gd" id="1"]
+[ext_resource type="Script" uid="uid://cbgqx8ndrioxx" path="res://scripts/test_player.gd" id="3"]
+[ext_resource type="Script" uid="uid://ch0b2jcr0vwhx" path="res://scripts/orbit_camera.gd" id="4"]
+[ext_resource type="PackedScene" path="res://models/jogador.glb" id="5"]
+[ext_resource type="Script" path="res://scripts/player/player_body.gd" id="6"]
+
+[sub_resource type="CapsuleShape3D" id="1"]
+radius = 0.45
+height = 1.8
+
+[node name="PrototipoTorre" type="Node3D"]
+script = ExtResource("1")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+shadow_enabled = true
+
+[node name="Player" type="CharacterBody3D" parent="."]
+floor_snap_length = 0.6
+script = ExtResource("3")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Player"]
+shape = SubResource("1")
+
+[node name="Body" parent="Player" instance=ExtResource("5")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.9, 0)
+script = ExtResource("6")
+
+[node name="CameraRig" type="Node3D" parent="."]
+script = ExtResource("4")
+
+[node name="Camera3D" type="Camera3D" parent="CameraRig"]
+current = true
