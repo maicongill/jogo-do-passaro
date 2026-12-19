@@ -1,6 +1,6 @@
 class_name ResourceSpawner
 extends Node3D
-## Ferramenta do painel do desenvolvedor: cria árvores, pedras, depósitos e o resto dos objetos do
+## Ferramenta do painel do desenvolvedor: cria árvores, pedras e o resto dos objetos do
 ## mundo (ChunkBuilder.Prop). Escolhido o tipo, um fantasma segue a mira (o mouse, se ele estiver
 ## solto); o clique de ataque cria o objeto ali, a roda gira, e o botão direito ou Esc saem.
 ## Fantasma verde pode, vermelho não (chão ainda sem colisão).
@@ -9,10 +9,8 @@ extends Node3D
 
 ## Nome de cada tipo no painel, na ordem de ChunkBuilder.Prop.
 const NAMES: PackedStringArray = ["Árvore", "Pinheiro", "Cacto", "Pedra", "Árvore alta",
-		"Árvore larga", "Árvore torta", "Rochedo", "Grupo de pedras", "Pedrinhas",
-		"Minério de ferro", "Rochedo de ferro", "Grupo de ferro", "Pedrinhas de ferro", "Fibra",
-		"Argila", "Areia", "Minério de cobre", "Rochedo de cobre", "Minério de estanho",
-		"Rochedo de estanho", "Sílex", "Depósito de pedra", "Menir", "Laje", "Lajes encostadas"]
+		"Árvore larga", "Árvore torta", "Rochedo", "Grupo de pedras", "Pedrinhas", "Fibra",
+		"Sílex", "Menir", "Laje", "Lajes encostadas"]
 ## Ordem dos botões no painel, por grupo.
 const GROUPS := [
 	["Árvores", [ChunkBuilder.Prop.TREE, ChunkBuilder.Prop.TREE_TALL, ChunkBuilder.Prop.TREE_WIDE,
@@ -21,11 +19,7 @@ const GROUPS := [
 			ChunkBuilder.Prop.ROCK_GROUP, ChunkBuilder.Prop.ROCK_PEBBLES,
 			ChunkBuilder.Prop.ROCK_SPIRE, ChunkBuilder.Prop.ROCK_SLAB,
 			ChunkBuilder.Prop.ROCK_LEANING, ChunkBuilder.Prop.FLINT]],
-	["Minérios", [ChunkBuilder.Prop.ORE, ChunkBuilder.Prop.ORE_BOULDER, ChunkBuilder.Prop.ORE_GROUP,
-			ChunkBuilder.Prop.ORE_PEBBLES, ChunkBuilder.Prop.COPPER,
-			ChunkBuilder.Prop.COPPER_BOULDER, ChunkBuilder.Prop.TIN, ChunkBuilder.Prop.TIN_BOULDER]],
-	["Depósitos e chão", [ChunkBuilder.Prop.CLAY, ChunkBuilder.Prop.SAND,
-			ChunkBuilder.Prop.STONE_DEPOSIT, ChunkBuilder.Prop.FIBER]],
+	["Chão", [ChunkBuilder.Prop.FIBER]],
 ]
 ## Até onde a mira alcança, em metros.
 const REACH := 80.0

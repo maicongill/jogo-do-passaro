@@ -18,8 +18,6 @@ const TIER_UPGRADES_PER_FRAME := 2
 const LOD_SLACK := 1.0
 ## Terra que aparece nas clareiras do gramado (terrain_color.gdshaderinc).
 const DIRT_TEXTURE := preload("res://textures/terra_pincelada.png")
-## Chão revolvido em volta dos depósitos (fontes/chao_deposito/).
-const DEPOSIT_GROUND_TEXTURE := preload("res://textures/chao_deposito.png")
 
 signal map_ready(texture: ImageTexture, center: Vector2)
 signal big_map_ready(texture: ImageTexture, center: Vector2, units_per_pixel: float)
@@ -273,9 +271,6 @@ func apply_visuals() -> void:
 		_terrain_material.set_shader_parameter("clearing_size_" + biome,
 				params.f("grass_%s_clearing_size" % biome))
 	_terrain_material.set_shader_parameter("dirt_tex", DIRT_TEXTURE)
-	_terrain_material.set_shader_parameter("deposit_ground_tex", DEPOSIT_GROUND_TEXTURE)
-	_terrain_material.set_shader_parameter("deposit_ground_size", params.f("deposit_ground_size"))
-	_terrain_material.set_shader_parameter("deposit_ground_jag", params.f("deposit_ground_jag"))
 	for name in ["dirt_plains", "dirt_forest", "dirt_edge", "dirt_softness", "dirt_size",
 			"dirt_mix", "dirt_brightness", "dirt_tone", "dirt_tone_size"]:
 		_terrain_material.set_shader_parameter(name, params.f(name))
@@ -291,10 +286,6 @@ func apply_visuals() -> void:
 			params.f("leaves_distance"))
 	_grass.match_ground(_terrain_material)
 	_grass.configure(params, world.seed_value)
-	# Os depósitos dividem um material só.
-	var flat := _lods.meshes[ChunkBuilder.FLAT_KINDS[0]].surface_get_material(0) as ShaderMaterial
-	flat.set_shader_parameter("ground_fit_strength", params.f("deposit_ground_fit"))
-	flat.set_shader_parameter("ground_height", params.f("deposit_height"))
 	for mesh in _lods.meshes:
 		var foliage := PropMeshes.foliage_material(mesh)
 		if foliage == null:

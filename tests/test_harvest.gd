@@ -7,11 +7,7 @@ extends SceneTree
 const SOURCES := {
 	"wood": ChunkBuilder.TREE_KINDS,
 	"stone": ChunkBuilder.ROCK_KINDS, "fiber": [ChunkBuilder.Prop.FIBER],
-	"flint": [ChunkBuilder.Prop.FLINT], "clay": [ChunkBuilder.Prop.CLAY],
-	"sand": [ChunkBuilder.Prop.SAND], "iron_ore": ChunkBuilder.ORE_KINDS,
-	"copper_ore": [ChunkBuilder.Prop.COPPER, ChunkBuilder.Prop.COPPER_BOULDER],
-	"tin_ore": [ChunkBuilder.Prop.TIN, ChunkBuilder.Prop.TIN_BOULDER],
-	"stone_deposit": [ChunkBuilder.Prop.STONE_DEPOSIT],
+	"flint": [ChunkBuilder.Prop.FLINT],
 }
 ## Fonte -> o que cai junto com o item.
 const EXTRAS := {"wood": {"stick": 2}, "stone": {"flint": 1}, "fiber": {"stick": 1}}
@@ -117,12 +113,6 @@ func _test_source(source: String, where: Dictionary) -> void:
 	for id: String in extras:
 		_check(inventory.count_of(id) == extras[id], "%s também solta %d %s"
 				% [source, extras[id], id])
-	if spec.get("endless", false):
-		for swing in swings:
-			_harvester._swing()
-		_check(inventory.count_of(item) == spec.count * 2 and chunk._cells[kind].size() == before,
-				"%s não se esgota" % source)
-	else:
-		_check(chunk._cells[kind].size() == before - 2, "%s some do chunk" % source)
+	_check(chunk._cells[kind].size() == before - 2, "%s some do chunk" % source)
 	_manager.chunks.erase(coord)
 	chunk.free()

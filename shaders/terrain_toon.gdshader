@@ -20,12 +20,6 @@ uniform bool contours_on = false;
 // de 70% desta distância até ela. O ChunkManager passa a distância do chão mais simples.
 uniform float flat_distance = 800.0;
 uniform float contour_interval = 10.0;
-// Chão revolvido em volta da argila e da pedra (UV2.y, ChunkBuilder._clear_flat_grass). A
-// textura se repete a cada `deposit_ground_size` metros; `deposit_ground_jag` é quanto o ruído
-// recorta a borda, que é dura como as outras do chão.
-uniform sampler2D deposit_ground_tex : source_color, filter_linear_mipmap, repeat_enable;
-uniform float deposit_ground_size = 3.0;
-uniform float deposit_ground_jag : hint_range(0.0, 1.0) = 0.35;
 
 varying vec3 world_position;
 varying vec3 world_normal;
@@ -45,15 +39,6 @@ void fragment() {
 			length(world_position.xz - CAMERA_POSITION_WORLD.xz));
 	vec3 color = terrain_ground_color_lod(COLOR.rgb, COLOR.a, UV.x, UV.y, UV2.x, true,
 			world_position, 1.0 - world_normal.y, far, grass);
-	if (UV2.y > 0.0) {
-		vec2 p = world_position.xz;
-		float jag = (terrain_noise(p * 0.9) * 0.6 + terrain_noise(p * 2.7) * 0.4 - 0.5)
-				* deposit_ground_jag;
-		float ground = smoothstep(0.47, 0.53, UV2.y + jag);
-		vec3 dug = mix(texture(deposit_ground_tex, p / deposit_ground_size).rgb,
-				textureLod(deposit_ground_tex, vec2(0.5), 16.0).rgb, far);
-		color = mix(color, dug, ground);
-	}
 
 	// Linhas de topografia: uma a cada intervalo de altura, e a cada cinco uma mais grossa.
 	// A largura em pixels vem da variação da altura na tela, então a linha não engrossa na

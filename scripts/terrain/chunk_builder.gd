@@ -24,68 +24,42 @@ const LOD_COUNT := 3
 ## níveis diferentes, cujas bordas não têm os mesmos pontos.
 const SKIRT_STEPS := 3.0
 
-## As variações da árvore (alta, larga e torta), dos montes de pedra (pedregulho, grupo e
-## punhado) e o minério de ferro vêm depois dos tipos antigos para não mudar os números deles. O
-## sorteio escolhe "árvore", "rocha" ou "minério" e depois a forma (TREE_KINDS, ROCK_KINDS e
-## ORE_KINDS). O minério usa os mesmos quatro montes da rocha. Os recursos soltos do mundo ficam
-## no fim; o cobre e o estanho têm duas formas. A lasca e o depósito de pedra vieram
-## depois, e por último mais três formas de pedra (menir, laje e lajes encostadas).
+## O sorteio escolhe "árvore" ou "rocha" e depois a forma (TREE_KINDS e ROCK_KINDS). O save
+## guarda só a célula de cada objeto quebrado, não o número do tipo, então a ordem pode mudar.
 enum Prop {
 	TREE, PINE, CACTUS, ROCK, TREE_TALL, TREE_WIDE, TREE_BENT,
 	ROCK_BOULDER, ROCK_GROUP, ROCK_PEBBLES,
-	ORE, ORE_BOULDER, ORE_GROUP, ORE_PEBBLES,
-	FIBER, CLAY, SAND, COPPER, COPPER_BOULDER, TIN, TIN_BOULDER,
-	FLINT, STONE_DEPOSIT, ROCK_SPIRE, ROCK_SLAB, ROCK_LEANING,
+	FIBER, FLINT, ROCK_SPIRE, ROCK_SLAB, ROCK_LEANING,
 }
-const PROP_COUNT := 26
+const PROP_COUNT := 15
 const TREE_KINDS: PackedInt32Array = [Prop.TREE, Prop.TREE_TALL, Prop.TREE_WIDE, Prop.TREE_BENT]
 const ROCK_KINDS: PackedInt32Array = [Prop.ROCK, Prop.ROCK_BOULDER, Prop.ROCK_GROUP,
 		Prop.ROCK_PEBBLES, Prop.ROCK_SPIRE, Prop.ROCK_SLAB, Prop.ROCK_LEANING]
-const ORE_KINDS: PackedInt32Array = [Prop.ORE, Prop.ORE_BOULDER, Prop.ORE_GROUP, Prop.ORE_PEBBLES]
-const COPPER_KINDS: PackedInt32Array = [Prop.COPPER, Prop.COPPER_BOULDER]
-const TIN_KINDS: PackedInt32Array = [Prop.TIN, Prop.TIN_BOULDER]
 ## Miúdos catados num golpe: sem colisão e só desenhados de perto.
 const GROUND_ITEM_KINDS: PackedInt32Array = [Prop.FIBER, Prop.FLINT]
-## Rente ao chão, sem colisão e só desenhados de perto, como os miúdos: os depósitos de argila e
-## de areia e de pedra são baixos e largos, e o jogador anda por cima deles.
-const FLAT_KINDS: PackedInt32Array = [Prop.CLAY, Prop.SAND, Prop.STONE_DEPOSIT]
 ## Prefixo dos parâmetros de cada tipo, na ordem de Prop: "tree_scale", "tree_variety"... As
 ## formas usam os parâmetros do tipo base.
 const PROP_KEYS: PackedStringArray = ["tree", "pine", "cactus", "rock", "tree", "tree", "tree",
-		"rock", "rock", "rock", "ore", "ore", "ore", "ore", "fiber", "clay", "sand",
-		"copper", "copper", "tin", "tin", "flint", "stone_deposit", "rock", "rock", "rock"]
+		"rock", "rock", "rock", "fiber", "flint", "rock", "rock", "rock"]
 ## Raio que cada tipo ocupa no chão, em metros na escala 1: dois objetos não ficam mais perto
 ## que a soma dos raios. Na árvore é o tronco com folga, não a copa: copas podem se tocar. Nos
-## montes de pedra e de minério acompanha o tamanho de cada um.
+## montes de pedra acompanha o tamanho de cada um.
 const PROP_CLEARANCE: PackedFloat32Array = [2.2, 2.2, 1.0, 2.4, 2.2, 2.2, 2.2, 2.6, 2.7, 1.5,
-		2.4, 2.6, 2.7, 1.5, 1.3, 2.4, 2.4, 2.4, 2.6, 2.4, 2.6,
-		0.5, 2.4, 1.6, 2.2, 2.7]
+		1.3, 0.5, 1.6, 2.2, 2.7]
 ## Quem fica quando dois objetos disputam o lugar: o maior número. Empate vai pelo sorteio. Os
 ## recursos novos perdem dos antigos, para não apagar o que já existe nos mundos salvos.
-const PROP_RANK: PackedInt32Array = [2, 2, 1, 0, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0,
-		-2, -1, -1, -1, -1, -1, -1, -3, -4, 0, 0, 0]
+const PROP_RANK: PackedInt32Array = [2, 2, 1, 0, 2, 2, 2, 0, 0, 0, -2, -3, 0, 0, 0]
 ## Quanto o objeto pode sair do centro da célula, em fração do espaçamento.
 const PROP_JITTER := 0.8
 ## A pedra acompanha só parte da inclinação do terreno e afunda o que sobra de vão.
 const ROCK_TILT := 0.7
 const ROCK_SINK := 0.25
-## Até onde da água do rio ou do lago a argila aparece, em metros.
-const CLAY_REACH := 10.0
-## Sem rio por perto, a argila fica em manchas na terra baixa, até tantos metros acima da praia,
-## e no fundo dos vales da montanha. Cada mancha é um bloco de células sorteado.
-const CLAY_LOWLAND := 5.0
-const CLAY_PATCH_CELLS := 4
-const CLAY_PATCH_SHARE := 0.25
-const CLAY_DRY_CHANCE := 0.22
-## Da água do mar até a areia da praia, e quanto a praia passa da altura da areia pintada.
-const SAND_MIN_HEIGHT := 0.3
-## Lascas em volta de cada pedra ou minério: até tantas, a partir da borda dela e até essa
+## Lascas em volta de cada pedra: até tantas, a partir da borda dela e até essa
 ## distância a mais, em metros. Cada uma guarda a célula da pedra com o número dela somado a
 ## FLINT_CELL_KEY * (k + 1) no z, longe de qualquer célula de verdade, para quebrar sozinha.
 const FLINT_AROUND := 3
 const FLINT_GAP := Vector2(0.5, 3.0)
 const FLINT_CELL_KEY := 1 << 24
-const SAND_MARGIN := 1.0
 
 const BIOME_COLORS: Array[Color] = [
 	Color(0.5, 0.74, 0.22), Color(0.2, 0.52, 0.2), Color(0.42, 0.56, 0.3),
@@ -135,9 +109,6 @@ static func build(world: WorldGen, coord: Vector2i, lod := 0) -> Dictionary:
 	# vale, onde o shader não põe neve. Vai para o shader.
 	var forest_uv := PackedVector2Array()
 	forest_uv.resize((n + 1) * (n + 1))
-	# Quanto cada vértice é deserto: lá o chão revolvido dos depósitos não aparece.
-	var desert := PackedFloat32Array()
-	desert.resize((n + 1) * (n + 1))
 	var w := PackedFloat32Array()
 	w.resize(WorldGen.BIOME_COUNT)
 	var biome_totals := PackedFloat32Array()
@@ -178,7 +149,6 @@ static func build(world: WorldGen, coord: Vector2i, lod := 0) -> Dictionary:
 				var forest := w[WorldGen.Biome.FOREST] + valley
 				var total := w[WorldGen.Biome.PLAINS] + forest
 				grass[j * (n + 1) + i] = total
-				desert[j * (n + 1) + i] = w[WorldGen.Biome.DESERT]
 				forest_uv[j * (n + 1) + i] = Vector2(forest / total if total > 0.001 else 0.0, valley)
 	var smooth_radius := float(world.p.smooth_radius)
 	if smooth_radius > 0.0:
@@ -216,16 +186,11 @@ static func build(world: WorldGen, coord: Vector2i, lod := 0) -> Dictionary:
 	var prop_cells: Array[PackedInt32Array] = []
 	var props := _place_props(world, coord, n, g, step, heights, normals, water, river_dist,
 			node_w, nodes, margin, stride, prop_cells, structure_sites)
-	var deposit_ground := PackedFloat32Array()
-	deposit_ground.resize(grass.size())
-	var grass_holes := PackedFloat32Array()
-	_clear_flat_grass(props, n, step, grass, deposit_ground, grass_holes, desert, world)
-	# Peso de grama para o shader, que põe terra nas clareiras só onde haveria grama, e o chão
-	# revolvido dos depósitos.
+	# Peso de grama para o shader, que põe terra nas clareiras só onde haveria grama.
 	var meadow := PackedVector2Array()
 	meadow.resize(grass.size())
 	for k in grass.size():
-		meadow[k] = Vector2(grass[k], deposit_ground[k])
+		meadow[k] = Vector2(grass[k], 0.0)
 
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -250,7 +215,6 @@ static func build(world: WorldGen, coord: Vector2i, lod := 0) -> Dictionary:
 		"water": water_arrays,
 		"ground": ground,
 		"grass": grass,
-		"grass_holes": grass_holes,
 		"res": n,
 		"step": step,
 		"lod": lod,
@@ -676,16 +640,9 @@ static func _place_props(world: WorldGen, coord: Vector2i, n: int, g: int, step:
 	var pines := float(p.pines_mountain)
 	var cactus := float(p.cactus_desert)
 	var rocks := float(p.rocks)
-	var ores := float(p.ores)
 	var fibers := float(p.fibers)
-	var clays := float(p.clays)
-	var sands := float(p.sands)
-	var coppers := float(p.coppers)
-	var tins := float(p.tins)
 	var flints := float(p.flints)
 	var flints_near := float(p.flints_near)
-	var stone_deposits := float(p.stone_deposits)
-	var beach_top := world.sea_level + float(p.sand_height) + SAND_MARGIN
 	var scale := float(p.prop_scale)
 	var sizes := PackedFloat32Array()
 	var varieties := PackedFloat32Array()
@@ -732,42 +689,20 @@ static func _place_props(world: WorldGen, coord: Vector2i, n: int, g: int, step:
 			chances[Prop.PINE] = mountain * pines + forest * trees_forest * 0.1
 			chances[Prop.CACTUS] = desert * cactus
 			chances[Prop.ROCK] = (mountain + plains * 0.3 + desert * 0.4) * rocks
-			# Ferro sobretudo na montanha, um pouco no deserto e raro na planície.
-			chances[Prop.ORE] = (mountain + plains * 0.1 + desert * 0.3) * ores
-			var beach := height < beach_top and desert < 0.5
 			chances[Prop.FIBER] = (plains + forest) * fibers
-			chances[Prop.CLAY] = 0.0
-			if _near_water(water, g, index, step):
-				chances[Prop.CLAY] = clays
-			elif _clay_patch(world, cx, cz):
-				var lowland := not beach and desert < 0.5 and height < beach_top + CLAY_LOWLAND
-				if lowland or (mountain > 0.5
-						and world.valley_at(cell.x, cell.y) > VALLEY_GRASS.y):
-					chances[Prop.CLAY] = clays * CLAY_DRY_CHANCE
-			# A faixa de praia é estreita, então a chance nela é maior.
-			chances[Prop.SAND] = sands * 3.0 if beach else desert * sands * 0.5
-			chances[Prop.COPPER] = (mountain + plains * 0.3) * coppers
-			chances[Prop.TIN] = mountain * tins
 			chances[Prop.FLINT] = (mountain + plains + desert + forest * 0.25) * flints
-			chances[Prop.STONE_DEPOSIT] = (mountain + plains * 0.4 + desert * 0.3) * stone_deposits
 			var kind := _cell_kind(world, cx, cz, chances)
 			if kind < 0:
 				continue
 			var s := _cell_size(world, cx, cz, kind, sizes, varieties)
 			if _crowded(world, cx, cz, kind, cell, s, ring, spacing, chances, sizes, varieties):
 				continue
-			if FLAT_KINDS.has(kind):
-				var reach := _deposit_reach(world, s)
-				if lx < reach or lz < reach or lx > size - reach or lz > size - reach:
-					continue
 			var normal := normals[j * (n + 1) + i]
-			var min_height := SAND_MIN_HEIGHT if kind == Prop.SAND else 1.0
-			if height < world.sea_level + min_height or water[index] != NO_WATER:
+			if height < world.sea_level + 1.0 or water[index] != NO_WATER:
 				continue
 			if not is_rock(kind) and normal.y < min_normal_y:
 				continue
-			# A argila é justamente da beira do rio.
-			if not is_rock(kind) and kind != Prop.CLAY and river_dist[index] < 7.0:
+			if not is_rock(kind) and river_dist[index] < 7.0:
 				continue
 			if kind == Prop.PINE and height > snow_line:
 				continue
@@ -778,11 +713,7 @@ static func _place_props(world: WorldGen, coord: Vector2i, n: int, g: int, step:
 			var bottom := lerpf(heights[index + g], heights[index + g + 1], fx)
 			var y := lerpf(top, bottom, fz) - 0.15
 			var basis := Basis(Vector3.UP, world.rand01(cx, cz, 45) * TAU).scaled(Vector3.ONE * s)
-			if FLAT_KINDS.has(kind):
-				# Em pé e no nível do chão no centro: o TerrainChunk mede o relevo em volta e o
-				# shader dobra a base do depósito para segui-lo.
-				y += 0.15
-			elif is_near_only(kind):
+			if is_near_only(kind):
 				# Deitado no chão, sem o afundamento que esconde o pé dos objetos grandes.
 				y += 0.15
 				basis = Basis(Quaternion(Vector3.UP, normal.normalized())) * basis
@@ -802,15 +733,10 @@ static func _place_props(world: WorldGen, coord: Vector2i, n: int, g: int, step:
 				tint, tint, tint, 1.0,
 			]))
 			cells[kind].append_array(PackedInt32Array([cx, cz]))
-			if _sheds_flint(kind) and world.rand01(cx, cz, 50) < flints_near:
+			if ROCK_KINDS.has(kind) and world.rand01(cx, cz, 50) < flints_near:
 				_place_flints(world, cx, cz, Vector2(lx, lz), PROP_CLEARANCE[kind] * s, n, g, step,
 						size, heights, normals, water, min_normal_y, sizes, varieties, buffers, cells)
 	return buffers
-
-
-static func _sheds_flint(kind: int) -> bool:
-	return ROCK_KINDS.has(kind) or ORE_KINDS.has(kind) or COPPER_KINDS.has(kind) \
-			or TIN_KINDS.has(kind)
 
 
 ## De 1 a FLINT_AROUND lascas em volta da pedra em `at` (no chunk), a partir de `edge` do centro.
@@ -850,25 +776,6 @@ static func _place_flints(world: WorldGen, cx: int, cz: int, at: Vector2, edge: 
 		cells[Prop.FLINT].append_array(PackedInt32Array([cx, cz + FLINT_CELL_KEY * (k + 1)]))
 
 
-static func _clay_patch(world: WorldGen, cx: int, cz: int) -> bool:
-	return world.rand01(floori(float(cx) / CLAY_PATCH_CELLS),
-			floori(float(cz) / CLAY_PATCH_CELLS), 49) < CLAY_PATCH_SHARE
-
-
-## Verdadeiro se há rio ou lago a até CLAY_REACH do ponto, para qualquer largura de rio. Não vê
-## além da grade do chunk.
-static func _near_water(water: PackedFloat32Array, g: int, index: int, step: float) -> bool:
-	var reach := ceili(CLAY_REACH / step)
-	var x := index % g
-	var z := index / g
-	for dz in [-reach, 0, reach]:
-		for dx in [-reach, 0, reach]:
-			var at: int = clampi(z + dz, 0, g - 1) * g + clampi(x + dx, 0, g - 1)
-			if water[at] != NO_WATER:
-				return true
-	return false
-
-
 ## Onde o objeto da célula fica no mundo. Depende só da célula, então qualquer chunk chega
 ## no mesmo lugar.
 static func _cell_center(world: WorldGen, cx: int, cz: int, spacing: float) -> Vector2:
@@ -876,7 +783,7 @@ static func _cell_center(world: WorldGen, cx: int, cz: int, spacing: float) -> V
 			cz + 0.5 + (world.rand01(cx, cz, 42) - 0.5) * PROP_JITTER) * spacing
 
 
-## As chances só usam os tipos base; quando sai árvore, rocha ou minério, outro sorteio escolhe
+## As chances só usam os tipos base; quando sai árvore ou rocha, outro sorteio escolhe
 ## a forma.
 static func _cell_kind(world: WorldGen, cx: int, cz: int, chances: PackedFloat32Array) -> int:
 	var roll := world.rand01(cx, cz, 43)
@@ -888,12 +795,6 @@ static func _cell_kind(world: WorldGen, cx: int, cz: int, chances: PackedFloat32
 				return _shape(world, cx, cz, TREE_KINDS)
 			if kind == Prop.ROCK:
 				return _shape(world, cx, cz, ROCK_KINDS)
-			if kind == Prop.ORE:
-				return _shape(world, cx, cz, ORE_KINDS)
-			if kind == Prop.COPPER:
-				return _shape(world, cx, cz, COPPER_KINDS)
-			if kind == Prop.TIN:
-				return _shape(world, cx, cz, TIN_KINDS)
 			return kind
 	return -1
 
@@ -906,69 +807,18 @@ static func is_tree(kind: int) -> bool:
 	return TREE_KINDS.has(kind)
 
 
-## Pedra e minério: tudo que se comporta como pedra (inclina com o chão, aceita encosta e se
-## desfaz quando quebra).
+## Pedra: inclina com o chão, aceita encosta e se desfaz quando quebra.
 static func is_rock(kind: int) -> bool:
-	return ROCK_KINDS.has(kind) or ORE_KINDS.has(kind) or COPPER_KINDS.has(kind) \
-			or TIN_KINDS.has(kind)
+	return ROCK_KINDS.has(kind)
 
 
 static func is_ground_item(kind: int) -> bool:
 	return GROUND_ITEM_KINDS.has(kind)
 
 
-## Sem colisão, sem impostor e só desenhado de perto: os miúdos e o que fica rente ao chão.
+## Sem colisão, sem impostor e só desenhado de perto: os miúdos.
 static func is_near_only(kind: int) -> bool:
-	return GROUND_ITEM_KINDS.has(kind) or FLAT_KINDS.has(kind)
-
-
-## Raio da base dos depósitos de argila, areia e pedra na escala 1, medido na malha
-## (PropMeshes._resources): as três têm uns 3 m de lado, com a origem no centro.
-const DEPOSIT_RADIUS := 1.5
-
-## Até onde o depósito mexe no chão em volta, do centro: a grama tirada e o chão revolvido, que
-## some a uma célula da grade mais fina além do raio pedido. `s` é a escala do depósito.
-static func _deposit_reach(world: WorldGen, s: float) -> float:
-	var fine_step := world.chunk_size / world.lod_res(0)
-	return DEPOSIT_RADIUS * s + maxf(float(world.p.deposit_grass_margin),
-			float(world.p.deposit_ground_ring) + fine_step)
-
-
-## Tira a grama de cima dos depósitos de argila, areia e pedra: ela atravessaria os montes. Limpa
-## até deposit_grass_margin metros além da borda; negativa, a grama chega mais perto e pode
-## encostar no monte. O corte exato vai em `holes` (x, z e raio de cada círculo, no chunk), que a
-## GrassField confere em cada tufo; o peso da grade, que a grama mistura entre vértices, só é
-## zerado onde a célula inteira fica dentro do círculo.
-## Também marca em `ground` o chão revolvido da argila e da pedra (terrain_toon.gdshader): 0.5
-## fica a deposit_ground_ring metros da borda do depósito, e o peso cai de 1 a 0 ao longo de
-## duas células da grade mais fina (em todo nível de detalhe, para a borda não mudar de lugar),
-## e o shader recorta a borda com ruído. A areia fica de fora, e o peso some com o `desert` de
-## cada vértice: lá o chão já é de areia.
-## Só olha os depósitos deste chunk: _place_props não deixa nenhum chegar perto da borda
-## (_deposit_reach), senão o vizinho cortaria a grama e o chão revolvido no limite.
-static func _clear_flat_grass(props: Array, n: int, step: float, grass: PackedFloat32Array,
-		ground: PackedFloat32Array, holes: PackedFloat32Array, desert: PackedFloat32Array,
-		world: WorldGen) -> void:
-	var margin := float(world.p.deposit_grass_margin)
-	var ring := float(world.p.deposit_ground_ring)
-	var fine_step := world.chunk_size / world.lod_res(0)
-	for kind in FLAT_KINDS:
-		var buffer: PackedFloat32Array = props[kind]
-		for k in buffer.size() / 16:
-			var center := Vector2(buffer[k * 16 + 3], buffer[k * 16 + 11])
-			var edge := DEPOSIT_RADIUS * Vector3(buffer[k * 16], buffer[k * 16 + 4],
-					buffer[k * 16 + 8]).length()
-			var radius := maxf(edge + margin, 0.0)
-			holes.append_array(PackedFloat32Array([center.x, center.y, radius]))
-			for j in n + 1:
-				for i in n + 1:
-					var distance := center.distance_to(Vector2(i * step, j * step))
-					if distance < radius - step * 1.42:
-						grass[j * (n + 1) + i] = 0.0
-					if kind != Prop.SAND:
-						var weight := clampf(0.5 + (edge + ring - distance) / (fine_step * 2.0),
-								0.0, 1.0) * (1.0 - desert[j * (n + 1) + i])
-						ground[j * (n + 1) + i] = maxf(ground[j * (n + 1) + i], weight)
+	return GROUND_ITEM_KINDS.has(kind)
 
 
 static func _cell_size(world: WorldGen, cx: int, cz: int, kind: int, sizes: PackedFloat32Array,

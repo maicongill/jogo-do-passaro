@@ -21,7 +21,7 @@ extends Node3D
 ##
 ## Flores do campo nascem no lugar de alguns tufos, em manchas de uma espécie só, com outras
 ## espalhadas no meio. Herdam do tufo tudo o que decide onde há grama (bioma, clareiras,
-## depósitos, chão cavado) e a cor do chão, que entra na mesma imagem depois dos tufos. Ficam
+## chão cavado) e a cor do chão, que entra na mesma imagem depois dos tufos. Ficam
 ## num MultiMesh à parte (shaders/flower.gdshader), sem o raleio de longe e sem a pisada: o
 ## jogador não amassa as flores.
 ##
@@ -415,16 +415,6 @@ static func _multimesh(mesh: Mesh, buffer: PackedFloat32Array) -> MultiMesh:
 	return multimesh
 
 
-## Verdadeiro se o ponto (no chunk) cai num círculo sem grama de um depósito.
-static func _in_hole(holes: PackedFloat32Array, x: float, z: float) -> bool:
-	for k in holes.size() / 3:
-		var dx := x - holes[k * 3]
-		var dz := z - holes[k * 3 + 1]
-		if dx * dx + dz * dz < holes[k * 3 + 2] * holes[k * 3 + 2]:
-			return true
-	return false
-
-
 ## Roda numa thread. Usa só cópias dos dados do chunk, nada da cena.
 func _build(key: Vector2i, source: Dictionary, settings: Dictionary) -> void:
 	var buffer := PackedFloat32Array()
@@ -450,7 +440,6 @@ func _build(key: Vector2i, source: Dictionary, settings: Dictionary) -> void:
 	var normals: PackedVector3Array = source.normals
 	var weights: PackedFloat32Array = source.weights
 	var forests: PackedVector2Array = source.forest
-	var holes: PackedFloat32Array = source.holes
 	# Onde o jogador mexeu no chão (TerrainSculpt): uma célula por CUT_STEP metros.
 	var cut: PackedByteArray = source.cut
 	var cut_side := roundi(res * step / TerrainSculpt.CUT_STEP)
@@ -463,8 +452,6 @@ func _build(key: Vector2i, source: Dictionary, settings: Dictionary) -> void:
 		var px := (cx + _rand(cx, cz, seed_value + 61)) * cell
 		var pz := (cz + _rand(cx, cz, seed_value + 62)) * cell
 		if px < x0 or px >= x0 + BLOCK or pz < z0 or pz >= z0 + BLOCK:
-			continue
-		if _in_hole(holes, px - chunk_origin.x, pz - chunk_origin.z):
 			continue
 		if not cut.is_empty():
 			var ux := clampi(int((px - chunk_origin.x) / TerrainSculpt.CUT_STEP), 0, cut_side - 1)

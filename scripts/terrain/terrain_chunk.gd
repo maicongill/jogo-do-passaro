@@ -5,16 +5,8 @@ extends Node3D
 ## Célula dos objetos criados pelo painel do desenvolvedor (add_prop): não é de nenhum lugar
 ## do mundo, então quebrar um deles não marca nada como quebrado.
 const SPAWNED_CELL := Vector2i(-2147483647, -2147483647)
-## Até onde os miúdos e os depósitos de argila são desenhados com certeza, em metros.
+## Até onde os miúdos são desenhados com certeza, em metros.
 const GROUND_ITEM_DISTANCE := 60.0
-## Os depósitos (ChunkBuilder.FLAT_KINDS) seguem o relevo: o chão é medido numa grade 3 x 3 com
-## este meio lado, no espaço do objeto, e os 8 desníveis em volta do centro vão para o shader
-## (prop_toon, `follow_ground`) no INSTANCE_CUSTOM, dois por número.
-const GROUND_FIT_RADIUS := 2.2
-## Cada desnível vira um inteiro de 0 a 1023, em passos de 1/128 m: cabe de -4 a +4 m, e dois
-## deles num float sem perder nada.
-const GROUND_FIT_STEPS := 128.0
-const GROUND_FIT_LEVELS := 1024.0
 
 var coord: Vector2i
 var version := -1
@@ -34,8 +26,6 @@ var _colors: PackedColorArray
 var _forest: PackedVector2Array
 var _normals: PackedVector3Array
 var _grass: PackedFloat32Array
-## Círculos sem grama em volta dos depósitos: x, z e raio, no chunk (ChunkBuilder._clear_flat_grass).
-var _grass_holes: PackedFloat32Array
 var _res := 0
 var _step := 1.0
 var _terrain := MeshInstance3D.new()
@@ -89,7 +79,6 @@ func apply(data: Dictionary, terrain_material: Material, water_material: Materia
 	ports = data.ports
 	_ground = data.ground
 	_grass = data.grass
-	_grass_holes = data.grass_holes
 	_colors = data.arrays[Mesh.ARRAY_COLOR]
 	_forest = data.arrays[Mesh.ARRAY_TEX_UV]
 	_normals = data.arrays[Mesh.ARRAY_NORMAL]
@@ -158,36 +147,12 @@ func _apply_props(kind: int, buffer: PackedFloat32Array, distance: float) -> voi
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_colors = true
-	# Os dados extras só podem ser ligados antes de haver instâncias.
-	multimesh.use_custom_data = ChunkBuilder.FLAT_KINDS.has(kind)
 	multimesh.mesh = _lods.mesh_for(kind, _tier)
 	multimesh.instance_count = buffer.size() / 16
-	multimesh.buffer = _with_ground_fit(kind, buffer) if multimesh.use_custom_data else buffer
+	multimesh.buffer = buffer
 	instance.multimesh = multimesh
 	instance.visibility_range_end = _prop_range(kind, distance)
 	_show_tier(kind)
-
-
-## O buffer da MultiMesh com o INSTANCE_CUSTOM de cada depósito: os 8 desníveis do chão em
-## volta do centro, em pares. Fora do chunk a altura fica na da borda (`height_at`).
-func _with_ground_fit(kind: int, buffer: PackedFloat32Array) -> PackedFloat32Array:
-	var full := PackedFloat32Array()
-	for k in buffer.size() / 16:
-		var t := global_transform * _instance(kind, k)
-		var scale := t.basis.x.length()
-		var levels := PackedFloat32Array()
-		for j in [-1, 0, 1]:
-			for i in [-1, 0, 1]:
-				if i == 0 and j == 0:
-					continue
-				var at := t * (Vector3(i, 0.0, j) * GROUND_FIT_RADIUS)
-				var rise := (height_at(at.x, at.z) - t.origin.y) / scale
-				levels.append(clampf(roundf(rise * GROUND_FIT_STEPS + GROUND_FIT_LEVELS * 0.5), 0.0,
-						GROUND_FIT_LEVELS - 1.0))
-		full.append_array(buffer.slice(k * 16, k * 16 + 16))
-		for pair in 4:
-			full.append(levels[pair * 2] * GROUND_FIT_LEVELS + levels[pair * 2 + 1])
-	return full
 
 
 func _show_tier(kind: int) -> void:
@@ -228,7 +193,7 @@ func grass_source() -> Dictionary:
 	return {
 		"origin": position, "res": _res, "step": _step, "ground": _ground,
 		"colors": _colors, "normals": _normals, "weights": _grass,
-		"forest": _forest, "holes": _grass_holes, "cut": _grass_cut(),
+		"forest": _forest, "cut": _grass_cut(),
 	}
 
 
@@ -259,8 +224,7 @@ func grass_version() -> int:
 	return version * 65536 + _sculpt_revision
 
 
-## Cor, UV e UV2 do vértice mais perto, para os voxels pintarem igual ao chão (UV2.y é o chão
-## revolvido dos depósitos).
+## Cor, UV e UV2 do vértice mais perto, para os voxels pintarem igual ao chão.
 func attributes_at(x: float, z: float) -> Array:
 	if _res == 0:
 		return [ChunkBuilder.BIOME_COLORS[0], Vector2.ZERO, Vector2.ZERO]

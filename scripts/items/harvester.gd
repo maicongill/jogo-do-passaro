@@ -12,10 +12,9 @@ const REACH := 1.4
 const BLOCKED_CHIPS := Color(0.82, 0.82, 0.86)
 ## Tipo de objeto -> golpes para quebrar com força 1 (a mão), a ferramenta que ajuda (Items
 ## "tool") e o que solta: "item" x "count" e os itens a mais de "extra". Com "needs", só quebra
-## com uma ferramenta pelo menos tão forte quanto esse item: árvore, pedra e minério pedem o
+## com uma ferramenta pelo menos tão forte quanto esse item: árvore e pedra pedem o
 ## machado ou a picareta de pedra, a primeira ferramenta (feita do que se cata com a mão). "tool" vazio sai igual com qualquer coisa na mão.
-## Com "endless", o objeto não some: cada vez que fecha os golpes ele solta de novo (os depósitos
-## de argila, areia e pedra). O cacto só tem colisão.
+## O cacto só tem colisão.
 const BREAKABLE := {
 	ChunkBuilder.Prop.TREE: {"hits": 4, "tool": "axe", "item": "wood", "count": 3,
 			"extra": {"stick": 2}, "needs": "stone_axe", "chips": Color(0.66, 0.5, 0.36)},
@@ -41,32 +40,10 @@ const BREAKABLE := {
 			"extra": {"flint": 1}, "needs": "stone_pickaxe", "chips": Color(0.62, 0.64, 0.7)},
 	ChunkBuilder.Prop.ROCK_LEANING: {"hits": 6, "tool": "pickaxe", "item": "stone", "count": 3,
 			"extra": {"flint": 1}, "needs": "stone_pickaxe", "chips": Color(0.62, 0.64, 0.7)},
-	ChunkBuilder.Prop.ORE: {"hits": 8, "tool": "pickaxe", "item": "iron_ore", "count": 2,
-			"needs": "stone_pickaxe", "chips": Color(0.72, 0.42, 0.26)},
-	ChunkBuilder.Prop.ORE_BOULDER: {"hits": 8, "tool": "pickaxe", "item": "iron_ore", "count": 2,
-			"needs": "stone_pickaxe", "chips": Color(0.72, 0.42, 0.26)},
-	ChunkBuilder.Prop.ORE_GROUP: {"hits": 8, "tool": "pickaxe", "item": "iron_ore", "count": 2,
-			"needs": "stone_pickaxe", "chips": Color(0.72, 0.42, 0.26)},
-	ChunkBuilder.Prop.ORE_PEBBLES: {"hits": 8, "tool": "pickaxe", "item": "iron_ore", "count": 2,
-			"needs": "stone_pickaxe", "chips": Color(0.72, 0.42, 0.26)},
 	ChunkBuilder.Prop.FIBER: {"hits": 1, "tool": "", "item": "fiber", "count": 2,
 			"extra": {"stick": 1}, "chips": Color(0.55, 0.68, 0.3)},
 	ChunkBuilder.Prop.FLINT: {"hits": 1, "tool": "", "item": "flint", "count": 1,
 			"chips": Color(0.62, 0.64, 0.7)},
-	ChunkBuilder.Prop.CLAY: {"hits": 1, "tool": "", "item": "clay", "count": 1, "endless": true,
-			"chips": Color(0.72, 0.44, 0.33)},
-	ChunkBuilder.Prop.SAND: {"hits": 1, "tool": "", "item": "sand", "count": 1, "endless": true,
-			"chips": Color(0.93, 0.8, 0.52)},
-	ChunkBuilder.Prop.COPPER: {"hits": 8, "tool": "pickaxe", "item": "copper_ore", "count": 2,
-			"needs": "stone_pickaxe", "chips": Color(0.85, 0.5, 0.28)},
-	ChunkBuilder.Prop.COPPER_BOULDER: {"hits": 8, "tool": "pickaxe", "item": "copper_ore", "count": 2,
-			"needs": "stone_pickaxe", "chips": Color(0.85, 0.5, 0.28)},
-	ChunkBuilder.Prop.TIN: {"hits": 8, "tool": "pickaxe", "item": "tin_ore", "count": 2,
-			"needs": "stone_pickaxe", "chips": Color(0.82, 0.86, 0.9)},
-	ChunkBuilder.Prop.TIN_BOULDER: {"hits": 8, "tool": "pickaxe", "item": "tin_ore", "count": 2,
-			"needs": "stone_pickaxe", "chips": Color(0.82, 0.86, 0.9)},
-	ChunkBuilder.Prop.STONE_DEPOSIT: {"hits": 2, "tool": "pickaxe", "item": "stone", "count": 1,
-			"endless": true, "needs": "stone_pickaxe", "chips": Color(0.62, 0.64, 0.7)},
 }
 
 ## Golpe num objeto que pede ferramenta melhor (o "needs" de BREAKABLE).
@@ -139,9 +116,6 @@ func _swing() -> void:
 		chunk.shake_prop(kind, index, player.global_position)
 		return
 	_hits.erase(cell)
-	if spec.get("endless", false):
-		inventory.add(spec.item, spec.count)
-		return
 	_spawn_falling(chunk.prop_mesh(kind), place, kind, flat)
 	manager.break_prop(chunk, kind, index)
 	_spawn_chips(contact, spec.chips, 20)
