@@ -47,6 +47,7 @@ func refresh_keys() -> void:
 		_keys.text = "%s  grade      %s  peças\n%s  fechar o vão mirado" % [
 				GameSettings.key_name("build_grid"), GameSettings.key_name("build_menu"),
 				GameSettings.key_name("build_remove")]
+		_keys.text += "\nBotão direito  voltar um passo"
 		return
 	if BuildPieces.is_sized(builder.piece):
 		# Esticada com o mouse: o giro só vira a grade de uma construção nova (no telhado, vira o
@@ -59,6 +60,11 @@ func refresh_keys() -> void:
 		_keys.text = "%s  %s      %s  grade      %s  peças" % [GameSettings.key_name("build_rotate"),
 				turning, GameSettings.key_name("build_grid"), GameSettings.key_name("build_menu")]
 		_keys.text += "\nBotão direito  voltar um passo"
+		if builder.expanding():
+			_keys.text += "\n%s %s  %s" % [GameSettings.key_name("build_more"),
+					GameSettings.key_name("build_less"), builder.expand_height_text()]
+		elif BuildPieces.sized_kind(builder.piece) == "roof":
+			_keys.text += "\nMire num telhado pronto para expandir"
 		if builder.piece == "stairs":
 			_keys.text += "\n%s %s  mais ou menos degraus" % [GameSettings.key_name("build_more"),
 					GameSettings.key_name("build_less")]
@@ -142,9 +148,9 @@ func _refresh() -> void:
 		_mode.text = "Grade ligada (%s m) · estique com o mouse" % step if builder.grid \
 				else "Grade desligada · tamanho livre"
 	if BuildPieces.info(builder.piece).has("opening"):
-		var step := String.num(Builder.HEIGHT_STEP).replace(".", ",")
-		_mode.text = "Grade ligada (%s m) · mire numa parede" % step if builder.grid \
-				else "Grade desligada · lugar livre"
+		var step := String.num(Builder.LIFT_STEP).replace(".", ",")
+		_mode.text = "Grade ligada (%s m) · estique na parede" % step if builder.grid \
+				else "Grade desligada · tamanho livre"
 	if builder.can_tilt():
 		_mode.text += " · em pé" if builder.is_upright() else " · deitado"
 	refresh_keys()

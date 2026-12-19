@@ -16,7 +16,11 @@ extends Node3D
 ## começando no alto de uma base e mirando no chão abaixo, o 2º clique coloca. O pilar em pé marca
 ## um ponto e sobe ou desce a altura (embaixo de uma peça, pendurado nela); deitado (a viga), marca
 ## uma ponta e estica até a outra. O telhado e a cumeeira marcam dois cantos (como o piso) e sobem a
-## altura; a água sobe para longe da câmera, e a tecla de girar vira de 90° em 90°. O clique direito (sem arrastar)
+## altura; a água sobe para longe da câmera, e a tecla de girar vira de 90° em 90°. Mirando num
+## telhado pronto do mesmo tipo, o clique pega o lado mais perto da mira, o mouse estica ou encolhe
+## e o 2º clique confirma (ao longo da subida, a inclinação fica a mesma); as teclas build_more e
+## build_less sobem e descem a altura do lado pego: o topo, o beiral ou, pela lateral, o telhado
+## inteiro. O clique direito (sem arrastar)
 ## volta um passo. As pontas encaixam nas pontas de outras paredes, embaixo ou em cima. Com a
 ## grade ligada, as pontas caem nos pontos da grade da construção (a cada GRID_STEP) e a altura
 ## sobe de HEIGHT_STEP em HEIGHT_STEP; a grade aparece em volta da mira.
@@ -63,6 +67,9 @@ const DOOR_OPEN_ANGLE := deg_to_rad(100.0)
 ## As caixas encolhem isto de cada lado, em metros, ao conferir se a peça invade outra:
 ## encostar pode (inclusive duas paredes na mesma quina), entrar não.
 const OVERLAP_MARGIN := 0.25
+## A parede sobe até o telhado em cima dela (roof_fill) se o topo dela fica no beiral ou até isto
+## abaixo dele.
+const ROOF_FIT_REACH := 1.0
 ## Passo fino da altura com a grade: o topo da fundação e o peitoril da janela.
 const LIFT_STEP := 0.25
 ## A ponta da peça de tamanho livre encaixa na ponta de outra a até isto, e a altura, na de
@@ -131,6 +138,14 @@ var _drag_wall: Node3D = null
 ## Para onde o telhado sobe, na grade da construção: o eixo dela mais perto da frente da câmera
 ## (fixo depois do 2º clique), mais _roof_turn quartos de volta (a tecla de girar).
 var _roof_axis := Vector3.BACK
+## O vão sendo esticado: a parede e o canto marcado no primeiro clique (no espaço dela, x ao longo
+## dela e y para cima), ou null antes dele.
+var _opening_wall: Node3D = null
+var _opening_corner := Vector2.ZERO
+## O canto oposto do vão no clique (o tamanho padrão) e onde a mira estava nele: esticando, o
+## canto oposto anda o quanto a mira andou.
+var _opening_far := Vector2.ZERO
+var _opening_grab := Vector2.ZERO
 var _roof_turn := 0
 ## As tábuas do piso ao longo do comprimento em vez da largura (a tecla de girar troca).
 var floor_across := false
@@ -148,6 +163,14 @@ var _going_down := false
 ## Para fora da face vertical em que a escada começou (o ponto marcado é o topo dela), ou zero se
 ## começou numa superfície de cima (o ponto marcado é o pé).
 var _stairs_face := Vector3.ZERO
+## O telhado pronto sendo expandido (ou null), o lado pego (eixo X ou Z dele e o sinal) e a altura
+## do plano em que a mira estica.
+var _expanding: Node3D = null
+var _expand_axis := 0
+var _expand_side := 1.0
+var _expand_y := 0.0
+## Quanto a altura do telhado sendo expandido sobe (ou desce) pelas teclas, em metros.
+var _expand_rise := 0.0
 ## A altura da última peça de tamanho livre colocada de cada tipo, para a próxima começar igual.
 var _heights := {}
 var _back_press := Vector2.ZERO
@@ -244,6 +267,8 @@ func select(id: String, new_material: String) -> void:
 	BuildPieces.info(id)
 	if id != piece:
 		drag = Drag.START
+		_stop_expanding()
+		_opening_wall = null
 	piece = id
 	material = new_material
 	selection_changed.emit()
@@ -354,6 +379,8 @@ func load_state(data: Dictionary) -> void:
 			var pivot := _insert_at(body, saved.opening).get_node("Pivot") as Node3D
 			pivot.set_meta("open", saved.open)
 			pivot.rotation.y = saved.angle
+	# O save de antes do enchimento: as paredes embaixo dos telhados sobem até eles.
+	_fit_walls()
 
 
 ## O clique de ataque é desta tela antes do Harvester (a cena põe o Builder depois dele na
@@ -366,6 +393,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			if BuildPieces.is_sized(piece):
 				_advance_drag()
+			elif BuildPieces.info(piece).has("opening") and _opening_wall == null \
+					and target.get("valid", false) and not target.has("closing"):
+				# O primeiro clique do vão marca um canto; o segundo abre.
+				_opening_wall = target.host
+				_opening_corner = target.corner
+				_opening_far = target.far
+				_opening_grab = target.grab
 			else:
 				_place()
 		elif aimed_door != null:
@@ -384,6 +418,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not holding_hammer():
 		return
 	var button := event as InputEventMouseButton
+	if button != null and button.button_index == MOUSE_BUTTON_RIGHT and _expanding != null:
+		if button.pressed:
+			_back_press = button.position
+		elif button.position.distance_to(_back_press) < BACK_CLICK_SLOP:
+			_stop_expanding()
+		return
+	if button != null and button.button_index == MOUSE_BUTTON_RIGHT and _opening_wall != null:
+		if button.pressed:
+			_back_press = button.position
+		elif button.position.distance_to(_back_press) < BACK_CLICK_SLOP:
+			_opening_wall = null
+		return
 	if button != null and button.button_index == MOUSE_BUTTON_RIGHT and drag != Drag.START:
 		# Sem consumir: arrastando, o botão direito continua girando a câmera.
 		if button.pressed:
@@ -416,6 +462,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_remove(aimed_piece)
 	elif event.is_action_pressed("build_tilt") and can_tilt():
 		set_upright(not is_upright())
+	elif (event.is_action_pressed("build_more") or event.is_action_pressed("build_less")) \
+			and _expanding != null:
+		_expand_rise += LIFT_STEP if event.is_action_pressed("build_more") else -LIFT_STEP
 	elif (event.is_action_pressed("build_more") or event.is_action_pressed("build_less")) \
 			and piece == "stairs":
 		var count := BuildPieces.stairs_steps(target.form) if target.has("form") else stairs_steps
@@ -463,7 +512,11 @@ func _process(delta: float) -> void:
 		strike(aimed_hit)
 	if not holding_hammer():
 		drag = Drag.START
+		_stop_expanding()
 		return
+	if _expanding != null and _expanding.is_queued_for_deletion():
+		# Desmontado no meio da expansão.
+		_expanding = null
 	if BuildPieces.is_sized(piece):
 		target = _plan_sized(hit)
 	elif BuildPieces.info(piece).has("opening"):
@@ -479,7 +532,16 @@ func _process(delta: float) -> void:
 			_ghost.material_override = _ghost_ok if target.valid else _ghost_bad
 		_ghost.global_transform = target.transform
 		_ghost.visible = true
-	if drag != Drag.START and target.has("transform"):
+	if target.has("expand_from") or target.has("expand"):
+		_measure.text = "clique e estique este lado" if target.has("expand_from") \
+				else BuildPieces.size_text(piece, target.form)
+		_measure.modulate = GHOST_OK.lightened(0.5) if target.valid else GHOST_BAD.lightened(0.4)
+		_measure.modulate.a = 1.0
+		_measure.global_position = target.transform * Vector3(0, 0.8, 0) \
+				if target.has("expand_from") else target.transform * Vector3(0,
+				BuildPieces.sized_height(piece, target.form) + 0.8, 0)
+		_measure.visible = true
+	elif drag != Drag.START and target.has("transform"):
 		var kind := BuildPieces.sized_kind(piece)
 		_measure.text = "%s m" % _meters(BuildPieces.sized_length(target.form)) \
 				if kind == "wall" and drag == Drag.LENGTH else BuildPieces.size_text(piece, target.form)
@@ -503,8 +565,8 @@ func _process(delta: float) -> void:
 		_draw_grid()
 
 
-## Em cima do vão novo: quanto sobra de parede de cada lado dele (na ordem em que aparecem na
-## tela) e, na janela, a altura do peitoril.
+## Em cima do vão novo: o tamanho dele (depois do primeiro clique), quanto sobra de parede de
+## cada lado (na ordem em que aparecem na tela) e, na janela, a altura do peitoril.
 func _show_opening_measure() -> void:
 	var wall: Node3D = target.host
 	var opening: Dictionary = target.opening
@@ -515,6 +577,9 @@ func _show_opening_measure() -> void:
 	if camera_right.dot(wall.global_transform.basis.x) < 0.0:
 		sides.reverse()
 	_measure.text = "%s m  |  %s m" % [_meters(sides[0]), _meters(sides[1])]
+	if _opening_wall != null:
+		_measure.text = "%s × %s m\n%s" % [_meters(rect.size.x), _meters(rect.size.y),
+				_measure.text]
 	if opening.kind == "window":
 		_measure.text += "\npeitoril a %s m" % _meters(opening.y)
 	_measure.modulate = GHOST_OK.lightened(0.5) if target.valid else GHOST_BAD.lightened(0.4)
@@ -555,7 +620,11 @@ static func _meters(value: float) -> String:
 ## O que o clique faz agora, para o painel: "colocar" ou o passo da peça de tamanho livre.
 func action_text() -> String:
 	if BuildPieces.info(piece).has("opening"):
-		return "abrir o vão"
+		return "marcar um canto" if _opening_wall == null else "abrir o vão"
+	if target.has("expand_from"):
+		return "pegar este lado do telhado"
+	if _expanding != null:
+		return "confirmar o tamanho"
 	var kind := BuildPieces.sized_kind(piece)
 	if kind == "" or drag == _drag_steps()[-1]:
 		return "colocar"
@@ -634,6 +703,12 @@ func _plan_sized(hit: Dictionary) -> Dictionary:
 	var kind := BuildPieces.sized_kind(piece)
 	if drag == Drag.WIDTH:
 		return _plan_stairs_width()
+	if _expanding != null:
+		return _plan_expand()
+	if kind == "roof" and drag == Drag.START and not hit.is_empty():
+		var aimed := _piece_of(hit.collider)
+		if aimed != null and aimed.get_meta("piece") == piece:
+			return _expand_offer(aimed, hit.position)
 	match drag:
 		Drag.START:
 			if hit.is_empty():
@@ -1077,6 +1152,208 @@ func plan_roof(corner: Vector3, opposite: Vector3, height: float) -> Dictionary:
 	return _check_sized(plan, reason, Vector2(size_x, size_z).length() * 0.5)
 
 
+## Mirando num telhado pronto: o lado mais perto do ponto mirado fica marcado, para o clique pegar.
+## "edge" é [eixo do telhado (0 no X, 2 no Z), sinal, altura do plano em que a mira estica].
+func _expand_offer(roof: Node3D, point: Vector3) -> Dictionary:
+	var place := roof.global_transform
+	var form: Dictionary = roof.get_meta("form")
+	var local := place.affine_inverse() * point
+	var half_x := BuildPieces.sized_length(form) * 0.5
+	var half_z := BuildPieces.sized_width(form) * 0.5
+	var axis := 0 if absf(local.x) / half_x > absf(local.z) / half_z else 2
+	var side := signf(local[axis]) if local[axis] != 0.0 else 1.0
+	var mark := _edge_mark(roof, axis, side, local)
+	return {"valid": true, "reason": "", "expand_from": roof, "form": form,
+			"edge": [axis, side, point.y], "mesh": mark[0], "transform": mark[1]}
+
+
+## Uma barra em cima do lado do telhado que o clique pega: [malha, onde fica]. Nas laterais da
+## cumeeira, a barra fica na água em que a mira está.
+func _edge_mark(roof: Node3D, axis: int, side: float, local: Vector3) -> Array:
+	var form: Dictionary = roof.get_meta("form")
+	var half_x := BuildPieces.sized_length(form) * 0.5 + BuildPieces.OVERHANG
+	var half_z := BuildPieces.sized_width(form) * 0.5
+	var height := BuildPieces.sized_height(roof.get_meta("piece"), form)
+	var ridge: bool = BuildPieces.info(roof.get_meta("piece")).has("ridge")
+	var a: Vector3
+	var b: Vector3
+	if axis == 2:
+		var y := 0.0
+		if side > 0.0:
+			y = BuildPieces.ridge_front(form) if ridge else height
+		a = Vector3(-half_x, y, side * half_z)
+		b = Vector3(half_x, y, side * half_z)
+	elif not ridge:
+		a = Vector3(side * half_x, 0, -half_z)
+		b = Vector3(side * half_x, height, half_z)
+	else:
+		var water := signf(local.z) if local.z != 0.0 else 1.0
+		a = Vector3(side * half_x, BuildPieces.ridge_front(form) if water > 0.0 else 0.0,
+				water * half_z)
+		b = Vector3(side * half_x, height, 0)
+	var along := (b - a).normalized()
+	var across := Vector3.UP.cross(along).normalized()
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.45, 0.45, a.distance_to(b) + 0.45)
+	var basis := Basis(across, along.cross(across), along)
+	var middle := (a + b) * 0.5 + Vector3.UP * BuildPieces.ROOF_THICK
+	return [mesh, roof.global_transform * Transform3D(basis, middle)]
+
+
+## O lado pego do telhado sendo expandido, até onde a mira chega no plano dele (com a grade, de
+## meio em meio metro).
+func _plan_expand() -> Dictionary:
+	var place := _expanding.global_transform
+	var form: Dictionary = _expanding.get_meta("form")
+	var size := BuildPieces.sized_length(form) if _expand_axis == 0 \
+			else BuildPieces.sized_width(form)
+	var change := 0.0
+	var point: Variant = _aim_on_plane(Plane(Vector3.UP, _expand_y))
+	if point != null:
+		var local := place.affine_inverse() * (point as Vector3)
+		change = local[_expand_axis] * _expand_side - size * 0.5
+		if grid:
+			change = snappedf(change, 0.5)
+	return plan_expand(_expanding, _expand_axis, _expand_side, change, _expand_rise)
+
+
+## O telhado `roof` com o lado `axis`/`side` movido `change` metros para fora (para dentro, se
+## negativo). O lado oposto fica parado; ao longo da subida a inclinação fica a mesma, então a
+## altura muda junto (e, puxando o beiral de uma água, ele desce). Depois o lado pego sobe `rise`
+## metros: o lado de cima sobe o topo (com o beiral no lugar); o beiral sobe só ele (com o topo ou
+## a cumeeira e o outro beiral no lugar); a lateral sobe o telhado inteiro.
+func plan_expand(roof: Node3D, axis: int, side: float, change: float, rise := 0.0) -> Dictionary:
+	var id: String = roof.get_meta("piece")
+	var form: Dictionary = (roof.get_meta("form") as Dictionary).duplicate()
+	var place := roof.global_transform
+	var size := BuildPieces.sized_length(form) if axis == 0 else BuildPieces.sized_width(form)
+	change = clampf(change, BuildPieces.SIZED_MIN - size, BuildPieces.SIZED_MAX_LENGTH - size)
+	var shift := Vector3.ZERO
+	shift[axis] = side * change * 0.5
+	if axis == 0:
+		form.length = size + change
+	else:
+		var ridge: bool = BuildPieces.info(id).has("ridge")
+		var run := size * (0.5 if ridge else 1.0)
+		var old_height := BuildPieces.sized_height(id, form)
+		var slope := old_height / run
+		form.width = size + change
+		form.height = slope * (size + change) * (0.5 if ridge else 1.0)
+		if ridge:
+			# Cada água da cumeeira fica na inclinação dela.
+			var front_slope := (old_height - BuildPieces.ridge_front(form)) / run
+			form.front = form.height - front_slope * (size + change) * 0.5
+		elif side < 0.0:
+			shift.y = -slope * change
+	var height := BuildPieces.sized_height(id, form)
+	var front := BuildPieces.ridge_front(form)
+	match _expand_part(id, axis, side):
+		"top":
+			height = clampf(height + rise, BuildPieces.SIZED_MIN, BuildPieces.SIZED_MAX_HEIGHT)
+		"eave":
+			# O beiral de trás é a origem: sobe ela, e a cumeeira e o beiral da frente ficam.
+			rise = clampf(rise, height - BuildPieces.SIZED_MAX_HEIGHT, height - BuildPieces.SIZED_MIN)
+			height -= rise
+			front -= rise
+			shift.y += rise
+		"front_eave":
+			front = clampf(front + rise, height - BuildPieces.SIZED_MAX_HEIGHT,
+					height - BuildPieces.SIZED_MIN)
+		_:
+			shift.y += rise
+	form.height = height
+	if BuildPieces.info(id).has("ridge"):
+		form.front = front
+	var plan := {"form": form, "transform": Transform3D(place.basis, place * shift), "expand": roof}
+	var reason := _blocker(plan.transform, form, roof)
+	var span := Vector2(BuildPieces.sized_length(form), BuildPieces.sized_width(form)).length()
+	if reason == "" and player.global_position.distance_to(plan.transform.origin) \
+			> REACH + span * 0.5:
+		reason = "Longe demais"
+	if reason == "" and not _expand_lacking(roof, form).is_empty():
+		reason = "Falta material"
+	plan.valid = reason == ""
+	plan.reason = reason
+	return plan
+
+
+## Qual parte do telhado o lado pego mexe na altura: "top" (o lado de cima de uma água), "eave" (o
+## beiral de trás, a origem), "front_eave" (o beiral da frente da cumeeira) ou "side" (a lateral, ao
+## longo da subida: o telhado inteiro).
+static func _expand_part(id: String, axis: int, side: float) -> String:
+	if axis == 0:
+		return "side"
+	if side < 0.0:
+		return "eave"
+	return "front_eave" if BuildPieces.info(id).has("ridge") else "top"
+
+
+## O que as teclas de altura mexem no telhado pego, para o painel.
+func expand_height_text() -> String:
+	match _expand_part(_expanding.get_meta("piece"), _expand_axis, _expand_side):
+		"top":
+			return "altura do topo"
+		"eave", "front_eave":
+			return "altura deste beiral"
+	return "altura do telhado inteiro"
+
+
+## O que falta no inventário para pagar a diferença do telhado maior.
+func _expand_lacking(roof: Node3D, form: Dictionary) -> Dictionary:
+	var lacking := {}
+	if Crafting.creative:
+		return lacking
+	var price := BuildPieces.cost(roof.get_meta("piece"), roof.get_meta("material"), form)
+	var paid: Dictionary = roof.get_meta("paid")
+	for id: String in price:
+		var short: int = price[id] - paid.get(id, 0) - inventory.count_of(id)
+		if short > 0:
+			lacking[id] = short
+	return lacking
+
+
+## Confirma o telhado expandido: paga a diferença (ou devolve, se encolheu) e refaz a peça.
+func _finish_expand() -> void:
+	if not target.get("valid", false) or not target.has("expand"):
+		_shake_ghost()
+		return
+	var roof := _expanding
+	if not Crafting.creative:
+		var price := BuildPieces.cost(roof.get_meta("piece"), roof.get_meta("material"),
+				target.form)
+		var paid: Dictionary = roof.get_meta("paid")
+		for id: String in price:
+			var more: int = price[id] - paid.get(id, 0)
+			if more > 0:
+				var taken := inventory.remove(id, more)
+				assert(taken, "Material sumiu ao expandir o telhado: %s" % id)
+			elif more < 0:
+				inventory.add(id, -more)
+		roof.set_meta("paid", price)
+	roof.set_meta("form", target.form)
+	roof.global_transform = target.transform
+	_refill(roof)
+	_fit_walls()
+	_expanding = null
+	selection_changed.emit()
+	_puff(roof.global_position, BuildPieces.TONES[roof.get_meta("material")].main, 14)
+
+
+## Para de expandir o telhado sem mudar nada.
+func _stop_expanding() -> void:
+	if _expanding == null:
+		return
+	if is_instance_valid(_expanding):
+		(_expanding.get_node("Visual") as Node3D).visible = true
+	_expanding = null
+	selection_changed.emit()
+
+
+## Algum telhado pronto está sendo expandido (o painel mostra as teclas da altura).
+func expanding() -> bool:
+	return _expanding != null
+
+
 ## O eixo da grade da construção (no espaço dela) mais perto da frente da câmera, no chão.
 func _camera_axis() -> Vector3:
 	var forward := _grid_frame.basis.inverse() * (_camera_ray()[1] as Vector3)
@@ -1242,6 +1519,19 @@ func _check_sized(plan: Dictionary, reason: String, half_span: float) -> Diction
 ## O clique na peça de tamanho livre: marca o começo, fixa o tamanho ou coloca. Fixando o tamanho
 ## com algo no caminho ou sem material, ainda pode seguir: a altura muda as duas coisas.
 func _advance_drag() -> void:
+	if _expanding != null:
+		_finish_expand()
+		return
+	if target.has("expand_from"):
+		_expanding = target.expand_from
+		_expand_axis = target.edge[0]
+		_expand_side = target.edge[1]
+		_expand_y = target.edge[2]
+		_expand_rise = 0.0
+		# Enquanto estica, só o fantasma do telhado novo aparece.
+		(_expanding.get_node("Visual") as Node3D).visible = false
+		selection_changed.emit()
+		return
 	var steps := _drag_steps()
 	if drag == steps[-1]:
 		_finish_sized()
@@ -1438,25 +1728,79 @@ func _snap_top(height: float, middle: Vector3) -> float:
 	return height
 
 
-## O vão novo na parede mirada, ou o vão aberto sob a mira (para fechar).
+## Antes do primeiro clique, o vão no tamanho padrão na parede mirada (ou o vão aberto sob a
+## mira, para fechar); depois, o vão do canto marcado, esticado com a mira no plano da parede.
 func _plan_opening(hit: Dictionary) -> Dictionary:
+	if _opening_wall != null and _opening_wall.is_queued_for_deletion():
+		_opening_wall = null
+	var kind: String = BuildPieces.info(piece).opening
+	if _opening_wall != null:
+		var place := _opening_wall.global_transform
+		var on_wall: Variant = _aim_on_plane(Plane(place.basis.z, place.origin))
+		if on_wall == null:
+			return {"valid": false, "reason": "Mire na parede"}
+		var local := place.affine_inverse() * (on_wall as Vector3)
+		# O canto oposto anda com a mira desde o clique, a partir do tamanho padrão.
+		# Com a grade, de LIFT_STEP em LIFT_STEP a partir do padrão.
+		var moved := Vector2(local.x, local.y) - _opening_grab
+		if grid:
+			moved = moved.snapped(Vector2.ONE * LIFT_STEP)
+		var stretched := fit_opening(kind, _opening_wall.get_meta("form"), _opening_corner,
+				_opening_far + moved)
+		return _opening_plan(_opening_wall, stretched.opening, stretched.reason)
 	var found := _aimed_opening(hit if not hit.is_empty() else _far_aim())
 	if not found.is_empty():
 		var host: Node3D = found[0]
 		var existing: Dictionary = BuildPieces.openings(host.get_meta("form"))[found[1]]
 		return {"valid": false, "reason": "Já tem um vão aqui", "host": host, "closing": found[1],
-				"opening": existing, "form": {}, "mesh": BuildPieces.opening_ghost(existing.kind),
+				"opening": existing, "form": {},
+				"mesh": BuildPieces.opening_ghost(BuildPieces.opening_dims(existing)),
 				"transform": host.global_transform * Transform3D(Basis.IDENTITY,
 				Vector3(existing.x, existing.y, 0))}
 	var wall := _aimed_wall(hit)
 	if wall == null:
 		return {"valid": false, "reason": "Mire numa parede"}
-	var kind: String = BuildPieces.info(piece).opening
+	var form: Dictionary = wall.get_meta("form")
 	var aimed := wall.global_transform.affine_inverse() * (hit.position as Vector3)
-	var fit := fit_opening(kind, wall.get_meta("form"), aimed)
-	var opening: Dictionary = fit.opening
-	var plan := {"host": wall, "opening": opening, "form": {}, "reason": fit.reason,
-			"mesh": BuildPieces.opening_ghost(kind),
+	var start := default_opening(kind, form, Vector2(aimed.x, aimed.y))
+	var plan := _opening_plan(wall, start.opening, start.reason)
+	plan.corner = start.corner
+	plan.far = start.far
+	var on_wall: Variant = _aim_on_plane(Plane(wall.global_transform.basis.z,
+			wall.global_transform.origin))
+	var grab: Vector3 = aimed
+	if on_wall != null:
+		grab = wall.global_transform.affine_inverse() * (on_wall as Vector3)
+	plan.grab = Vector2(grab.x, grab.y)
+	return plan
+
+
+## O vão no tamanho padrão (o de opening_size, menor se a parede não comporta) com o meio na mira,
+## como antes do primeiro clique: {"opening", "reason", "corner" (o de baixo, à esquerda), "far"
+## (o oposto)}. A porta fica no pé. Com a grade, o meio anda de HEIGHT_STEP em HEIGHT_STEP e o pé
+## da janela de LIFT_STEP em LIFT_STEP.
+func default_opening(kind: String, form: Dictionary, aimed: Vector2) -> Dictionary:
+	var area := _opening_area(kind, form)
+	var size := BuildPieces.opening_size(kind)
+	size = Vector2(minf(size.x, maxf(area[1] - area[0], 0.0)),
+			minf(size.y, maxf(area[3] - area[2], 0.0)))
+	var x := (snappedf(aimed.x, HEIGHT_STEP) if grid else aimed.x) - size.x * 0.5
+	var y := 0.0
+	if kind == "window":
+		y = aimed.y - size.y * 0.5
+		y = snappedf(y, LIFT_STEP) if grid else y
+	var corner := Vector2(clampf(x, area[0], maxf(area[1] - size.x, area[0])),
+			clampf(y, area[2], maxf(area[3] - size.y, area[2])))
+	var fit := fit_opening(kind, form, corner, corner + size)
+	fit.corner = corner
+	fit.far = corner + size
+	return fit
+
+
+## O plano do vão `opening` na parede, com o fantasma do tamanho dele.
+func _opening_plan(wall: Node3D, opening: Dictionary, reason: String) -> Dictionary:
+	var plan := {"host": wall, "opening": opening, "form": {}, "reason": reason,
+			"mesh": BuildPieces.opening_ghost(BuildPieces.opening_dims(opening)),
 			"transform": wall.global_transform * Transform3D(Basis.IDENTITY,
 			Vector3(opening.x, opening.y, 0))}
 	if plan.reason == "" and player.global_position.distance_to(plan.transform.origin) > REACH:
@@ -1465,33 +1809,46 @@ func _plan_opening(hit: Dictionary) -> Dictionary:
 	return plan
 
 
-## O vão do tipo `kind` o mais perto possível do ponto mirado (no espaço da parede de formato
-## `form`), dentro da parede e longe das pontas: {"opening", "reason"}. A porta fica no pé da
-## parede; a janela segue a altura da mira. Com a grade, o meio anda de HEIGHT_STEP em HEIGHT_STEP
-## a partir do meio da parede e o peitoril de LIFT_STEP em LIFT_STEP.
-func fit_opening(kind: String, form: Dictionary, aimed: Vector3) -> Dictionary:
-	var size := BuildPieces.opening_size(kind)
+## Onde o vão pode ir na parede de formato `form` (no espaço dela): [x mínimo, x máximo, y mínimo,
+## y máximo] das bordas. Longe das pontas, embaixo da viga de cima; a janela acima da de baixo.
+static func _opening_area(kind: String, form: Dictionary) -> Array[float]:
 	var height := BuildPieces.sized_height("wall", form)
 	var beam := BuildPieces.wall_beam(height)
-	var side := BuildPieces.THICK * 0.5 + BuildPieces.OPENING_GAP + size.x * 0.5
-	var reach := BuildPieces.sized_length(form) * 0.5 - side
-	var low := 0.0
-	var high := height - beam - BuildPieces.OPENING_TRIM - size.y
-	var x := snappedf(aimed.x, HEIGHT_STEP) if grid else aimed.x
-	var y := 0.0
-	if kind == "window":
-		low = beam + BuildPieces.OPENING_TRIM
-		y = aimed.y - size.y * 0.5
-		y = snappedf(y, LIFT_STEP) if grid else y
-	var opening := {"kind": kind, "x": clampf(x, -maxf(reach, 0.0), maxf(reach, 0.0)),
-			"y": clampf(y, low, maxf(high, low))}
-	var reason := ""
-	if reach < 0.0:
-		reason = "Parede curta demais para o vão (mínimo %s m)" % _meters(side * 2.0)
-	elif high < low:
-		reason = "Parede baixa demais para o vão (mínimo %s m)" % _meters(height - high + low)
-	else:
-		var rect := BuildPieces.opening_rect(opening)
+	var reach := BuildPieces.sized_length(form) * 0.5 - BuildPieces.THICK * 0.5 \
+			- BuildPieces.OPENING_GAP
+	var low := 0.0 if kind == "door" else beam + BuildPieces.OPENING_TRIM
+	return [-reach, reach, low, height - beam - BuildPieces.OPENING_TRIM]
+
+
+## Por que a parede não cabe um vão do tipo `kind`, ou "".
+static func corner_reason(kind: String, form: Dictionary) -> String:
+	var area := _opening_area(kind, form)
+	var height := BuildPieces.sized_height("wall", form)
+	if area[1] - area[0] < BuildPieces.OPENING_MIN:
+		return "Parede curta demais para o vão (mínimo %s m)" % _meters(BuildPieces.sized_length(
+				form) - (area[1] - area[0]) + BuildPieces.OPENING_MIN)
+	if area[3] - area[2] < BuildPieces.OPENING_MIN:
+		return "Parede baixa demais para o vão (mínimo %s m)" % _meters(height
+				- (area[3] - area[2]) + BuildPieces.OPENING_MIN)
+	return ""
+
+
+## O vão do tipo `kind` entre o canto marcado `corner` e o canto oposto `aimed` (no espaço da
+## parede de formato `form`), dentro da área de _opening_area: {"opening", "reason"}. A porta vai
+## do pé até a altura de `aimed`.
+static func fit_opening(kind: String, form: Dictionary, corner: Vector2,
+		aimed: Vector2) -> Dictionary:
+	var area := _opening_area(kind, form)
+	var far := Vector2(clampf(aimed.x, area[0], maxf(area[1], area[0])),
+			clampf(aimed.y, area[2], maxf(area[3], area[2])))
+	var rect := Rect2(corner, Vector2.ZERO).expand(far)
+	var opening := {"kind": kind, "x": rect.get_center().x, "y": rect.position.y,
+			"w": rect.size.x, "h": rect.size.y}
+	var reason := corner_reason(kind, form)
+	if reason == "" and (rect.size.x < BuildPieces.OPENING_MIN - 0.001
+			or rect.size.y < BuildPieces.OPENING_MIN - 0.001):
+		reason = "Estique mais (mínimo %s m de cada lado)" % _meters(BuildPieces.OPENING_MIN)
+	if reason == "":
 		for other: Dictionary in BuildPieces.openings(form):
 			if BuildPieces.opening_rect(other).grow(BuildPieces.OPENING_GAP).intersects(rect):
 				reason = "Muito perto de outro vão"
@@ -1573,6 +1930,124 @@ func _close_opening(wall: Node3D, index: int) -> void:
 			BuildPieces.TONES[wall.get_meta("material")].main, 14)
 
 
+## Faz cada parede embaixo de um telhado subir até ele (o "fill" do formato dela, de
+## roof_fill): a do lado fica com o topo inclinado e a do lado alto, mais alta. A parede com um
+## oitão em cima fica como está. Refaz só as que mudaram.
+func _fit_walls() -> void:
+	var walls: Array[Node3D] = []
+	var roofs: Array[Node3D] = []
+	var gables: Array[Node3D] = []
+	for body: Node3D in _pieces.get_children():
+		if body.is_queued_for_deletion():
+			continue
+		var id: String = body.get_meta("piece")
+		if id == "gable":
+			gables.append(body)
+		elif BuildPieces.sized_kind(id) == "wall":
+			walls.append(body)
+		elif BuildPieces.sized_kind(id) == "roof":
+			roofs.append(body)
+	for wall in walls:
+		var form: Dictionary = wall.get_meta("form")
+		var fill := []
+		if not _gable_on(wall, gables):
+			for roof in roofs:
+				fill.append_array(roof_fill(wall.global_transform, form, roof.get_meta("piece"),
+						roof.get_meta("form"), roof.global_transform))
+		if fill == form.get("fill", []):
+			continue
+		form = form.duplicate()
+		if fill.is_empty():
+			form.erase("fill")
+		else:
+			form.fill = fill
+		wall.set_meta("form", form)
+		_refill(wall)
+
+
+## Se algum dos oitões está em cima da parede, ao longo dela.
+static func _gable_on(wall: Node3D, gables: Array[Node3D]) -> bool:
+	var form: Dictionary = wall.get_meta("form")
+	var height := BuildPieces.sized_height("wall", form)
+	for gable in gables:
+		var local := wall.global_transform.affine_inverse() * gable.global_position
+		if absf(local.y - height) < 0.05 and absf(local.z) < 0.05 \
+				and absf(local.x) <= BuildPieces.sized_length(form) * 0.5:
+			return true
+	return false
+
+
+## O enchimento da parede em `wall_place` até a face de baixo do telhado em `roof_place`, no
+## espaço da parede: pedaços [x0, y atrás, y na frente, x1, y atrás, y na frente], com as
+## alturas nas duas faces (na parede ao longo do beiral, a de trás e a da frente ficam em alturas
+## diferentes da água) e cortes na cumeeira e onde a água cruza o topo da parede (o beiral abaixo
+## do topo: enche só o trecho em que o telhado passa por cima). Vazio se a parede não passa
+## embaixo do telhado ou se o topo dela fica mais de ROOF_FIT_REACH abaixo do beiral mais baixo.
+static func roof_fill(wall_place: Transform3D, wall_form: Dictionary, roof_id: String,
+		roof_form: Dictionary, roof_place: Transform3D) -> Array:
+	var length := BuildPieces.sized_length(wall_form)
+	var height := BuildPieces.sized_height("wall", wall_form)
+	var to_roof := roof_place.affine_inverse() * wall_place
+	var top := to_roof * Vector3(0, height, 0)
+	var lowest := minf(0.0, BuildPieces.ridge_front(roof_form)) \
+			if BuildPieces.info(roof_id).has("ridge") else 0.0
+	if top.y < lowest - ROOF_FIT_REACH or top.y > BuildPieces.sized_height(roof_id, roof_form):
+		return []
+	var along := to_roof.basis.x
+	# O trecho da parede dentro do telhado (contando a parede rente à borda dele).
+	var x_min := -length * 0.5
+	var x_max := length * 0.5
+	var edge := BuildPieces.THICK * 0.5 + 0.02
+	for axis: int in [0, 2]:
+		var limit := edge + (BuildPieces.sized_length(roof_form) if axis == 0
+				else BuildPieces.sized_width(roof_form)) * 0.5
+		if absf(along[axis]) < 0.0001:
+			if absf(top[axis]) > limit:
+				return []
+			continue
+		var a := (-limit - top[axis]) / along[axis]
+		var b := (limit - top[axis]) / along[axis]
+		x_min = maxf(x_min, minf(a, b))
+		x_max = minf(x_max, maxf(a, b))
+	if x_max - x_min < 0.05:
+		return []
+	var cuts: Array[float] = [x_min, x_max]
+	if BuildPieces.info(roof_id).has("ridge") and absf(along.z) > 0.0001:
+		var ridge := -top.z / along.z
+		if x_min < ridge and ridge < x_max:
+			cuts.insert(1, ridge)
+	# Onde a face de baixo cruza o topo da parede (no meio da grossura), entre os cortes ela é reta.
+	for k in range(cuts.size() - 2, -1, -1):
+		var a := _roof_under(roof_id, roof_form, top + along * cuts[k]) - top.y
+		var b := _roof_under(roof_id, roof_form, top + along * cuts[k + 1]) - top.y
+		if a * b < 0.0:
+			cuts.insert(k + 1, lerpf(cuts[k], cuts[k + 1], a / (a - b)))
+	var across := to_roof.basis.z * BuildPieces.THICK * 0.5
+	var fill := []
+	for k in cuts.size() - 1:
+		var piece := []
+		for x: float in [cuts[k], cuts[k + 1]]:
+			piece.append(x)
+			for side: float in [-1.0, 1.0]:
+				var under := _roof_under(roof_id, roof_form, top + along * x + across * side)
+				piece.append(height + maxf(under - top.y, 0.0))
+		if maxf(maxf(piece[1], piece[2]), maxf(piece[4], piece[5])) > height + 0.02:
+			fill.append(piece)
+	return fill
+
+
+## A altura da face de baixo do telhado no ponto (no espaço do telhado), de 0 no beiral até a
+## altura dele no topo ou na cumeeira.
+static func _roof_under(roof_id: String, roof_form: Dictionary, point: Vector3) -> float:
+	var half := BuildPieces.sized_width(roof_form) * 0.5
+	var z := clampf(point.z, -half, half)
+	var height := BuildPieces.sized_height(roof_id, roof_form)
+	if BuildPieces.info(roof_id).has("ridge"):
+		var eave := BuildPieces.ridge_front(roof_form) if z > 0.0 else 0.0
+		return lerpf(height, eave, absf(z) / half)
+	return height * (z + half) / (half * 2.0)
+
+
 ## Refaz o desenho e a colisão da peça pelo formato dela (as portas e janelas ficam).
 func _refill(body: StaticBody3D) -> void:
 	for child in body.get_children():
@@ -1599,9 +2074,10 @@ func _plan(hit: Dictionary) -> Dictionary:
 		var host: Node3D = found[0]
 		plan.host = host
 		plan.opening = found[1]
-		plan.form = {}
+		var opening: Dictionary = BuildPieces.openings(host.get_meta("form"))[found[1]]
+		plan.form = BuildPieces.insert_form(opening)
 		plan.transform = host.global_transform * Transform3D(Basis.IDENTITY,
-				_insert_place(host, found[1]) + _insert_offset(piece))
+				_insert_place(host, found[1]) + _insert_offset(piece, opening))
 		if _insert_at(host, found[1]) != null:
 			reason = "Esse vão já tem %s" % _opening_name(kind)
 	else:
@@ -1664,7 +2140,7 @@ static func _snap_axis(value: float, size: float) -> float:
 
 
 ## Motivo para a peça não caber em `place`, ou "".
-func _blocker(place: Transform3D, piece_form: Dictionary) -> String:
+func _blocker(place: Transform3D, piece_form: Dictionary, ignore: Node3D = null) -> String:
 	var key := "%s %s" % [piece, piece_form]
 	var checks: Array
 	if BuildPieces.is_sized(piece):
@@ -1683,8 +2159,14 @@ func _blocker(place: Transform3D, piece_form: Dictionary) -> String:
 		for result: Dictionary in space.intersect_shape(query, 16):
 			if result.collider == player:
 				return "Você está no caminho"
-			if _piece_of(result.collider) != null:
-				return "Já tem uma peça aqui"
+			var other := _piece_of(result.collider)
+			if other == null or other == ignore:
+				continue
+			# O telhado pode cortar a parede: ela se ajusta embaixo dele (_fit_walls).
+			if BuildPieces.sized_kind(piece) == "roof" \
+					and BuildPieces.sized_kind(other.get_meta("piece")) == "wall":
+				continue
+			return "Já tem uma peça aqui"
 	return ""
 
 
@@ -1706,6 +2188,7 @@ func _place() -> void:
 		return
 	if BuildPieces.info(piece).has("opening"):
 		_cut_opening(target.host, target.opening)
+		_opening_wall = null
 		return
 	var paid := {} if Crafting.creative else BuildPieces.cost(piece, material, target.form)
 	for id: String in paid:
@@ -1718,6 +2201,9 @@ func _place() -> void:
 	else:
 		visual = _add_piece(piece, dust_material, target.transform, target.frame, paid,
 				target.form)
+		var kind := BuildPieces.sized_kind(piece)
+		if kind == "wall" or kind == "roof":
+			_fit_walls()
 	# A peça nasce com um pulinho e um pouco de poeira.
 	visual.scale = Vector3(0.9, 0.82, 0.9)
 	visual.create_tween().tween_property(visual, "scale", Vector3.ONE, 0.28) \
@@ -1754,9 +2240,10 @@ func _add_insert(host: Node3D, id: String, paid: Dictionary, index: int) -> Mesh
 	insert.set_meta("paid", paid)
 	insert.set_meta("opening", index)
 	insert.position = _insert_place(host, index)
+	var opening: Dictionary = BuildPieces.openings(host.get_meta("form"))[index]
 	var pivot := Node3D.new()
 	pivot.name = "Pivot"
-	pivot.position = _insert_offset(id)
+	pivot.position = _insert_offset(id, opening)
 	insert.add_child(pivot)
 	var body := StaticBody3D.new()
 	body.collision_layer = 1 | BuildPieces.PIECE_LAYER
@@ -1764,7 +2251,7 @@ func _add_insert(host: Node3D, id: String, paid: Dictionary, index: int) -> Mesh
 	if id == "door":
 		body.set_meta("door", true)
 	pivot.add_child(body)
-	var visual := _fill_body(body, id, "wood")
+	var visual := _fill_body(body, id, "wood", BuildPieces.insert_form(opening))
 	host.add_child(insert)
 	return visual
 
@@ -1871,6 +2358,8 @@ func _remove(node: Node3D, refund := 1.0) -> void:
 		_spawn_crumble(visual.mesh, visual.global_transform)
 		_puff(visual.global_position, BuildPieces.TONES[part.get_meta("material")].dark, 18)
 	node.queue_free()
+	if BuildPieces.sized_kind(node.get_meta("piece")) == "roof":
+		_fit_walls()
 
 
 ## Abre para o lado de longe do jogador e fecha de volta.
@@ -1922,15 +2411,19 @@ func _nearest_piece(point: Vector3) -> Node3D:
 	return best
 
 
-static func _insert_offset(id: String) -> Vector3:
-	return BuildPieces.DOOR_HINGE if id == "door" else Vector3.ZERO
+## A dobradiça da porta, na borda esquerda do vão `opening`.
+static func _insert_offset(id: String, opening: Dictionary) -> Vector3:
+	if id != "door":
+		return Vector3.ZERO
+	return Vector3(-BuildPieces.opening_dims(opening).x * 0.5, 0, 0)
 
 
 ## Onde a porta ou janela do vão `index` fica na parede: no meio do vão, descontada a altura em
 ## que ela foi desenhada.
 static func _insert_place(wall: Node3D, index: int) -> Vector3:
 	var opening: Dictionary = BuildPieces.openings(wall.get_meta("form"))[index]
-	return Vector3(opening.x, opening.y - BuildPieces.opening_bottom(opening.kind), 0)
+	var stretch := BuildPieces.opening_dims(opening).y / BuildPieces.opening_size(opening.kind).y
+	return Vector3(opening.x, opening.y - BuildPieces.opening_bottom(opening.kind) * stretch, 0)
 
 
 ## As portas e janelas nos vãos da peça.

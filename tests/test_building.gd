@@ -189,15 +189,28 @@ func _test_openings() -> void:
 	var place := wall.global_transform
 	await _settle()
 
-	# O vão segue a mira: a porta no pé, no passo de 0,5 m da grade; a janela também na altura.
+	# O vão: antes do primeiro clique, o fantasma no tamanho padrão com o meio na mira (a porta no
+	# pé); o clique prende o canto de baixo, e o oposto anda com a mira a partir do padrão.
 	_builder.select("wall_door", "wood")
 	var planks := _inventory.count_of("plank")
-	var door_cut := _builder._plan_opening(_hit(place * Vector3(2.1, 1.5, -0.2), wall,
-			place.basis.z))
-	_check(door_cut.valid and is_equal_approx(door_cut.opening.x, 2.0)
-			and is_equal_approx(door_cut.opening.y, 0.0),
-			"o vão de porta fica onde a mira está, no chão (%s %s)" % [door_cut.reason,
-			door_cut.get("opening")])
+	var form: Dictionary = wall.get_meta("form")
+	var mark := _builder._plan_opening(_hit(place * Vector3(2.1, 1.5, -0.2), wall, place.basis.z))
+	var standard := BuildPieces.opening_size("door")
+	_check(mark.valid and is_equal_approx(mark.opening.x, 2.0) and is_equal_approx(mark.opening.y, 0.0)
+			and is_equal_approx(mark.opening.w, standard.x)
+			and is_equal_approx(mark.opening.h, standard.y)
+			and (mark.corner as Vector2).is_equal_approx(Vector2(1.0, 0.0)),
+			"o fantasma da porta começa no tamanho padrão, no pé, com o meio na mira (%s %s)" % [
+			mark.reason, mark.get("opening")])
+	var wider := _builder.fit_opening("door", form, mark.corner, mark.far + Vector2(0.25, -0.7))
+	_check(wider.reason == "" and is_equal_approx(wider.opening.w, standard.x + 0.25)
+			and is_equal_approx(wider.opening.h, standard.y - 0.7)
+			and is_equal_approx(wider.opening.x, 2.125),
+			"esticando, o canto oposto anda com a mira (%s %s)" % [wider.reason, wider.opening])
+	var thin := _builder.fit_opening("door", form, mark.corner, Vector2(1.2, 2.0))
+	_check(thin.reason.begins_with("Estique mais"), "vão fino demais não vai (%s)" % thin.reason)
+	var door_cut := _builder._opening_plan(wall, mark.opening, "")
+	door_cut.valid = true
 	_builder.target = door_cut
 	_builder._place()
 	_check(_inventory.count_of("plank") == planks, "abrir o vão não gasta material")
@@ -214,29 +227,34 @@ func _test_openings() -> void:
 	_check(edge.has("closing"), "mirando perto do vão aberto, é para fechar ele")
 
 	_builder.select("wall_window", "wood")
-	var window_cut := _builder._plan_opening(_hit(place * Vector3(-1.4, 2.3, 0.2), wall,
+	form = wall.get_meta("form")
+	var window_mark := _builder._plan_opening(_hit(place * Vector3(-1.4, 2.3, 0.2), wall,
 			-place.basis.z))
-	_check(window_cut.valid and is_equal_approx(window_cut.opening.x, -1.5)
-			and is_equal_approx(window_cut.opening.y, 1.5),
-			"a janela segue a mira na altura também (%s %s)" % [window_cut.reason,
-			window_cut.get("opening")])
-	var close := _builder._plan_opening(_hit(place * Vector3(0.3, 2.3, 0.2), wall, -place.basis.z))
-	_check(not close.valid and close.reason == "Muito perto de outro vão",
-			"vão encostado em outro não vai (%s)" % close.reason)
+	_check(window_mark.valid and is_equal_approx(window_mark.opening.x, -1.5)
+			and is_equal_approx(window_mark.opening.y, 1.5)
+			and is_equal_approx(window_mark.opening.h, BuildPieces.opening_size("window").y),
+			"o fantasma da janela começa no padrão e segue a mira na altura também (%s)"
+			% window_mark.get("opening"))
+	var window_fit := {"opening": window_mark.opening, "reason": ""}
+	var close := _builder.fit_opening("window", form, Vector2(0, 1.5), Vector2(1.5, 3.0))
+	_check(close.reason == "Muito perto de outro vão", "vão encostado em outro não vai (%s)"
+			% close.reason)
+	var high := _builder.fit_opening("window", form, Vector2(-2.5, 1.5), Vector2(-0.5, 9))
+	_check(high.reason == "" and high.opening.y + high.opening.h <= 4.0 - 0.32 - 0.16 + 0.001,
+			"esticando acima da parede, a janela para embaixo da viga")
 	_builder.grid = false
-	var free := _builder.fit_opening("window", wall.get_meta("form"), Vector3(-1.37, 2.33, 0))
-	_check(is_equal_approx(free.opening.x, -1.37), "sem a grade, o vão fica onde mirou")
-	var high := _builder.fit_opening("window", wall.get_meta("form"), Vector3(-1.5, 9, 0))
-	_check(high.reason == "" and high.opening.y + 1.68 < 4.0 - 0.32,
-			"mirando acima da parede, a janela para embaixo da viga")
+	_check(is_equal_approx(_builder.default_opening("window", form, Vector2(-1.37, 2.33)).opening.x,
+			-1.37), "sem a grade, o vão fica onde mirou")
 	_builder.grid = true
+	var window_cut := _builder._opening_plan(wall, window_fit.opening, "")
+	window_cut.valid = true
 	_builder.target = window_cut
 	_builder._place()
 	await _settle()
-	var short := _builder.fit_opening("door", {"length": 2.0, "height": 4.0}, Vector3.ZERO)
-	_check(short.reason.begins_with("Parede curta"), "parede curta não cabe vão (%s)" % short.reason)
-	var low := _builder.fit_opening("door", {"length": 5.0, "height": 3.0}, Vector3.ZERO)
-	_check(low.reason.begins_with("Parede baixa"), "parede baixa não cabe porta (%s)" % low.reason)
+	_check(Builder.corner_reason("door", {"length": 1.4, "height": 4.0}).begins_with("Parede curta"),
+			"parede curta não cabe vão")
+	_check(Builder.corner_reason("door", {"length": 5.0, "height": 1.0}).begins_with("Parede baixa"),
+			"parede baixa não cabe vão")
 
 	# A porta e a janela entram no vão do tipo delas, mirando na parede ou pelo buraco.
 	var sticks := _inventory.count_of("stick")
@@ -245,6 +263,10 @@ func _test_openings() -> void:
 	_check(door.valid and inserted != null, "porta entra no vão de porta (%s)" % door.reason)
 	_check(_inventory.count_of("stick") == sticks - 2, "a porta gastou 2 gravetos")
 	_check(inserted.position.is_equal_approx(Vector3(2, 0, 0)), "a porta fica no vão escolhido")
+	var leaf := (inserted.find_child("Visual", true, false) as MeshInstance3D).mesh.get_aabb()
+	_check(absf(leaf.size.x - 2.0) < 0.15 and absf(leaf.size.y - 3.2) < 0.15
+			and is_equal_approx((inserted.get_node("Pivot") as Node3D).position.x, -1.0),
+			"a porta tem o tamanho do vão, com a dobradiça na borda dele (%s)" % leaf)
 	var twice := _place("door", _hit(place * Vector3(2, 1, -0.2), wall, place.basis.z))
 	_check(not twice.valid, "o vão ocupado não aceita outra porta (%s)" % twice.reason)
 	var wrong := _place("window", _hit(place * Vector3(2, 1, -0.2), wall, place.basis.z))
@@ -938,6 +960,151 @@ func _test_roof() -> void:
 	var under := _builder.get_world_3d().direct_space_state.intersect_ray(up)
 	_check(not under.is_empty() and absf(under.position.y - 4.0) < 0.15,
 			"o telhado colide inclinado, no meio a 1 m acima da parede (%s)" % under.get("position"))
+	# As paredes embaixo sobem até o telhado: a do lado alto inteira, as dos lados inclinadas.
+	var space_now := _builder.get_world_3d().direct_space_state
+	var to_high := space_now.intersect_ray(PhysicsRayQueryParameters3D.create(
+			Vector3(99, 3.6, 98), Vector3(99, 3.6, 101), BuildPieces.PIECE_LAYER))
+	_check(not to_high.is_empty() and absf(to_high.position.z - (100.0 - BuildPieces.THICK * 0.5)) < 0.05,
+			"a parede do lado alto sobe até o telhado (%s)" % to_high.get("position"))
+	var to_side := space_now.intersect_ray(PhysicsRayQueryParameters3D.create(
+			Vector3(99, 4.2, 99), Vector3(103, 4.2, 99), BuildPieces.PIECE_LAYER))
+	_check(not to_side.is_empty() and absf(to_side.position.x - (102.0 - BuildPieces.THICK * 0.5)) < 0.05,
+			"a parede do lado sobe inclinada até o telhado (%s)" % to_side.get("position"))
+	var side_wall: Node3D = to_side.get("collider")
+	var side_fill: Array = side_wall.get_meta("form").get("fill", []) if side_wall else []
+	_check(side_fill.size() == 1 and absf(side_fill[0][1] - side_fill[0][2]) < 0.001
+			and absf(maxf(side_fill[0][1], side_fill[0][4]) - (3.0 + 2.0 * 4.2 / 4.4)) < 0.01,
+			"o enchimento da parede do lado segue a água (%s)" % [side_fill])
+	var ridge_fill := Builder.roof_fill(side_wall.global_transform, side_wall.get_meta("form"),
+			"roof_ridge", ridge.form, ridge.transform)
+	_check(ridge_fill.size() == 2 and absf(ridge_fill[0][4] - 4.5) < 0.01
+			and absf(ridge_fill[1][1] - 4.5) < 0.01,
+			"embaixo da cumeeira, o enchimento sobe até o meio e desce (%s)" % [ridge_fill])
+	var two_floors: Transform3D = Transform3D(Basis.IDENTITY, Vector3(0, -3.0, 0)) * ridge.transform
+	_check(Builder.roof_fill(side_wall.global_transform, side_wall.get_meta("form"), "roof_ridge",
+			ridge.form, Transform3D(Basis.IDENTITY, Vector3(0, 3.0, 0)) * ridge.transform).is_empty()
+			and Builder.roof_fill(side_wall.global_transform, side_wall.get_meta("form"),
+			"roof_ridge", ridge.form, two_floors).is_empty(),
+			"a parede longe do beiral (um andar abaixo, ou acima) não sobe")
+	# Expandir o telhado pronto: o lado mais perto da mira, a inclinação mantida ao longo da subida.
+	var built := _last_piece()
+	var built_place := built.global_transform
+	_builder.select("roof", "wood")
+	_builder.drag = Builder.Drag.START
+	var offer := _builder._plan_sized(_hit(built_place * Vector3(3.0, 1.2, 0.3), built))
+	_check(offer.get("expand_from") == built and offer.edge[0] == 0 and offer.edge[1] == 1.0,
+			"mirando no telhado pronto, o lado do beiral mais perto fica marcado (%s)" % [offer.get("edge")])
+	var higher := _builder.plan_expand(built, 2, 1.0, 1.0)
+	_check(higher.valid and is_equal_approx(higher.form.width, 5.4)
+			and is_equal_approx(higher.form.height, 2.0 * 5.4 / 4.4)
+			and is_equal_approx(higher.transform.origin.y, built_place.origin.y),
+			"puxando o lado de cima, a água cresce na mesma inclinação (%s %s)" % [higher.reason,
+			higher.form])
+	var lower := _builder.plan_expand(built, 2, -1.0, 1.0)
+	_check(lower.valid and is_equal_approx(lower.transform.origin.y,
+			built_place.origin.y - 2.0 / 4.4),
+			"puxando o beiral, ele desce na mesma inclinação (%s)" % lower.reason)
+	var shorter := _builder.plan_expand(built, 0, 1.0, -1.0)
+	_check(shorter.valid and is_equal_approx(shorter.form.length, 5.4)
+			and is_equal_approx(shorter.form.height, 2.0),
+			"encolher ao longo do beiral muda só o comprimento (%s)" % shorter.reason)
+	var raised := _builder.plan_expand(built, 2, 1.0, 0.0, 0.5)
+	_check(raised.valid and is_equal_approx(raised.form.height, 2.5)
+			and raised.transform.origin.is_equal_approx(built_place.origin),
+			"pegando o lado de cima, o topo sobe com o beiral no lugar (%s %s)" % [raised.reason,
+			raised.form])
+	var eave_up := _builder.plan_expand(built, 2, -1.0, 0.0, 0.5)
+	_check(is_equal_approx(eave_up.form.height, 1.5)
+			and is_equal_approx(eave_up.transform.origin.y, built_place.origin.y + 0.5),
+			"pegando o beiral, ele sobe e o topo fica no lugar (%s)" % eave_up.form)
+	var whole := _builder.plan_expand(built, 0, 1.0, 0.0, 0.5)
+	_check(is_equal_approx(whole.form.height, 2.0)
+			and is_equal_approx(whole.transform.origin.y, built_place.origin.y + 0.5),
+			"pegando a lateral, o telhado inteiro sobe (%s)" % whole.form)
+	var flat := _builder.plan_expand(built, 2, 1.0, 0.0, -9.0)
+	_check(is_equal_approx(flat.form.height, BuildPieces.SIZED_MIN),
+			"a altura não passa do mínimo")
+	Crafting.creative = false
+	var expanded_cost: int = BuildPieces.cost("roof", "wood", higher.form).plank
+	_inventory.add("plank", expanded_cost)
+	var planks_before := _inventory.count_of("plank")
+	_builder._expanding = built
+	_builder.target = higher
+	_builder._finish_expand()
+	_check(_builder._expanding == null and is_equal_approx(built.get_meta("form").width, 5.4)
+			and _inventory.count_of("plank") == planks_before - expanded_cost,
+			"confirmar expande o telhado e paga a diferença (%d)" % (planks_before
+			- _inventory.count_of("plank")))
+	Crafting.creative = true
+	_builder._expanding = built
+	_builder.target = _builder.plan_expand(built, 2, 1.0, 0.0, 0.5)
+	_builder._finish_expand()
+	await _settle()
+	var refit: Array = side_wall.get_meta("form").get("fill", [])
+	_check(refit.size() == 1 and refit != side_fill,
+			"subindo o topo do telhado, a parede embaixo acompanha (%s)" % [refit])
+	_builder._remove(built)
+	await _settle()
+	_check(not side_wall.get_meta("form").has("fill"),
+			"tirando o telhado, a parede volta para a altura dela")
+	# Cumeeira: cada beiral sobe sozinho, com a cumeeira e o outro beiral no lugar.
+	_builder.select("roof_ridge", "wood")
+	_builder._roof_turn = 0
+	_builder.target = _builder.plan_roof(low, high, 1.5)
+	_builder._place()
+	var ridged := _last_piece()
+	await _settle()
+	var ridge_place := ridged.global_transform
+	var front_up := _builder.plan_expand(ridged, 2, 1.0, 0.0, 0.5)
+	_check(front_up.valid and is_equal_approx(front_up.form.front, 0.5)
+			and is_equal_approx(front_up.form.height, 1.5)
+			and front_up.transform.origin.is_equal_approx(ridge_place.origin),
+			"na cumeeira, o beiral da frente sobe sozinho (%s %s)" % [front_up.reason, front_up.form])
+	var back_up := _builder.plan_expand(ridged, 2, -1.0, 0.0, 0.5)
+	_check(back_up.valid and is_equal_approx(back_up.form.front, -0.5)
+			and is_equal_approx(back_up.form.height, 1.0)
+			and is_equal_approx(back_up.transform.origin.y, ridge_place.origin.y + 0.5),
+			"o beiral de trás sobe sozinho, com a cumeeira no lugar (%s)" % back_up.form)
+	var too_high := _builder.plan_expand(ridged, 2, 1.0, 0.0, 9.0)
+	_check(is_equal_approx(too_high.form.front, 1.5 - BuildPieces.SIZED_MIN),
+			"o beiral não passa da cumeeira")
+	_check(BuildPieces.cost("roof_ridge", "wood", front_up.form).plank
+			< BuildPieces.cost("roof_ridge", "wood", back_up.form).plank + 1,
+			"a cumeeira custa pelas duas águas, cada uma na inclinação dela")
+	var front_box := BuildPieces.mesh("roof_ridge", "wood", front_up.form).get_aabb()
+	_check(front_box.position.y > -0.5 and front_box.end.y < 1.5 + 0.6,
+			"o desenho da cumeeira segue os beirais (%s)" % front_box)
+	_builder._expanding = ridged
+	_builder.target = front_up
+	_builder._finish_expand()
+	await _settle()
+	var uneven: Array = side_wall.get_meta("form").get("fill", [])
+	_check(uneven.size() == 2 and absf(maxf(uneven[0][1], uneven[1][4])
+			- (3.0 + lerpf(1.5, 0.5, 2.0 / 2.2))) < 0.01,
+			"a parede embaixo acompanha o beiral mais alto (%s)" % [uneven])
+	# O beiral de trás abaixo do topo da parede: a parede do lado enche só onde o telhado passa
+	# por cima dela.
+	var sunk := _builder.plan_expand(ridged, 2, -1.0, 0.0, -1.0)
+	_check(sunk.valid, "o beiral desce cortando a parede, sem ser barrado por ela (%s)" % sunk.reason)
+	var caps := BuildPieces.parts("roof_ridge", front_up.form).filter(
+			func(part: Dictionary) -> bool: return part.has("corners"))
+	var cap_ok := caps.size() == 1
+	if cap_ok:
+		var cap_corners: Array = caps[0].corners
+		cap_ok = (cap_corners[0] as Vector3).is_equal_approx(Vector3(cap_corners[0].x, 1.5, 0)) \
+				and cap_corners[3].y > 1.5 + BuildPieces.ROOF_THICK * 0.9 \
+				and cap_corners[1].z > 0.0 and cap_corners[2].z < 0.0
+	_check(cap_ok, "a peça da cumeeira fecha o V entre as duas águas")
+	var crossing := Builder.roof_fill(side_wall.global_transform, side_wall.get_meta("form"),
+			"roof_ridge", sunk.form, sunk.transform)
+	var crossing_low := 99.0
+	for piece: Array in crossing:
+		crossing_low = minf(crossing_low, minf(piece[1], piece[4]))
+	_check(crossing.size() == 2 and absf(crossing_low - 3.0) < 0.01,
+			"com o beiral abaixo do topo, a parede enche até onde a água cruza o topo (%s)"
+			% [crossing])
+	_builder._remove(ridged)
+	await _settle()
 	# Parede na diagonal: o piso começado nela (ou no chão perto dela) fica no ângulo dela.
 	_builder.select("wall", "wood")
 	_builder._grid_frame = Transform3D.IDENTITY

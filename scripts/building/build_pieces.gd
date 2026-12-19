@@ -49,11 +49,11 @@ const DOOR_TOP := 2.0
 const WINDOW_HALF := 0.5
 const WINDOW_BOTTOM := 0.8
 const WINDOW_TOP := 1.85
-## Dobradiça da porta, no espaço da parede com vão de porta, em metros.
-const DOOR_HINGE := Vector3(-DOOR_HALF * SCALE.x, 0.0, 0.0)
 ## Vãos abertos na parede: a folga mínima entre dois vãos e entre o vão e a coluna da ponta, e a
 ## largura do batente em volta dele, em metros.
 const OPENING_GAP := 0.4
+## Menor largura e altura do vão.
+const OPENING_MIN := 0.6
 const OPENING_TRIM := 0.16
 
 const GROUPS: Array[String] = ["Base", "Aberturas", "Telhado e escada", "Estações e móveis"]
@@ -96,7 +96,8 @@ const TONES := {
 ## formato {"length" no X, "width" no Z} e, na fundação ("raise", a altura máxima), "height", o
 ## quanto o topo fica acima do ponto mirado. "roof" é o telhado (piso no chão do retângulo, como a placa), o formato
 ## {"length" ao longo do beiral (X), "width" na subida (Z), "height" da subida}; "ridge" sobe dos
-## dois lados até a cumeeira no meio. "post" é o pilar, o formato {"length", "upright"}
+## dois lados até a cumeeira no meio, e o beiral da frente (+Z) pode ficar em outra altura,
+## "front" acima do de trás (ridge_front). "post" é o pilar, o formato {"length", "upright"}
 ## (em pé, o comprimento é a altura). "stairs" é a escada, o formato {"length" no chão, "height"
 ## da subida, "width" opcional}, subindo ao longo do +Z. O custo é "per_m2" itens do material por
 ## metro quadrado (da face da parede, do chão da placa, da rampa da escada) ou "per_m" por metro
@@ -124,12 +125,12 @@ const DATA := {
 			"group": "Base", "per_m": 0.5, "sized": "post", "tilts": true, "upright": true,
 			"thick": 0.3},
 	"wall_door": {"name": "Vão de porta",
-			"description": "Abre um vão de porta numa parede pronta: mire na parede, escolha o "
-					+ "lugar e clique. Depois pode receber uma porta.",
+			"description": "Abre um vão de porta numa parede pronta: clique num canto no pé da "
+					+ "parede e estique a largura e a altura. Depois pode receber uma porta.",
 			"group": "Aberturas", "items": {}, "material": "wood", "opening": "door"},
 	"wall_window": {"name": "Vão de janela",
-			"description": "Abre um vão de janela numa parede pronta: mire na parede, escolha o "
-					+ "lugar e a altura e clique. Depois pode receber uma janela.",
+			"description": "Abre um vão de janela numa parede pronta: clique num canto e estique "
+					+ "até o canto oposto. Depois pode receber uma janela.",
 			"group": "Aberturas", "items": {}, "material": "wood", "opening": "window"},
 	"door": {"name": "Porta",
 			"description": "Entra num vão de porta. Sem o martelo, clique nela para abrir e fechar.",
@@ -239,6 +240,11 @@ static func sized_height(id: String, form: Dictionary) -> float:
 	return FLOOR_THICK
 
 
+## Na cumeeira, a altura do beiral da frente (+Z) acima do de trás (a origem).
+static func ridge_front(form: Dictionary) -> float:
+	return form.get("front", 0.0)
+
+
 ## Largura da escada.
 static func stairs_width(form: Dictionary) -> float:
 	return form.get("width", STAIRS_WIDTH)
@@ -276,8 +282,11 @@ static func size_text(id: String, form: Dictionary) -> String:
 			return "%s m, %s m de altura, %s m de largura\n%d degraus" % [length,
 					_meters(sized_height(id, form)), _meters(stairs_width(form)), stairs_steps(form)]
 		"roof":
-			return "%s × %s m, %s m de altura" % [length, _meters(sized_width(form)),
+			var text := "%s × %s m, %s m de altura" % [length, _meters(sized_width(form)),
 					_meters(sized_height(id, form))]
+			if absf(ridge_front(form)) > 0.001:
+				text += "\nbeirais com %s m de diferença" % _meters(absf(ridge_front(form)))
+			return text
 	var text := "%s × %s m" % [length, _meters(sized_width(form))]
 	if raises(id):
 		text += ", %s m de altura" % _meters(sized_height(id, form))
@@ -297,7 +306,8 @@ static func openings(form: Dictionary) -> Array:
 	return form.get("openings", [])
 
 
-## Largura e altura do vão de porta ou de janela, em metros.
+## Largura e altura com que a porta e a janela foram desenhadas, em metros (o vão sem "w" e "h",
+## dos saves de antes do tamanho livre).
 static func opening_size(kind: String) -> Vector2:
 	if kind == "door":
 		return Vector2(DOOR_HALF * 2.0 * SCALE.x, DOOR_TOP * SCALE.y)
@@ -309,9 +319,21 @@ static func opening_bottom(kind: String) -> float:
 	return 0.0 if kind == "door" else WINDOW_BOTTOM * SCALE.y
 
 
+## Largura e altura do vão, escolhidas pelo jogador ("w" e "h").
+static func opening_dims(opening: Dictionary) -> Vector2:
+	var size := opening_size(opening.kind)
+	return Vector2(opening.get("w", size.x), opening.get("h", size.y))
+
+
+## O formato da porta ou janela que entra no vão: o tamanho dele.
+static func insert_form(opening: Dictionary) -> Dictionary:
+	var dims := opening_dims(opening)
+	return {"w": dims.x, "h": dims.y}
+
+
 ## O retângulo do vão na face da parede: x ao longo dela, y para cima.
 static func opening_rect(opening: Dictionary) -> Rect2:
-	var size := opening_size(opening.kind)
+	var size := opening_dims(opening)
 	return Rect2(opening.x - size.x * 0.5, opening.y, size.x, size.y)
 
 
@@ -320,15 +342,11 @@ static func wall_beam(height: float) -> float:
 	return minf(0.32, height * 0.25)
 
 
-## O fantasma do vão: uma caixa do tamanho dele, um pouco mais grossa que a parede para aparecer
-## nas duas faces, com a origem no meio do pé.
-static func opening_ghost(kind: String) -> ArrayMesh:
-	var key := "ghost/%s" % kind
-	if not _meshes.has(key):
-		var size := opening_size(kind)
-		_meshes[key] = _build_mesh([_box(Vector3(size.x, size.y, THICK + 0.1),
-				Vector3(0, size.y * 0.5, 0), "main")], TONES.wood)
-	return _meshes[key]
+## O fantasma do vão: uma caixa do tamanho `size`, um pouco mais grossa que a parede para
+## aparecer nas duas faces, com a origem no meio do pé. Muda enquanto estica: sem cache.
+static func opening_ghost(size: Vector2) -> ArrayMesh:
+	return _build_mesh([_box(Vector3(size.x, size.y, THICK + 0.1), Vector3(0, size.y * 0.5, 0),
+			"main")], TONES.wood)
 
 
 ## O material da peça: o próprio (porta, janela, estações) ou o escolhido no menu.
@@ -372,10 +390,15 @@ static func cost(id: String, material: String, form := {}) -> Dictionary:
 				area = Vector2(sized_length(form), sized_height(id, form)).length() \
 						* stairs_width(form)
 			"roof":
-				# A área inclinada: na cumeeira, duas águas de meia largura.
-				var run := sized_width(form) * (0.5 if info(id).has("ridge") else 1.0)
-				var slope := Vector2(run, sized_height(id, form)).length()
-				area = sized_length(form) * slope * (2.0 if info(id).has("ridge") else 1.0)
+				# A área inclinada: na cumeeira, duas águas de meia largura, cada uma subindo do
+				# beiral dela.
+				var height := sized_height(id, form)
+				if info(id).has("ridge"):
+					var run := sized_width(form) * 0.5
+					area = sized_length(form) * (Vector2(run, height).length()
+							+ Vector2(run, height - ridge_front(form)).length())
+				else:
+					area = sized_length(form) * Vector2(sized_width(form), height).length()
 		return {MATERIALS[material].item: maxi(1, ceili(area * piece.per_m2 - 0.001))}
 	return {MATERIALS[material].item: piece.cost}
 
@@ -387,6 +410,9 @@ static func mesh(id: String, material: String, form := {}) -> ArrayMesh:
 	if is_sized(id):
 		return _build_mesh(parts(id, form), TONES[tone])
 	var key := "%s/%s" % [id, tone]
+	if is_insert(id):
+		# A porta e a janela no tamanho do vão.
+		key += "/%s" % [form]
 	if not _meshes.has(key):
 		if MODELS.has(id):
 			var model: Array = MODELS[id]
@@ -410,6 +436,11 @@ static func shapes(id: String, margin := 0.0, form := {}) -> Array:
 		if part.check if margin > 0.0 else part.solid:
 			var size: Vector3 = part.size
 			size = (size - Vector3.ONE * margin * 2.0).max(size * 0.5)
+			if part.has("corners"):
+				var block := ConvexPolygonShape3D.new()
+				block.points = PackedVector3Array(part.corners)
+				list.append([block, Transform3D.IDENTITY])
+				continue
 			if part.get("wedge", false):
 				var wedge := ConvexPolygonShape3D.new()
 				wedge.points = PackedVector3Array(_wedge_corners(size * 0.5))
@@ -444,9 +475,14 @@ static func parts(id: String, form := {}) -> Array[Dictionary]:
 	if sized_kind(id) == "roof":
 		return _roof_parts(id, form)
 	var list := _design_parts(id)
+	var scale := SCALE
+	if is_insert(id) and form.has("w"):
+		# Esticadas do tamanho em que foram desenhadas até o do vão.
+		var drawn := opening_size(info(id).insert)
+		scale *= Vector3(form.w / drawn.x, form.h / drawn.y, 1.0)
 	for part in list:
-		part.at *= SCALE
-		part.size *= SCALE
+		part.at *= scale
+		part.size *= scale
 	return list
 
 
@@ -496,11 +532,24 @@ static func _wall_parts(form: Dictionary) -> Array[Dictionary]:
 		if spans[0].y - spans[0].x > 0.001:
 			list.append(_box(Vector3(x1 - x0, beam, THICK), Vector3(middle, beam * 0.5, 0), "dark",
 					false))
+	var fill: Array = form.get("fill", [])
 	for x: float in [-length * 0.5, length * 0.5]:
-		list.append(_box(Vector3(THICK, height, THICK), Vector3(x, height * 0.5, 0), "dark",
-				false))
+		# A coluna da ponta sobe junto com o enchimento que chega nela.
+		var top := height
+		for piece: Array in fill:
+			for end in 2:
+				if absf(piece[end * 3] - x) < 0.01:
+					top = maxf(top, minf(piece[end * 3 + 1], piece[end * 3 + 2]))
+		list.append(_box(Vector3(THICK, top, THICK), Vector3(x, top * 0.5, 0), "dark", false))
 	list.append(_box(Vector3(length, beam, THICK), Vector3(0, height - beam * 0.5, 0), "dark",
 			false))
+	# Embaixo de um telhado, o enchimento sobe do topo até a face de baixo dele
+	# (Builder.roof_fill). Colide, mas fica fora da conferência de invasão: o telhado expandido
+	# ou mais baixo não pode ser barrado pelo enchimento feito para o formato antigo.
+	for piece: Array in fill:
+		list.append(_block(_fill_corners(piece, height, THICK * 0.5), "main", true, false))
+		list.append(_block(_fill_corners(piece, height, THICK * 0.5 - PANEL_INSET), "main",
+				false, true))
 	var trim := OPENING_TRIM
 	var depth := THICK + 0.08
 	for hole in holes:
@@ -584,8 +633,9 @@ static func _gable_parts(form: Dictionary) -> Array[Dictionary]:
 
 
 ## Telhado de tamanho livre, já em metros: a origem no meio do retângulo, na altura do beiral; a
-## água sobe ao longo do +Z de -width/2 até width/2 (na cumeeira, dos dois lados até o meio),
-## passando OVERHANG da borda, com fileiras de telhas por cima.
+## água sobe ao longo do +Z de -width/2 até width/2 (na cumeeira, dos dois lados até o meio, com o
+## beiral da frente a ridge_front acima da origem), passando OVERHANG da borda, com fileiras de
+## telhas por cima.
 static func _roof_parts(id: String, form: Dictionary) -> Array[Dictionary]:
 	var length := sized_length(form)
 	var width := sized_width(form)
@@ -593,28 +643,45 @@ static func _roof_parts(id: String, form: Dictionary) -> Array[Dictionary]:
 	var list: Array[Dictionary] = []
 	if info(id).has("ridge"):
 		_add_roof_slope(list, length, -width * 0.5, 0.0, height, false)
-		_add_roof_slope(list, length, width * 0.5, 0.0, height, false)
-		list.append(_box(Vector3(length + OVERHANG * 2.0, 0.2, 0.36),
-				Vector3(0, height + ROOF_THICK + 0.05, 0), "dark", false))
+		_add_roof_slope(list, length, width * 0.5, 0.0, height, false, ridge_front(form))
+		# As placas se encontram por baixo na cumeeira, e por cima fica um V entre as pontas
+		# delas: a peça da cumeeira enche o V até onde os topos das duas águas se cruzam.
+		var half := width * 0.5
+		var back := Vector2(half, height).normalized()
+		var front := Vector2(half, height - ridge_front(form)).normalized()
+		var back_corner := Vector2(-back.y, back.x) * ROOF_THICK
+		var front_corner := Vector2(front.y, front.x) * ROOF_THICK
+		# Os topos: o de trás sobe na direção `back`, o da frente na `front` espelhada.
+		var climb := front_corner - back_corner
+		var cross := Vector2(-front.x, front.y)
+		var t := (climb.x * cross.y - climb.y * cross.x) / (back.x * cross.y - back.y * cross.x)
+		var apex := back_corner + back * t
+		var ends := (length + OVERHANG * 2.0) * 0.5
+		var cap: Array[Vector3] = []
+		for x: float in [-ends, ends]:
+			for point: Vector2 in [Vector2.ZERO, front_corner, back_corner, apex]:
+				cap.append(Vector3(x, height + point.y, point.x))
+		list.append(_block(cap, "dark", false, true))
 	else:
 		_add_roof_slope(list, length, -width * 0.5, width * 0.5, height, true)
 	return list
 
 
-## Uma água: a placa que sobe da borda em z = `low` (no beiral) até z = `high` com a altura
-## `height`, com a face de baixo nessa linha, mais o beiral na ponta baixa (e na alta, se
+## Uma água: a placa que sobe da borda em z = `low` (no beiral, na altura `base`) até z = `high`
+## com a altura `height`, com a face de baixo nessa linha, mais o beiral na ponta baixa (e na alta, se
 ## `both_ends`). Telhas em fileiras ao longo do X.
 static func _add_roof_slope(list: Array[Dictionary], length: float, low: float, high: float,
-		height: float, both_ends: bool) -> void:
+		height: float, both_ends: bool, base := 0.0) -> void:
 	var run := high - low
-	var slope := Vector2(absf(run), height).length()
+	var climb := height - base
+	var slope := Vector2(absf(run), climb).length()
 	# Inclinação em volta de X que leva o +Z da caixa a apontar da ponta baixa para a alta.
-	var tilt := -atan2(height, absf(run)) * signf(run)
+	var tilt := -atan2(climb, absf(run)) * signf(run)
 	var basis := Basis(Vector3.RIGHT, tilt)
 	var up := basis.y
 	var along := basis.z * signf(run)
 	var extra := OVERHANG * (2.0 if both_ends else 1.0)
-	var middle := Vector3(0, height * 0.5, (low + high) * 0.5)
+	var middle := Vector3(0, (base + height) * 0.5, (low + high) * 0.5)
 	if not both_ends:
 		middle -= along * OVERHANG * 0.5
 	var plate := Vector3(length + OVERHANG * 2.0, ROOF_THICK, slope + extra)
@@ -759,6 +826,37 @@ static func _design_parts(id: String) -> Array[Dictionary]:
 	return list
 
 
+## Um pedaço do enchimento da parede, [x0, y atrás, y na frente, x1, y atrás, y na frente] (as
+## alturas nas faces, a THICK / 2 do meio), como os oito cantos de _block entre `bottom` e o
+## topo, com as faces a `half` do meio.
+static func _fill_corners(piece: Array, bottom: float, half: float) -> Array[Vector3]:
+	var corners: Array[Vector3] = []
+	for end in 2:
+		var x: float = piece[end * 3]
+		for up in 2:
+			for side in 2:
+				var z := half * (side * 2.0 - 1.0)
+				var y := bottom
+				if up == 1:
+					y = lerpf(piece[end * 3 + 1], piece[end * 3 + 2], (z + THICK * 0.5) / THICK)
+				corners.append(Vector3(x, y, z))
+	return corners
+
+
+## Um bloco pelos oito cantos, na ordem x * 4 + y * 2 + z (0 do lado negativo, 1 do positivo).
+## Fica fora da conferência de invasão ("check").
+static func _block(corners: Array[Vector3], tone: String, solid: bool, visual: bool) -> Dictionary:
+	var low := corners[0]
+	var high := corners[0]
+	for corner in corners:
+		low = low.min(corner)
+		high = high.max(corner)
+	var part := _box(high - low, (low + high) * 0.5, tone, solid, visual)
+	part.corners = corners
+	part.check = false
+	return part
+
+
 static func _box(size: Vector3, at: Vector3, tone: String, solid := true, visual := true,
 		tilt := 0.0) -> Dictionary:
 	return {"size": size, "at": at, "tone": tone, "solid": solid, "visual": visual, "tilt": tilt,
@@ -773,7 +871,9 @@ static func _build_mesh(list: Array[Dictionary], tones: Dictionary) -> ArrayMesh
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for part: Dictionary in list:
-		if part.visual and part.get("wedge", false):
+		if part.visual and part.has("corners"):
+			_add_block(tool, part.corners, tones[part.tone])
+		elif part.visual and part.get("wedge", false):
 			_add_wedge(tool, _part_transform(part), part.size * 0.5, tones[part.tone])
 		elif part.visual:
 			_add_box(tool, _part_transform(part), part.size * 0.5, tones[part.tone])
@@ -841,6 +941,43 @@ static func _add_wedge(tool: SurfaceTool, place: Transform3D, half: Vector3, col
 				tool.set_color(color)
 				tool.set_normal(world_normal)
 				tool.add_vertex(place * point)
+
+
+## As faces do bloco de _block: cada uma pelos cantos em volta dela. Face sem área (o bloco que
+## afina até uma ponta) fica de fora.
+static func _add_block(tool: SurfaceTool, corners: Array, color: Color) -> void:
+	var center := Vector3.ZERO
+	for corner: Vector3 in corners:
+		center += corner / corners.size()
+	for face: Array in [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4],
+			[1, 3, 7, 5]]:
+		var points: Array[Vector3] = []
+		var middle := Vector3.ZERO
+		for k: int in face:
+			points.append(corners[k])
+			middle += corners[k] * 0.25
+		var normal := (points[2] - points[0]).cross(points[3] - points[1])
+		if normal.length() < 0.000001:
+			continue
+		normal = normal.normalized()
+		if normal.dot(middle - center) < 0.0:
+			normal = -normal
+		for triangle: Array in [[0, 1, 2], [0, 2, 3]]:
+			var a := points[triangle[0]]
+			var b := points[triangle[1]]
+			var d := points[triangle[2]]
+			var turn := (b - a).cross(d - a)
+			if turn.length() < 0.000001:
+				continue
+			# Na Godot a frente do triângulo gira no sentido horário.
+			if turn.dot(normal) > 0.0:
+				var swap := b
+				b = d
+				d = swap
+			for point: Vector3 in [a, b, d]:
+				tool.set_color(color)
+				tool.set_normal(normal)
+				tool.add_vertex(point)
 
 
 ## O mesmo prop_toon das rochas e da torre, com o contorno só na silhueta (sem uma linha em
