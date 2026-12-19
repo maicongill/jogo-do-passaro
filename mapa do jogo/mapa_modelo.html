@@ -155,7 +155,7 @@ footer { margin-top: 48px; font-size: 13px; color: var(--muted); }
 </style>
 
 <header class="wrap hero">
-  <div class="eyebrow">Mapa do desenvolvimento · retrato do código em 16/12/2026, commit 74ba3a8</div>
+  <div class="eyebrow">Mapa do desenvolvimento · retrato do código em 19/12/2026, commit 271fbda</div>
   <h1><span>Fledge</span></h1>
   <p class="lead">Tudo o que já está no jogo hoje: o mundo, os recursos, os itens e as receitas, a construção, o quero-quero e as telas. O que só existe no GDD ou no mapa de itens fica de fora. No fim da página estão as pontas soltas que apareceram no levantamento.</p>
   <div class="counts" id="counts"></div>
@@ -200,7 +200,8 @@ footer { margin-top: 48px; font-size: 13px; color: var(--muted); }
       <li>Mar com faixa de praia</li></ul></div>
     <div class="card"><h3>Relevo</h3><ul>
       <li>Tipo de terreno ao criar o mundo: normal ou plano</li>
-      <li>Cavar com a pá e aterrar com terra: buracos, paredes e túneis, salvos no mundo</li>
+      <li>Cavar e aterrar com terra: buracos, paredes e túneis, salvos no mundo</li>
+      <li>Subsolo em camadas: terra, pedra e veios de cobre, estanho e ferro cada vez mais fundo</li>
       <li>Montanhas com linha de neve (sem pinheiro acima dela)</li>
       <li>Morros, vales e ilhas</li>
       <li>Parâmetros ajustáveis no painel do desenvolvedor</li></ul></div>
@@ -215,6 +216,7 @@ footer { margin-top: 48px; font-size: 13px; color: var(--muted); }
       <li>Pedras feitas por código: 6 pedras-base juntadas em grupos, 7 tipos no mundo</li></ul></div>
     <div class="card"><h3>Estruturas</h3><ul>
       <li>Torres sorteadas por região, em chão firme, quase plano e longe de rio</li>
+      <li>Cada torre montada bloco a bloco com um formato sorteado: redonda ou quadrada, altura, desabamento, muralhas, hera</li>
       <li>O chão em volta é aplainado; sem grama, árvore ou pedra dentro</li>
       <li>Aparecem e somem conforme o alcance de visão</li></ul></div>
   </div>
@@ -239,7 +241,8 @@ footer { margin-top: 48px; font-size: 13px; color: var(--muted); }
       <li>Escada com largura e degraus escolhidos (<kbd>↑</kbd>/<kbd>↓</kbd>), subindo ou descendo</li>
       <li>Clique direito volta um passo; medidas em cima do fantasma</li></ul></div>
     <div class="card"><h3>Uso das peças</h3><ul>
-      <li>Vão de porta ou janela aberto numa parede pronta, onde a mira estiver</li>
+      <li>Vão de porta ou janela aberto numa parede pronta, esticado até o tamanho escolhido</li>
+      <li>Telhado pronto estica pelos lados e sobe ou desce com <kbd>↑</kbd>/<kbd>↓</kbd>; as paredes embaixo sobem até ele</li>
       <li>Vãos recebem porta ou janela</li>
       <li>Sem o martelo, clique na porta para abrir e fechar</li>
       <li>Mire numa estação e aperte <kbd>E</kbd> para abrir o painel dela</li>
@@ -267,7 +270,9 @@ footer { margin-top: 48px; font-size: 13px; color: var(--muted); }
       <li>Câmera em terceira pessoa orbital (botão direito gira, <kbd>Alt</kbd> + roda dá zoom)</li>
       <li>Primeira pessoa na altura dos olhos</li>
       <li>Machado e picareta de pedra aparecem ao lado dele e balançam a cada golpe, junto com o golpe do corpo</li>
-      <li>Pá de pedra cava o chão; terra na mão aterra, com uma esfera mostrando onde cai</li></ul></div>
+      <li>Pá cava a terra, picareta cava pedra e minério; um anel na mira mostra quanto falta para o próximo item</li>
+      <li>Terra na mão aterra, com uma esfera mostrando onde cai</li>
+      <li>Câmera que não entra na parede do túnel</li></ul></div>
   </div>
 </section>
 
@@ -279,7 +284,7 @@ footer { margin-top: 48px; font-size: 13px; color: var(--muted); }
       <li>Jogar, renomear e apagar (com confirmação)</li>
       <li>Novo mundo: nome, seed opcional e tipo de terreno</li>
       <li>Testes fora dos mundos: Modo desenvolvedor e Teste da construção, em chão plano em grade</li>
-      <li>Página Protótipos: as quatro opções de nuvem, com parâmetros para mexer</li>
+      <li>Página Protótipos: as quatro opções de nuvem e a torre procedural, com parâmetros para mexer</li>
       <li>Tela de carregamento com o céu do jogo e as etapas</li>
       <li>Salvamento automático, ao fechar e pelo menu, com o aviso “Mundo salvo”</li></ul></div>
     <div class="card"><h3>Inventário</h3><ul>
@@ -289,6 +294,7 @@ footer { margin-top: 48px; font-size: 13px; color: var(--muted); }
       <li>Avisos de item ganho</li></ul></div>
     <div class="card"><h3>Fabricação</h3><ul>
       <li>Painel de receitas ao lado do inventário, por grupo</li>
+      <li>A bancada geral também faz o que se faz na mão</li>
       <li>Ingredientes em “tem/precisa”, em vermelho o que falta</li>
       <li>Ferramentas que não se gastam (pilão) numa linha à parte</li>
       <li>O botão diz o motivo: falta material, precisa de estação, inventário cheio</li>
@@ -364,7 +370,7 @@ const ITEMS = {
   copper_pickaxe: ["Picareta de cobre", "Quebra pedras mais rápido que a de pedra.", 1, "pickaxe", 2.5],
   iron_pickaxe: ["Picareta de ferro", "Quebra pedras bem mais rápido.", 1, "pickaxe", 3],
   steel_pickaxe: ["Picareta de aço", "Quebra pedras quase de uma vez.", 1, "pickaxe", 4],
-  stone_shovel: ["Pá de pedra", "Cava o chão: sai terra por cima e pedra no fundo.", 1, "shovel", 1],
+  stone_shovel: ["Pá de pedra", "Cava a terra do chão. A pedra embaixo dela pede picareta.", 1, "shovel", 1],
 };
 // Peças da construção que entram no mapa porque gastam itens ou destravam receitas.
 const PIECES = {
@@ -432,13 +438,11 @@ const SOURCES = {
   stick: ["Árvore e pinheiro: 2", "Arbusto de fibra: 1"],
   fiber: ["Arbusto de fibra: 2"],
   flint: ["Lasca solta no chão: 1", "Pedra quebrada: 1"],
-  stone: ["Pedra: 3", "Depósito de pedra: 1, sem fim", "Cavar fundo com a pá: 1"],
-  dirt: ["Cavar o chão com a pá: 1"],
-  clay: ["Depósito de argila: 1, sem fim"],
-  sand: ["Depósito de areia: 1, sem fim"],
-  iron_ore: ["Minério de ferro: 2"],
-  copper_ore: ["Minério de cobre: 2"],
-  tin_ore: ["Minério de estanho: 2"],
+  stone: ["Pedra: 3", "Cavar a pedra com a picareta: 1 a cada porção"],
+  dirt: ["Cavar o chão com a pá ou a picareta: 1 a cada porção"],
+  iron_ore: ["Veio de ferro, 16 a 60 m de fundo, com a picareta"],
+  copper_ore: ["Veio de cobre, 4 a 25 m de fundo, com a picareta"],
+  tin_ore: ["Veio de estanho, 10 a 35 m de fundo, com a picareta"],
 };
 
 // ---------- grafo ----------
@@ -629,29 +633,23 @@ document.getElementById("counts").innerHTML = [
 
 // ---------- biomas ----------
 const BIOMES = [
-  ["Planície", "rgb(158,204,92)", ["Árvores", "arbusto de fibra", "lasca", "algumas pedras", "cobre", "pouco depósito de pedra", "argila nas baixadas"]],
+  ["Planície", "rgb(158,204,92)", ["Árvores", "arbusto de fibra", "lasca", "algumas pedras", "flores e borboletas"]],
   ["Floresta", "rgb(41,128,61)", ["Muitas árvores", "alguns pinheiros", "arbusto de fibra", "pouca lasca", "folhas caindo"]],
-  ["Montanha", "rgb(143,138,140)", ["Pinheiros abaixo da neve", "pedras", "ferro, cobre e estanho", "lasca", "depósito de pedra", "argila nos vales"]],
-  ["Mar", "rgb(38,107,184)", ["Praia com depósito de areia", "destino dos rios", "ilhas"]],
-  ["Deserto", "rgb(237,204,128)", ["Cacto", "pedras", "um pouco de ferro", "areia", "lasca", "depósito de pedra"]],
+  ["Montanha", "rgb(143,138,140)", ["Pinheiros abaixo da neve", "pedras", "lasca"]],
+  ["Mar", "rgb(38,107,184)", ["Praia", "destino dos rios", "ilhas"]],
+  ["Deserto", "rgb(237,204,128)", ["Cacto", "pedras", "lasca"]],
 ];
 document.getElementById("biomes").innerHTML = BIOMES.map(([n, c, list]) =>
   `<div class="biome"><div class="sw" style="background:${c}">${n}</div><div class="body"><div class="muted" style="font-size:14px">${list.join(" · ")}</div></div></div>`).join("") +
-  `<div class="biome"><div class="sw" style="background:linear-gradient(90deg,rgb(38,107,184),rgb(150,110,80))">Beira d’água</div><div class="body"><div class="muted" style="font-size:14px">Depósito de argila perto de rios e lagos, em qualquer bioma</div></div></div>`;
+  `<div class="biome"><div class="sw" style="background:linear-gradient(180deg,rgb(128,92,61),rgb(120,124,134))">Subsolo</div><div class="body"><div class="muted" style="font-size:14px">Em qualquer bioma: terra até 3 m, pedra embaixo e veios de cobre (4–25 m), estanho (10–35 m) e ferro (16–60 m)</div></div></div>`;
 
 // ---------- coleta ----------
 const HARVEST = [
   ["Árvore", "4 formas", "Floresta, planície", 4, "axe", "stone_axe", { wood: 3, stick: 2 }],
   ["Pinheiro", "", "Montanha, floresta", 5, "axe", "stone_axe", { wood: 4, stick: 2 }],
   ["Pedra", "7 formas", "Montanha, deserto, planície", 6, "pickaxe", "stone_pickaxe", { stone: 3, flint: 1 }],
-  ["Minério de ferro", "4 formas", "Montanha, deserto, raro na planície", 8, "pickaxe", "stone_pickaxe", { iron_ore: 2 }],
-  ["Minério de cobre", "2 formas", "Montanha, planície", 8, "pickaxe", "stone_pickaxe", { copper_ore: 2 }],
-  ["Minério de estanho", "2 formas", "Montanha", 8, "pickaxe", "stone_pickaxe", { tin_ore: 2 }],
-  ["Depósito de pedra", "sem fim", "Montanha, planície, deserto", 2, "pickaxe", "stone_pickaxe", { stone: 1 }],
   ["Arbusto de fibra", "", "Planície, floresta", 1, "", "", { fiber: 2, stick: 1 }],
   ["Lasca no chão", "", "Montanha, planície, deserto", 1, "", "", { flint: 1 }],
-  ["Depósito de argila", "sem fim", "Beira de rio e lago, baixadas", 1, "", "", { clay: 1 }],
-  ["Depósito de areia", "sem fim", "Praia, deserto", 1, "", "", { sand: 1 }],
   ["Cacto", "", "Deserto", 0, "", "", {}],
 ];
 const POWERS = [["Mão", 1], ["Pedra", 2], ["Cobre", 2.5], ["Ferro", 3], ["Aço", 4]];
@@ -688,6 +686,7 @@ document.getElementById("pieces").innerHTML = PIECE_GROUPS.map(([g, list]) =>
 const missingIcons = Object.keys(ITEMS).filter(noIcon);
 const unused = Object.keys(ITEMS).filter(noUse);
 const ISSUES = [
+  ["bad", "Sem origem", `<b>Argila e areia</b> não saem mais de lugar nenhum: os depósitos saíram do mundo. Sem argila não se faz a <b>fornalha</b>, então carvão, barras, tijolo e vidro só saem no modo criativo.`, `Os minérios passaram para os veios do subsolo; argila e areia ainda não têm um lugar novo.`],
   ["bad", "Sem origem", `<b>Bloco de pedra</b> não sai de nenhuma receita nem coleta, então as peças de pedra só podem ser construídas no modo criativo.`, `Ver no mapa: clique em Bloco de pedra.`],
   ["warn", "Sem uso", `<b>${unused.map(nameOf).join(", ")}</b> são fabricados, mas nenhuma receita ou peça usa.`, `A fogueira também não é uma peça da construção, então não dá para colocá-la no chão.`],
   ...missingIcons.length ? [["warn", "Sem ícone", `${missingIcons.length} itens ainda não têm ícone em textures/itens: <b>${missingIcons.map(nameOf).join(", ")}</b>.`, `No mapa eles aparecem como um quadrado tracejado com a primeira letra.`]] : [],

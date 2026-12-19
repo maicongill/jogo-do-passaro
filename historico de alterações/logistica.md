@@ -31,18 +31,16 @@ exigida e confere o que entra no inventário.
 - Segurando a ação "attack" (botão esquerdo, configurável no menu de atalhos), o jogador dá um
   golpe a cada 0,4 s no objeto mais perto, até 1,4 m da borda dele, e vira de frente para ele.
   Montado ou voando, não golpeia.
-- Com a mão só se catam os recursos do chão, num golpe: a moita de fibra (2 fibras e 1 galho),
-  a lasca de pedra (1 lasca), a argila e a areia (1 de cada).
-- Árvores, pedras e minérios pedem a ferramenta de pedra ou melhor ("needs"); com ferramenta
+- Com a mão só se catam os recursos do chão, num golpe: a moita de fibra (2 fibras e 1 galho) e
+  a lasca de pedra (1 lasca).
+- Árvores e pedras pedem a ferramenta de pedra ou melhor ("needs"); com ferramenta
   fraca o golpe não faz efeito e o Harvester emite `needs_tool`. Com força 1: árvores em 4
   golpes (3 troncos e 2 galhos), pinheiro em 5 (4 troncos e 2 galhos), pedras em 6 (3 pedras
   e 1 lasca). O machado e a picareta de pedra são a primeira ferramenta, feita do que se cata
   com a mão. O cacto não quebra.
-- Minérios de ferro, cobre e estanho dão 2 minérios em 8 golpes, com a picareta de pedra ou
-  melhor.
-- Depósitos de argila, areia e pedra são infinitos ("endless"): não somem, e cada vez que se
-  fecham os golpes eles soltam de novo (argila e areia na mão, 1 por golpe; pedra com a
-  picareta de pedra, 1 a cada 2 golpes).
+- Os minérios de ferro, cobre e estanho saem cavando os veios do subsolo com a picareta (sessão
+  Terreno). Os depósitos de argila, areia e pedra saíram, e hoje **argila e areia não têm de onde
+  sair**: a fornalha, o tijolo e o vidro só funcionam no modo criativo.
 - A ferramenta escolhida na hotbar dá mais dano por golpe ("power"): o machado em árvores e
   pinheiros, a picareta em pedras e minérios. Pedra 2, cobre 2,5, ferro 3 e aço 4.
 - Cada golpe emite `swung`, acertando ou não, para a animação da ferramenta na mão
@@ -126,6 +124,7 @@ Arquivo: `scripts/items/crafting.gd`. A tela é da sessão UI (`scripts/ui/craft
   - Bigorna (`anvil`, custo alto): 2 barras de cobre, ferro ou aço → 1 chapa do mesmo metal;
     1 barra de ferro → 4 pregos; 4 barras de ferro → 1 engrenagem de ferro.
   - Pá de pedra, na mão: 2 galhos + 2 lascas + 1 corda.
+- Tudo o que se faz na mão também sai na bancada geral (`Crafting.made_at`).
   - Saíram: as ferramentas de madeira, os galhos e o bloco de pedra feitos na mão.
 - "tools" numa receita: itens que precisam estar no inventário mas não se gastam (o pilão).
 - `missing` diz o que falta (também as "tools"), `blocker(inventário, receita, estações := [])`
@@ -194,3 +193,8 @@ sessão UI.
 - Bigorna como estação, com chapas de cobre, ferro e aço, pregos e engrenagem de ferro.
 - Pá de pedra (ferramenta "shovel") e terra, o item que sai ao cavar e aterra o chão (a
   mecânica é da sessão Terreno). O inventário explica a pá na caixa de detalhes.
+
+### 2026-12-19
+
+- A bancada geral também faz as receitas da mão. A pá só cava terra; a pedra e os minérios pedem
+  a picareta (sessão Terreno). Argila e areia ficaram sem origem com a saída dos depósitos.

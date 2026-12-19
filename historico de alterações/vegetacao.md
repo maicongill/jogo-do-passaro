@@ -51,24 +51,17 @@ Arquivos: `scripts/terrain/chunk_builder.gd` (posições), `scripts/terrain/prop
 (malhas), `scripts/terrain/terrain_chunk.gd`, `shaders/prop_toon.gdshader` e
 `shaders/terrain_toon.gdshader`. O que cada um solta é da sessão Logística.
 
-- **Tipos novos** em `ChunkBuilder.Prop`, no fim da lista para não mexer nos mundos salvos
-  (perdem a disputa de lugar para os antigos):
+- Tipos em `ChunkBuilder.Prop`:
   - moita de fibra (`fontes/arbusto_anime/`), montada como a árvore;
-  - lascas de pedra soltas no chão e de 1 a 3 em volta de cada pedra ou minério (chance
-    `flints_near`), feitas por código;
-  - minérios de ferro, cobre e estanho com modelo novo (`fontes/minerios/`): pedra lascada com
-    veios em relevo, em quatro formas, com três tons por peça; cobre e estanho em duas formas;
-  - depósitos de argila (beira de rio e lago, manchas na terra baixa e fundo dos vales), de
-    areia (praia e deserto) e de pedra, com modelos de `fontes/deposito_*`.
-- Miúdos (fibra, lasca) e depósitos não têm colisão nem impostor e só são desenhados de perto.
-- **Depósitos no chão:** a base dobra para seguir o relevo (8 desníveis medidos em volta vão ao
-  shader pelo INSTANCE_CUSTOM), a grama sai de cima deles (círculos que a `GrassField` confere
-  em cada tufo) e, na argila e na pedra, o chão em volta fica revolvido
-  (`textures/chao_deposito.png`, de `fontes/chao_deposito/`), com a borda recortada por ruído.
-  Nenhum depósito chega perto da borda do chunk.
-- **Menu**, em "Vegetação e rochas": "Recursos do mundo" (quantidade de cada um) e "Depósitos no
-  chão" (quanto a base segue o relevo, altura, raio sem grama e raio, tamanho e recorte do chão
-  revolvido). Cada recurso tem escala e variedade em "Tamanho de cada objeto".
+  - lascas de pedra soltas no chão e de 1 a 3 em volta de cada pedra (chance `flints_near`),
+    feitas por código.
+- Os minérios de superfície e os depósitos de argila, areia e pedra saíram do mundo (com o chão
+  revolvido e os círculos sem grama). Os minérios agora ficam em veios no subsolo, tirados
+  cavando (sessão Terreno). O save guarda só a célula de cada objeto quebrado, então a ordem dos
+  tipos pode mudar.
+- Miúdos (fibra, lasca) não têm colisão nem impostor e só são desenhados de perto.
+- **Menu**, em "Vegetação e rochas": "Recursos do mundo" (quantidade de cada um). Cada recurso
+  tem escala e variedade em "Tamanho de cada objeto".
 
 ### Flores e borboletas
 
@@ -80,7 +73,7 @@ Arquivos: `scripts/terrain/grass_field.gd`, `scripts/terrain/butterflies.gd`,
   Cada flor são dois cartões de pé cruzados, com o desenho de lado, e um deitado com o desenho
   visto de cima. O caule e as folhas pegam a cor da grama do chão; só as pétalas têm cor própria.
 - Nascem no lugar de alguns tufos de grama, em manchas de uma espécie só com outras espalhadas,
-  e herdam do tufo tudo o que decide onde há grama (bioma, clareiras, depósitos, chão cavado). O
+  e herdam do tufo tudo o que decide onde há grama (bioma, clareiras, chão cavado). O
   jogador não amassa as flores.
 - Menu Vegetação e rochas > Flores: densidade na planície e na floresta, quanto do campo tem
   flores, tamanho das manchas e das flores. Um submenu por bioma dá o peso de cada espécie (na
@@ -197,3 +190,8 @@ Menu: aba Terreno > Terra.
 
 - Flores do campo em manchas no meio da grama, com sete espécies e pesos por bioma, e borboletas
   voando em volta delas.
+
+### 2026-12-19
+
+- Saíram do mundo os minérios de superfície e os depósitos de argila, areia e pedra. Commit
+  feito pela sessão commit.

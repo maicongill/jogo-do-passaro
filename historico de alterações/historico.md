@@ -401,22 +401,38 @@ Arquivos: `scripts/test_player.gd` e `scripts/orbit_camera.gd`.
 
 ### Cavar e aterrar
 
-Arquivos: `scripts/terrain/terrain_sculpt.gd`, `scripts/items/digger.gd` e os shaders
-`terrain_sculpt` e `sculpt_wire`.
+Arquivos: `scripts/terrain/terrain_sculpt.gd`, `scripts/terrain/voxel_mesher.gd`,
+`scripts/terrain/ore_veins.gd`, `scripts/items/digger.gd` e os shaders `terrain_sculpt` e
+`sculpt_wire`.
 
-- Com a pá de pedra na hotbar, o botão de ataque mirando o chão cava um pouco a cada golpe e dá
-  terra até a camada de terra e pedra mais fundo. Com terra na hotbar, o mesmo botão gasta uma e
-  aterra onde a mira está. Uma esfera mostra onde o golpe cai: marrom para cavar, verde para
-  aterrar e vermelha quando não dá (aterrar em cima do jogador).
-- Colunas de 8 × 8 m viram voxels (malha por surface nets) quando editadas, e aí dá para
-  esculpir em qualquer direção: paredes, túneis, saliências. O chunk abre um buraco na malha e
-  na colisão onde há coluna esculpida, põe os objetos na superfície nova e tira a grama dali.
+- Com a pá ou a picareta na hotbar, o botão de ataque mirando o chão cava um pouco a cada golpe.
+  O que sai é contado por volume e por material (terra, pedra e os minérios dos veios): cada
+  porção completa vira um item, e um anel em volta da mira mostra, na cor do material, quanto
+  falta para o próximo.
+- A pá só tira terra: na pedra ela não entra e pede a picareta. A picareta tira tudo, mas rende
+  menos na terra. Material duro e ferramenta fraca cavam menos por golpe. Com o inventário
+  cheio, o que sobra fica guardado (até algumas porções).
+- Com terra na hotbar, o mesmo botão gasta uma e aterra onde a mira está (o que foi posto fica
+  terra, mesmo no fundo). Uma esfera mostra onde o golpe cai: marrom para cavar, verde para
+  aterrar e vermelha quando não dá (aterrar em cima do jogador, ou a pá na pedra).
+- Colunas de 8 × 8 m viram voxels (malha por surface nets, montada numa thread pelo
+  `VoxelMesher`) quando editadas, e aí dá para esculpir em qualquer direção: paredes, túneis,
+  saliências. O chunk abre um buraco na malha e na colisão onde há coluna esculpida (também na
+  saia da divisa com o vizinho), põe os objetos na superfície nova e tira a grama dali.
+- **Camadas:** o chão mexido mostra o material de cada ponto: terra até a profundidade escolhida
+  abaixo do chão original, pedra mais fundo e os veios de minério no meio da pedra.
+- **Veios de minério** (`OreVeins`): cada minério é um tubo comprido e torto, como função pura do
+  ponto e da semente (nada é guardado além do que foi cavado), numa faixa de profundidade que
+  some aos poucos nas pontas: cobre de 4 a 25 m, estanho de 10 a 35 m e ferro de 16 a 60 m.
+- **Água e câmera no buraco:** a água some abaixo do chão original das colunas cavadas em volta
+  do jogador (o mar não aparece no fundo de um poço), e o jogador não boia num túnel abaixo do
+  nível do mar. A câmera em terceira pessoa chega perto até não ter parede entre ela e o jogador.
 - As edições ficam fora dos chunks, então sobrevivem quando um chunk é descartado ou refeito, e
-  vão para a seção "terreno_editado" do save. Um mundo gerado de novo começa sem nada cavado.
-- O chão mexido vira terra até a profundidade escolhida e pedra mais fundo; o que não foi mexido
-  continua com a cara de antes.
+  vão para a seção "terreno_editado" do save (comprimidas, com os materiais postos). Um mundo
+  gerado de novo começa sem nada cavado.
 - Menu "Edição do terreno": malha em wireframe, resolução dos voxels (1 m a 0,25 m, reamostrando
-  o que já foi editado), raio do buraco, quanto cada golpe cava e a camada de terra.
+  o que já foi editado), raio do buraco, quanto cada golpe cava e a camada de terra. O submenu
+  Minérios ajusta o tamanho das curvas, a grossura e a faixa de profundidade de cada veio.
 
 ### Cenas de teste
 
@@ -434,8 +450,8 @@ Arquivos: `dev_teste.tscn` com `scripts/dev_teste.gd`, `dev_construcao.tscn` com
 
 ### Testes
 
-Arquivo: `tests/test_sculpt.gd` confere a edição do terreno sem abrir o jogo: a pá cava e dá
-terra (pedra no fundo), a terra aterra, o chunk abre o buraco, a mira reconhece o chão e o save
+Arquivo: `tests/test_sculpt.gd` confere a edição do terreno sem abrir o jogo: a pá cava a terra e
+para na pedra, a picareta quebra a pedra e tira minério dos veios, a terra aterra, o chunk abre o buraco, a mira reconhece o chão e o save
 devolve o mesmo relevo.
 
 Arquivo: `tests/test_terrain.gd`. Testa:
@@ -501,6 +517,12 @@ A pasta `registro/` guarda os prints de cada mudança, numerados em ordem.
 - Cavar com a pá e aterrar com terra: colunas editadas viram voxels, com camadas de terra e
   pedra, save próprio e o menu "Edição do terreno". Teste em `tests/test_sculpt.gd`.
 - Cenas de teste em chão plano em grade: Modo desenvolvedor e Teste da construção.
+
+### 2026-12-19
+
+- Cavar por material: a pá tira terra, a picareta tira pedra e os minérios, e um anel na mira
+  mostra quanto falta para o próximo item. Veios de minério no subsolo, malha dos voxels numa
+  thread, água escondida no fundo dos buracos e câmera que não entra na parede do túnel.
 
 ---
 
@@ -956,7 +978,7 @@ Arquivo: `scripts/ui/world_menu.gd`.
   Godot 4.8).
 - No pé da lista ficam os testes fora dos mundos: Modo desenvolvedor, Teste da construção e
   Protótipos. Passar o mouse num botão troca a linha de baixo pela explicação dele.
-- Protótipos abre uma página com as cenas soltas de visual (hoje, as quatro opções de nuvem),
+- Protótipos abre uma página com as cenas soltas de visual (as quatro opções de nuvem e a torre procedural),
   cada uma com um painel de parâmetros. Nada é salvo, e o Esc lá dentro volta para a página.
 
 ### Mapa (M) e minimapa

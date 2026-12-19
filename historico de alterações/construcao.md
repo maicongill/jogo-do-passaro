@@ -62,13 +62,20 @@ por cima do que a seção Peças diz das peças de tamanho fixo.
   - Pilar: em pé, marca um ponto e sobe a altura (embaixo de uma peça, fica pendurado nela);
     deitado (a viga), marca uma ponta e estica até a outra, rente à parede em que começou.
   - Telhado e cumeeira: dois cantos e a altura. A água sobe para longe da câmera, e a tecla de
-    girar vira de 90° em 90°. O oitão fecha o triângulo embaixo do telhado.
+    girar vira de 90° em 90°. O oitão fecha o triângulo embaixo do telhado. Na cumeeira, o
+    beiral da frente pode ficar em outra altura.
+  - Telhado pronto: mirando nele com a mesma peça, o lado mais perto da mira fica marcado; o
+    clique pega, o mouse estica ou encolhe (ao longo da subida a inclinação fica a mesma) e o
+    2º clique confirma, pagando a diferença ou devolvendo. ↑/↓ sobem e descem o lado pego: o
+    topo, o beiral ou, pela lateral, o telhado inteiro.
+  - As paredes embaixo de um telhado sobem até ele (o enchimento acompanha a inclinação).
   - Escada: largura e número de degraus escolhidos (↑/↓, ações `build_more` e `build_less`),
     de 1 a 8 m de largura e 2 a 40 degraus; também desce, do alto de uma base até o chão.
 - O clique direito sem arrastar volta um passo. As medidas aparecem em cima do fantasma
   ("3,5 × 4 m"), e a grade aparece em volta da mira, com as pontas em passos fixos.
-- Vão de porta e de janela: ferramentas que abrem o buraco numa parede pronta, onde a mira
-  estiver (a janela também na altura), mostrando quanto sobra de parede de cada lado. A tecla
+- Vão de porta e de janela: ferramentas que abrem o buraco numa parede pronta. O 1º clique
+  marca um canto e o mouse estica o vão até o tamanho escolhido; o 2º abre. Mostra o tamanho e
+  quanto sobra de parede de cada lado, e a porta ou janela entra esticada no tamanho do vão. A tecla
   de desmontar mirando num vão aberto fecha. Porta e janela entram no vão mirado do tipo delas.
 - Menu de peças em duas linhas: em cima a estrutura, embaixo o que entra nela.
 - Bigorna (`anvil`): estação de ferraria em meia célula, por 5 barras de ferro, 10 pedras e 2
@@ -169,3 +176,8 @@ Arquivo: `scripts/test_player.gd`.
   cumeeira, oitão e escada com largura e degraus escolhidos. Vãos de porta e janela abertos numa
   parede pronta; as meias peças e as paredes com vão saíram, com conversão dos saves. Menu de
   peças em duas linhas e bigorna como estação.
+
+### 2026-12-19
+
+- Vãos de porta e janela com tamanho escolhido, telhado pronto que estica e sobe pelos lados,
+  cumeeira com beirais em alturas diferentes e paredes que sobem até o telhado.
