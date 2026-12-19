@@ -74,6 +74,13 @@ const RECIPES: Array[Dictionary] = [
 ]
 
 
+## A receita sai na estação `station` ("" é a mão)? Tudo o que se faz na mão também sai na
+## bancada geral.
+static func made_at(recipe: Dictionary, station: String) -> bool:
+	var own: String = recipe.get("station", "")
+	return own == station or (own == "" and station == "workbench")
+
+
 ## Modo criativo: fabricar não gasta nada e não pede ingredientes. Quem liga e desliga é o
 ## menu do jogo (sessão UI).
 static var creative := false

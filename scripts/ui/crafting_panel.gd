@@ -66,7 +66,7 @@ func _build() -> void:
 	scroll.add_child(list)
 	var group := ""
 	for recipe: Dictionary in Crafting.RECIPES:
-		if recipe.get("station", "") != station:
+		if not Crafting.made_at(recipe, station):
 			continue
 		# Grupo com o mesmo nome do painel (ex.: "Fornalha" na fornalha) não ganha título.
 		if recipe.group != group and recipe.group != title.text:
